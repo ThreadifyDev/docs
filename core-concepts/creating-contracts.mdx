@@ -1,126 +1,96 @@
 ---
-title: Write a contract
-description: Describe the steps a run must follow, who may perform them, and what data they need.
+title: Write a rulebook
+description: Define TypeScript rules that check steps, enforce prerequisites, and validate thread outcomes.
 ---
 
-A contract is a short text file that says which steps a thread may record, in
-what order, by which role, and with what data. You write it in a Gherkin-style
-language. Threadify compiles it into fixed rules; nothing is interpreted by AI
-when a run is checked.
+A rulebook (contract) is a TypeScript file in your repository using `@threadify/rules`.
+It defines which steps must succeed before an action can proceed, what data steps must carry,
+and what invariants must hold when a thread finishes. The Engine compiles and executes rulebooks
+deterministically inside an isolated JavaScript sandbox.
 
-Keep each contract to one focused part of a process, such as refund approval,
-rather than the whole business.
+Keep each rulebook focused on one business process, such as refund processing,
+rather than the whole application.
 
 ## Example
 
-Save this as `refund.feature`:
+Save this as `threadify/rulebooks/refund_review.rulebook.ts`:
 
-```gherkin
-Feature: refund_review
-Version: 1
-Description: Approve and record a valid refund.
+```ts
+import { rulebook, buildRule } from "@threadify/rules";
 
-Step: "approval"
-  Description: "The processor approved the refund request."
-  Required context: "reference" means "Original payment reference."
+export default rulebook("refund_review", [
+  buildRule("Approval requires a reference", {
+    description: "Every refund approval must include the original payment reference.",
+    on: "approval",
+    severity: "critical",
+    check({ step, violate }) {
+      if (!String(step.context.reference ?? "").trim()) {
+        violate("reference must not be empty");
+      }
+    },
+  }),
 
-Step: "refund"
-  Description: "The processor recorded the completed refund."
-  Required context: "reference" means "Original payment reference."
-  Required context: "amount" means "Amount refunded."
-  Required context: "currency" means "Currency of the refund."
-  Required context: "receipt" means "Refund receipt identifier."
-  Optional context: "note" means "Additional refund explanation."
+  buildRule("Gate refund on approval", {
+    description: "Block refund execution until approval succeeds.",
+    before: "refund",
+    check({ thread, deny }) {
+      if (!thread.succeeded("approval")) {
+        deny("approval must succeed before refund");
+      }
+    },
+  }),
 
-Rule: Approve the request
-  When step "approval" is submitted
-  Then owner must be "processor"
-  And this step is an entry point
-  And content "reference" must not be empty
-
-Rule: Record the refund
-  When step "refund" is submitted
-  Then owner must be "processor"
-  And step "approval" must have succeeded
-  And content "reference" must equal approval.reference
-  And content "amount" must be a number greater than 0
-  And content "currency" must be one of "GBP", "USD", "EUR"
-  And content "receipt" must match regex "^RF-[0-9]{8}$"
-  And this step is terminal
+  buildRule("Validate refund payload", {
+    description: "Refund must match approval reference and carry valid amount, currency, and receipt.",
+    on: "refund",
+    severity: "critical",
+    check({ thread, step, violate }) {
+      const approval = thread.step("approval");
+      if (!approval || approval.status !== "success") {
+        violate("approval must succeed before refund");
+      } else if (step.context.reference !== approval.context.reference) {
+        violate("refund reference must equal approval.reference");
+      }
+      if (!(Number(step.context.amount) > 0)) {
+        violate("amount must be greater than 0");
+      }
+      if (!["GBP", "USD", "EUR"].includes(String(step.context.currency ?? ""))) {
+        violate("currency must be GBP, USD, or EUR");
+      }
+      if (!/^RF-[0-9]{8}$/.test(String(step.context.receipt ?? ""))) {
+        violate("receipt must match ^RF-[0-9]{8}$");
+      }
+    },
+  }),
+]);
 ```
 
 What each part does:
 
-- **`Feature`** is the contract's name. Threads refer to it as `refund_review`
-  (or `refund_review:1` for a specific version).
-- **`Step`** blocks describe what a step means and which context fields it
-  carries. `Required context` must be sent with the step; `Optional context` may
-  be left out. Anything after `means` is a plain-language description of the
-  field.
-- **`Rule`** blocks hold the checks for one step. Every clause in a rule must
-  hold. Each step needs exactly one rule.
+- **`rulebook(name, rules)`** declares the rulebook's name (`refund_review`). Threads refer to it as `refund_review` (or pin a specific version).
+- **`on`** runs after a step lands and records violations with `violate(message, { severity, evidence })`.
+- **`before`** runs when code asks for permission via `waitFor` or `can` and blocks execution with `deny(message)`.
+- **`atThreadEnd: true`** runs when a thread closes to verify end-of-workflow invariants.
 
-This contract says: a run starts with `approval`, which needs a reference.
-`refund` can only happen after a successful approval, must use the same
-reference, and must carry a positive amount, a supported currency and a
-well-formed receipt. A valid `refund` completes the thread.
+## Sync and publish
 
-Only the sentences listed in the [rule reference](/core-concepts/contract-rules)
-are accepted. Anything else is an error, so a typo can't silently weaken a rule.
-
-## Preview and publish
-
-In the dashboard, open **Contracts** and paste the source into the editor. Or use
-the CLI:
+Sync your rulebook from your repository with the CLI:
 
 ```sh
-threadify-cli contracts preview --file refund.feature
-threadify-cli contracts create --file refund.feature
+threadify-cli rule sync ./threadify/rulebooks/refund_review.rulebook.ts
 ```
 
-`preview` checks the contract and shows how it compiled, without saving it.
+This compiles the TypeScript rulebook and uploads a new **draft** version. Promote it to `testing` or `live` from the dashboard (**Rulebooks**) or via the Engine API.
 
-## Update a contract
-
-Raise `Version`, edit the rules, and publish again:
-
-```sh
-threadify-cli contracts update --id CONTRACT_ID --file refund.feature
-```
-
-Each version is kept. Threads that are already running stay on the version they
-started with.
-
-## Steps that run in parallel
-
-If two steps can run at the same time, list them in a `Group` after the rules:
-
-```gherkin
-Group: "parallel_reviews"
-  Given parallel steps are "fraud_review", "stock_review"
-  And all parallel steps must succeed
-  And combined duration must be within "5m"
-```
-
-Each member still needs its own `Rule`. If a later step needs both reviews to
-have finished, say so in that step's rule:
-
-```gherkin
-  And step "fraud_review" must have succeeded
-  And step "stock_review" must have succeeded
-```
+Each version is immutable. Running threads stay pinned to the version they started with.
 
 ## When checks happen
 
-Checks on a step's **content** and **owner** happen when the step is submitted.
-If they fail, the step is rejected and not recorded.
-
-Checks on **order, prerequisites, retries and timing** happen just after the
-step is recorded. If one fails, the step stays recorded and is marked as a
-violation. To wait for that result, or to ask for permission before acting, use
-[execution waits](/core-concepts/execution-waits).
+- **`before` rules** run before an external side effect when your code calls [`waitFor`](/core-concepts/execution-waits) or checks [`can`](/core-concepts/decisions).
+- **`on` rules** run as each step is recorded. Violating rules stay recorded as violations and emit notifications.
+- **`atThreadEnd` rules** run when the thread completes.
 
 ## Next
 
-- [Rule reference](/core-concepts/contract-rules): every clause you can use.
-- [Use a contract](/core-concepts/working-with-contracts): run a thread against it.
+- [Rule reference](/core-concepts/contract-rules): full `@threadify/rules` API reference.
+- [Use a contract](/core-concepts/working-with-contracts): run a thread against a rulebook.

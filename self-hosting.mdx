@@ -14,9 +14,9 @@ OpenTelemetry endpoints, and the GraphQL and MCP APIs.
   somewhere safe. Threadify uses it to sign history, so you need the same value
   every time the Engine starts.
 
-On Linux and macOS the Engine starts its own Valkey and NATS, so there's nothing
-else to install. On Windows, point it at an existing Redis or Valkey server
-(see [External Redis or Valkey](#external-redis-or-valkey)).
+The Engine starts its own embedded NATS broker and stores both live run state
+and history in PostgreSQL, so there is no Redis, Valkey, or separate broker to
+install.
 
 ## Install
 
@@ -130,38 +130,25 @@ change applies immediately. Changes to `config.yaml` need a restart.
 
 ## Keep your data
 
-The Engine keeps live run state in Valkey and history in PostgreSQL. Back up
-PostgreSQL as you normally would, and keep the Engine's data directories on
-persistent storage:
+The Engine stores live run state, execution grants, and history in PostgreSQL,
+and queues archival work through JetStream. Back up PostgreSQL as you normally
+would, and keep the Engine's JetStream directory on persistent storage:
 
 | Install | Location |
 | --- | --- |
-| Binary | `data/valkey` and `data/jetstream`, next to the binary |
+| Binary | `data/jetstream`, next to the binary |
 | Docker | `/data` (the `threadify-data` volume above) |
-
-Losing the Valkey data loses runs that are in progress and any outstanding
-[execution grants](/core-concepts/execution-waits).
 
 Keep your hash-chain secret too. When you rotate it, add a new version (`v2`)
 and switch `hash_chain_current_version`, but keep the old one in the config.
 Older history can only be [verified](/things-to-know/hash-chain) with the secret
 it was signed with.
 
-## External Redis or Valkey
-
-```yaml
-redis:
-  url: "rediss://default:URL_ENCODED_PASSWORD@redis.example.com:6379/0"
-```
-
-You can also set `REDIS_URL`. Use `rediss://` for TLS and `redis://` without it,
-and URL-encode special characters in the password.
-
 ## Running more than one Engine
 
-Replicas must share the same PostgreSQL database, the same Redis/Valkey server,
-and an external NATS server. Engines that each start their own NATS don't share
-work, so don't run replicas with the built-in broker.
+Replicas must share the same PostgreSQL database and an external NATS server.
+Engines that each start their own NATS don't share work, so don't run replicas
+with the built-in broker.
 
 ```yaml
 nats:

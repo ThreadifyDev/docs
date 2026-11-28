@@ -104,16 +104,23 @@ allowed.
 To require a person's approval before an agent acts, put it in the contract: a
 step owned by the reviewer, which the protected action depends on.
 
-```gherkin
-Rule: Approve deletion
-  When step "delete_approval" is submitted
-  Then owner must be "reviewer"
-  And this step is an entry point
+```ts
+import { rulebook, buildRule } from "@threadify/rules";
 
-Rule: Delete record
-  When step "delete_record" is submitted
-  Then owner must be "agent"
-  And step "delete_approval" must succeed before each invocation
+export default rulebook("record_deletion", [
+  buildRule("Require fresh approval before deletion", {
+    before: "delete_record",
+    check({ thread, deny }) {
+      const approval = thread.step("delete_approval");
+      const lastDelete = thread.step("delete_record");
+      if (!approval || approval.status !== "success") {
+        deny("delete_approval must succeed before delete_record");
+      } else if (lastDelete && approval.at <= lastDelete.at) {
+        deny("A fresh delete_approval is required before each delete_record");
+      }
+    },
+  }),
+]);
 ```
 
 1. Before approval, `can({ action: 'delete_record' })` reports `delete_approval`

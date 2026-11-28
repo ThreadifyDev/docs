@@ -56,28 +56,25 @@ ask before acting.
 
 ## Fresh approval for every attempt
 
-Sometimes every attempt needs its own approval. Use
-`must succeed before each invocation`:
+Sometimes every attempt needs its own approval. Compare step timestamps in a `before` rule:
 
-```gherkin
-Feature: repeatable_refund
-Version: 1
+```ts
+import { rulebook, buildRule } from "@threadify/rules";
 
-Rule: Approve an attempt
-  When step "approval" is submitted
-  Then owner must be "processor"
-  And this step is an entry point
-
-Rule: Refund
-  When step "refund" is submitted
-  Then owner must be "processor"
-  And step "approval" must succeed before each invocation
-
-Rule: Finish
-  When step "finished" is submitted
-  Then owner must be "processor"
-  And step "refund" must have succeeded
-  And this step is terminal
+export default rulebook("repeatable_refund", [
+  buildRule("Fresh approval before each refund", {
+    before: "refund",
+    check({ thread, deny }) {
+      const approval = thread.step("approval");
+      const lastRefund = thread.step("refund");
+      if (!approval || approval.status !== "success") {
+        deny("approval must succeed before refund");
+      } else if (lastRefund && approval.at <= lastRefund.at) {
+        deny("approval must succeed after the previous refund");
+      }
+    },
+  }),
+]);
 ```
 
 Each grant uses up the approval, whether the refund then succeeds, fails or is

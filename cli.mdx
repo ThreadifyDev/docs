@@ -69,19 +69,18 @@ failure. The default timeout is 30 seconds; change it with `--timeout 1m`. Use
 Writes aren't retried automatically. If a write times out, check whether it
 happened before you run it again.
 
-## Contracts
+## Rulebooks (Contracts)
 
 ```sh
-threadify-cli contracts preview --file refund.feature
-threadify-cli contracts create --file refund.feature
+threadify-cli rule sync ./threadify/rulebooks/refund.rulebook.ts
+threadify-cli rule pull refund_review
 threadify-cli contracts list --search refund --limit 25
 threadify-cli contracts get --id CONTRACT_ID [--version 1]
-threadify-cli contracts update --id CONTRACT_ID --file refund.feature
 threadify-cli contracts versions --id CONTRACT_ID
 threadify-cli contracts delete --id CONTRACT_ID --yes
 ```
 
-`update` publishes a new version. See [Write a contract](/core-concepts/creating-contracts).
+`rule sync` compiles your TypeScript rulebook and uploads a new draft version. See [Write a rulebook](/core-concepts/creating-contracts).
 
 ## Entity profiles
 
