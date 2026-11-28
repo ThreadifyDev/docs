@@ -3,7 +3,7 @@ title: CLI
 description: Manage contracts, entity profiles, threads and trace rules from your terminal.
 ---
 
-`threadify-cli` manages your Engine from a terminal or a CI job. It reads and
+`threadify` manages your Engine from a terminal or a CI job. It reads and
 changes resources. To record steps, use an [SDK](/quickstart) or
 [OpenTelemetry](/opentelemetry).
 
@@ -11,13 +11,13 @@ changes resources. To record steps, use an [SDK](/quickstart) or
 
 Download a release for your platform from
 [GitHub](https://github.com/ThreadifyDev/cli/releases), check its checksum, and
-put `threadify-cli` on your `PATH`. It's installed separately from the Engine.
+put `threadify` on your `PATH`. It's installed separately from the Engine.
 
 ## Sign in
 
 ```sh
-threadify-cli login --api-url https://threadify.example.com
-threadify-cli whoami
+threadify login --api-url https://threadify.example.com
+threadify whoami
 ```
 
 `login` opens your browser. Sign in to the dashboard and choose
@@ -27,7 +27,7 @@ approval link instead.
 - The approval link is valid for five minutes.
 - The CLI login lasts 30 days. Changing your role, suspending you, or revoking
   the key the login came from ends it sooner.
-- `threadify-cli logout` revokes the login. It doesn't revoke API keys you
+- `threadify logout` revokes the login. It doesn't revoke API keys you
   configured yourself.
 
 Browser login needs the Engine's
@@ -36,18 +36,18 @@ Browser login needs the Engine's
 ## Use an API key (CI and scripts)
 
 ```sh
-threadify-cli config set api-url https://threadify.example.com
+threadify config set api-url https://threadify.example.com
 export THREADIFY_API_KEY='your-service-account-key'
-threadify-cli contracts list
+threadify contracts list
 ```
 
 To save a key in the CLI config without putting it on the command line, pipe it in:
 
 ```sh
-printf '%s' "$THREADIFY_API_KEY" | threadify-cli config set --api-key-stdin
+printf '%s' "$THREADIFY_API_KEY" | threadify config set --api-key-stdin
 ```
 
-`threadify-cli config show` prints the config with the key hidden. Prompts are
+`threadify config show` prints the config with the key hidden. Prompts are
 off when `--no-input` is passed or `CI=true` is set.
 
 ### Where settings come from
@@ -72,12 +72,12 @@ happened before you run it again.
 ## Rulebooks (Contracts)
 
 ```sh
-threadify-cli rule sync ./threadify/rulebooks/refund.rulebook.ts
-threadify-cli rule pull refund_review
-threadify-cli contracts list --search refund --limit 25
-threadify-cli contracts get --id CONTRACT_ID [--version 1]
-threadify-cli contracts versions --id CONTRACT_ID
-threadify-cli contracts delete --id CONTRACT_ID --yes
+threadify rule sync ./threadify/rulebooks/refund.rulebook.ts
+threadify rule pull refund_review
+threadify contracts list --search refund --limit 25
+threadify contracts get --id CONTRACT_ID [--version 1]
+threadify contracts versions --id CONTRACT_ID
+threadify contracts delete --id CONTRACT_ID --yes
 ```
 
 `rule sync` compiles your TypeScript rulebook and uploads a new draft version. See [Write a rulebook](/core-concepts/creating-contracts).
@@ -92,13 +92,13 @@ description: Customer workflows
 ```
 
 ```sh
-threadify-cli profile-types create --file customers.yaml
-threadify-cli profile-types list
-threadify-cli profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
-threadify-cli profiles list --type Customers
-threadify-cli profiles get --type Customers --ref-value CUST-001
-threadify-cli profiles get --id PROFILE_ID
-threadify-cli profiles history --id PROFILE_ID
+threadify profile-types create --file customers.yaml
+threadify profile-types list
+threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
+threadify profiles list --type Customers
+threadify profiles get --type Customers --ref-value CUST-001
+threadify profiles get --id PROFILE_ID
+threadify profiles history --id PROFILE_ID
 ```
 
 Running `profiles create` again with the same type and reference updates the
@@ -107,15 +107,15 @@ name. See [Entity profiles](/core-concepts/entity-profiles).
 ## Threads
 
 ```sh
-threadify-cli threads resolve --thread-key order:ORD-1001 --label 'Order ORD-1001' \
+threadify threads resolve --thread-key order:ORD-1001 --label 'Order ORD-1001' \
   --contract checkout --role worker \
   --refs '{"order_id":"ORD-1001","customer_id":"CUST-001"}' --tags '["checkout"]'
-threadify-cli threads get --id THREAD_ID
-threadify-cli threads list --status active --limit 25
-threadify-cli threads find --ref-key order_id --ref-value ORD-1001
-threadify-cli threads add-refs --id THREAD_ID --refs '{"ticket_id":"T-123"}'
-threadify-cli threads close --id THREAD_ID --status completed
-threadify-cli threads verify --id THREAD_ID
+threadify threads get --id THREAD_ID
+threadify threads list --status active --limit 25
+threadify threads find --ref-key order_id --ref-value ORD-1001
+threadify threads add-refs --id THREAD_ID --refs '{"ticket_id":"T-123"}'
+threadify threads close --id THREAD_ID --status completed
+threadify threads verify --id THREAD_ID
 ```
 
 - `resolve` creates or resumes a thread by its key, like
@@ -129,9 +129,9 @@ threadify-cli threads verify --id THREAD_ID
 ## Trace ingestion rules
 
 ```sh
-threadify-cli ingestion-rules get > rules.json
-threadify-cli ingestion-rules set --file rules.json
-threadify-cli ingestion-rules preview --file preview.yaml
+threadify ingestion-rules get > rules.json
+threadify ingestion-rules set --file rules.json
+threadify ingestion-rules preview --file preview.yaml
 ```
 
 See [Drop spans you don't need](/opentelemetry#at-the-engine).
@@ -139,7 +139,7 @@ See [Drop spans you don't need](/opentelemetry#at-the-engine).
 ## GraphQL
 
 ```sh
-threadify-cli graphql --file query.graphql --variables '{"id":"THREAD_ID"}'
+threadify graphql --file query.graphql --variables '{"id":"THREAD_ID"}'
 ```
 
 See the [GraphQL API](/api-reference/overview).
@@ -150,11 +150,11 @@ The CLI includes instructions that help coding agents write contracts and
 investigate threads. Install them for your agent:
 
 ```sh
-threadify-cli skills install --agent claude    # or codex, cursor, copilot, all
+threadify skills install --agent claude    # or codex, cursor, copilot, all
 ```
 
 They're installed for your user by default; add `--project` to install them in
 the current repository. Skills you've edited are kept unless you pass `--force`.
 Installing skills doesn't need an Engine or a key.
 
-Run `threadify-cli help` for the full command list.
+Run `threadify help` for the full command list.

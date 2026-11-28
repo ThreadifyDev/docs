@@ -216,9 +216,9 @@ exporter.
 From the CLI:
 
 ```sh
-threadify-cli ingestion-rules get > rules.json
+threadify ingestion-rules get > rules.json
 # Edit the filters. Keep the "revision" field as it is.
-threadify-cli ingestion-rules set --file rules.json
+threadify ingestion-rules set --file rules.json
 ```
 
 To try rules without saving them, write a `preview.yaml`:
@@ -229,7 +229,7 @@ span_names: [healthcheck, internal.cache, refund]
 ```
 
 ```sh
-threadify-cli ingestion-rules preview --file preview.yaml
+threadify ingestion-rules preview --file preview.yaml
 ```
 
 What to expect:
