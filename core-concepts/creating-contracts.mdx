@@ -45,20 +45,27 @@ export default rulebook("refund_review", [
     on: "refund",
     severity: "critical",
     check({ thread, step, violate }) {
+      if (!step) return;
       const approval = thread.step("approval");
+      const issues: string[] = [];
       if (!approval || approval.status !== "success") {
-        violate("approval must succeed before refund");
+        issues.push("approval must succeed before refund");
       } else if (step.context.reference !== approval.context.reference) {
-        violate("refund reference must equal approval.reference");
+        issues.push("refund reference must equal approval.reference");
       }
       if (!(Number(step.context.amount) > 0)) {
-        violate("amount must be greater than 0");
+        issues.push("amount must be greater than 0");
       }
       if (!["GBP", "USD", "EUR"].includes(String(step.context.currency ?? ""))) {
-        violate("currency must be GBP, USD, or EUR");
+        issues.push("currency must be GBP, USD, or EUR");
       }
       if (!/^RF-[0-9]{8}$/.test(String(step.context.receipt ?? ""))) {
-        violate("receipt must match ^RF-[0-9]{8}$");
+        issues.push("receipt must match ^RF-[0-9]{8}$");
+      }
+      if (issues.length > 0) {
+        violate(`Invalid refund payload: ${issues.join("; ")}`, {
+          evidence: { issues },
+        });
       }
     },
   }),
@@ -67,9 +74,10 @@ export default rulebook("refund_review", [
 
 What each part does:
 
-- **`rulebook(name, rules)`** declares the rulebook's name (`refund_review`). Threads refer to it as `refund_review` (or pin a specific version).
-- **`on`** runs after a step lands and records violations with `violate(message, { severity, evidence })`.
+- **`rulebook(name, rules, { imports? })`** declares the rulebook's name (`refund_review`) and optional shared rulebooks to import. Threads refer to it as `refund_review` (or pin a specific version).
+- **`on`** runs after a step lands and records violations with `violate(message, { severity, evidence })` (only the first `violate()` call in a `check` is kept — aggregate issues into one message or split into separate rules).
 - **`before`** runs when code asks for permission via `waitFor` or `can` and blocks execution with `deny(message)`.
+- **`after`** runs after a duration (`after: "10m"` or `after: { step: "approval", wait: "30m" }`) while a thread is still active.
 - **`atThreadEnd: true`** runs when a thread closes to verify end-of-workflow invariants.
 
 ## Sync and publish

@@ -51,32 +51,37 @@ Every rule created with `buildRule(name, options)` specifies when it runs:
 | --- | --- | --- |
 | `on` | `string \| string[]` | When any listed step lands on the thread |
 | `before` | `string \| string[]` | Before any listed step executes (`waitFor` / `can`) |
+| `after` | `Duration \| { step?, status?, wait }` | After a delay from thread start or from a step landing while the thread is still active |
 | `atThreadEnd` | `boolean` | When the thread transitions to a terminal state |
 
 Optional metadata:
 - `description`: Plain-language summary shown in the dashboard and violation details.
 - `severity`: `"critical"`, `"major"` (default), `"minor"`, `"warning"`, or `"info"`.
+- `rulebook(name, rules, { imports })`: reuse shared rulebooks (`"name"` follows latest published `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported shared rulebooks `live` before live threads depend on them.
 
 ## Check context
 
 `check(ctx)` receives:
 
 - `thread`:
-  - `thread.id`, `thread.contract`, `thread.status`, `thread.refs`, `thread.tags`
+  - `thread.id`, `thread.contract`, `thread.status`, `thread.startedAt` (ISO-8601), `thread.refs`, `thread.tags`
   - `thread.steps`: ordered array of recorded steps (oldest first)
-  - `thread.step(name)`: latest step with `name` (or `undefined`)
-  - `thread.stepsNamed(name)`: all steps with `name`
+  - `thread.step(name)`: latest step with `name` (or `null`)
+  - `thread.stepsNamed(name)`: all steps with `name` (oldest first)
   - `thread.has(name)`: `true` if `name` was recorded
-  - `thread.succeeded(name)`: `true` if `name` has succeeded
-- `step` (present for `on` rules):
+  - `thread.succeeded(name)`: `true` if the latest step with `name` succeeded
+- `step` (`Step | null`, present for `on`, `before`, and step-based `after`; `null` for `atThreadEnd` and thread-start `after`):
   - `step.name`, `step.status`, `step.context`, `step.actor`, `step.service`, `step.at` (ISO-8601 timestamp), `step.retries`
-- `violate(message, { severity?, evidence? })`: record a violation.
+  - **`step.actor` vs. `step.service` vs. `step.context`**: `step.actor` is the authenticated API-key / principal ID (not the SDK service name or end-user ID). Use `step.service` for the SDK `serviceName`, and store human/business actor IDs in `step.context` for separation-of-duties checks.
+- `trigger`: `"step" | "before" | "thread_end" | "after"`
+- `deadlineAt`: ISO-8601 timer expiry for `after` rules, or `null`.
+- `violate(message, { severity?, evidence? })`: record a violation. **Only the first `violate()` call in a `check` is recorded** — aggregate multiple issues into one message or split them into separate `buildRule(...)` definitions.
 - `deny(message)`: block a step from proceeding (valid in `before` rules).
 
 ## Sandbox rules
 
 Checks must be deterministic and synchronous:
 - No network, filesystem, timers, or environment access.
-- `Date.now()` and `new Date()` (without arguments) throw; compare step timestamps with `new Date(step.at)` instead.
-- Context values may arrive as strings or numbers; coerce explicitly with `Number(...)` or `String(...)`.
+- `Date.now()` and `new Date()` (without arguments) throw; compare step timestamps with `new Date(step.at)` or ISO strings (`step.at`, `thread.startedAt`, `deadlineAt`).
+- Context values are flat primitives and SDKs such as `@threadify/sdk` stringify all values (`false` arrives as `"false"`, which is truthy in JS); coerce explicitly with `Number(...)`, `String(...)`, and `v === true || v === "true"` for booleans.
 - Execution time and memory are strictly bounded by the Engine.
