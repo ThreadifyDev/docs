@@ -71,8 +71,22 @@ happened before you run it again.
 
 ## Rulebooks (Contracts)
 
+Create an empty local foundation without connecting to an Engine:
+
 ```sh
-threadify rule sync ./threadify/rulebooks/refund.rulebook.ts
+threadify rule init refund_review
+```
+
+This creates `threadify/rulebooks/refund_review.rulebook.ts` and never overwrites
+an existing file. Use `--dir PATH` for a different directory or `--json` for
+structured output. Open the file and copy the example check into the rules array,
+then uncomment and adapt it, or write your own check;
+the Engine requires at least one rule or import before upload.
+
+After signing in, upload your draft:
+
+```sh
+threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
 threadify rule pull refund_review
 threadify contracts list --search refund --limit 25
 threadify contracts get --id CONTRACT_ID [--version 1]
@@ -80,7 +94,15 @@ threadify contracts versions --id CONTRACT_ID
 threadify contracts delete --id CONTRACT_ID --yes
 ```
 
-`rule sync` compiles your TypeScript rulebook and uploads a new draft version. See [Write a rulebook](/core-concepts/creating-contracts).
+Rule commands automatically install missing TypeScript editor files in
+`.threadify/` and reuse existing files. Offline `init` still creates the
+scaffold; a later connected rule command retries the download. Use
+`threadify rule setup` only when you want to refresh the types explicitly.
+
+`rule sync` compiles your TypeScript rulebook and uploads a new draft
+version. Review and publish it from **Rulebooks** in the dashboard.
+See [Write a rulebook](/core-concepts/creating-contracts), including how to draft
+code in the browser.
 
 ## Entity profiles
 

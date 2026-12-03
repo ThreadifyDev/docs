@@ -11,6 +11,45 @@ deterministically inside an isolated JavaScript sandbox.
 Keep each rulebook focused on one business process, such as refund processing,
 rather than the whole application.
 
+## Start with an empty foundation
+
+From your repository, use the [CLI](/cli):
+
+```sh
+threadify rule init refund_review
+```
+
+This creates `threadify/rulebooks/refund_review.rulebook.ts` locally, without
+login or an Engine connection. It never overwrites existing work. Open the file
+and copy its example check into the rules array, then uncomment and adapt it,
+or write your own check. The foundation has no active rules;
+add at least one rule or import before uploading it.
+
+Sign in before testing or uploading:
+
+```sh
+threadify login --api-url https://threadify.example.com
+```
+
+Replace the URL with your Engine address. Rule commands automatically install
+missing editor types when connected. If you started offline, the next connected
+rule command retries the download. `threadify rule setup` is an optional way to
+refresh the types explicitly.
+
+## Write code in the dashboard
+
+Open **Rulebooks → Write code** to use the TypeScript draft editor. Choose
+**Use empty starter**, **Use an example**, or **Import file**. If you already
+have a draft open in this session, choose **Continue draft** to resume it.
+
+Use **Copy code**, save it in your repository as a `.rulebook.ts` file, and
+upload it with `threadify rule sync` as shown below. Browser drafts are not
+saved to the Engine and are lost on reload. Published versions display
+read-only code.
+
+If you have recorded threads, **Generate from threads** offers another way to
+create a draft based on their steps.
+
 ## Example
 
 Save this as `threadify/rulebooks/refund_review.rulebook.ts`:
