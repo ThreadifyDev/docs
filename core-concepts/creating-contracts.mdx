@@ -117,7 +117,7 @@ What each part does:
 - **`on`** runs after a step lands and records violations with `violate(message, { severity, evidence })` (only the first `violate()` call in a `check` is kept — aggregate issues into one message or split into separate rules).
 - **`before`** runs when code asks for permission via `waitFor` or `can` and blocks execution with `deny(message)`.
 - **`after`** runs after a duration (`after: "10m"` or `after: { step: "approval", wait: "30m" }`) while a thread is still active.
-- **`atThreadEnd: true`** runs when a thread closes to verify end-of-workflow invariants.
+- **`on: "$thread.completed"`** (or `"$thread.cancelled"`, or `"$thread.*"` for either) runs when the thread ends, to check end-of-workflow invariants.
 
 ## Sync and publish
 
@@ -135,7 +135,7 @@ Each version is immutable. Running threads stay pinned to the version they start
 
 - **`before` rules** run before an external side effect when your code calls [`waitFor`](/core-concepts/execution-waits) or checks [`can`](/core-concepts/decisions).
 - **`on` rules** run as each step is recorded. Violating rules stay recorded as violations and emit notifications.
-- **`atThreadEnd` rules** run when the thread completes.
+- **Thread-event rules** (`on: "$thread.completed"`, `"$thread.cancelled"` or `"$thread.*"`) run when the thread is completed or cancelled.
 
 ## Next
 

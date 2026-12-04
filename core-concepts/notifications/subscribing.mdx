@@ -79,6 +79,10 @@ connection.subscribe("rule.violated", "refund_review@refund", on_rule_broken)
 | `rule.violated` | A step broke its contract |
 | `step.*`, `rule.*` | Any step event, or any contract check |
 
+`$thread.completed`, `$thread.cancelled` and `$thread.*` also work. That's how rulebooks
+name these events ([thread events](/core-concepts/contract-rules#thread-events)), so you can
+use the same name in a rule and in `subscribe()` / `unsubscribe()`.
+
 Which notifications you receive also depends on your
 [access level](/things-to-know/access-levels#thread-access-levels) on each thread.
 

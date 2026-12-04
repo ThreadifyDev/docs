@@ -32,7 +32,7 @@ export default rulebook("payment_processing", [
     },
   }),
   buildRule("Send receipt before closing", {
-    atThreadEnd: true,
+    on: "$thread.completed",
     severity: "minor",
     check({ thread, violate }) {
       if (!thread.succeeded("send_receipt")) {
@@ -49,10 +49,37 @@ Every rule created with `buildRule(name, options)` specifies when it runs:
 
 | Option | Type | When it runs |
 | --- | --- | --- |
-| `on` | `string \| string[]` | When any listed step lands on the thread |
+| `on` | `string \| string[]` | When any listed step lands on the thread, or on a [thread event](#thread-events) |
 | `before` | `string \| string[]` | Before any listed step executes (`waitFor` / `can`) |
 | `after` | `Duration \| { step?, status?, wait }` | After a delay from thread start or from a step landing while the thread is still active |
-| `atThreadEnd` | `boolean` | When the thread transitions to a terminal state |
+
+### Thread events
+
+`on` also takes thread events. They match the SDK's `thread.completed` and `thread.cancelled` events, with a `$` in front so they can't be mistaken for step names:
+
+| Event | When it runs |
+| --- | --- |
+| `"$thread.completed"` | The thread is completed |
+| `"$thread.cancelled"` | The thread is cancelled |
+| `"$thread.*"` | The thread ends either way (check `thread.status` to tell which) |
+
+Use `$thread.completed` for "did it do the right things" checks, and `$thread.cancelled` for "did it clean up after itself" checks:
+
+```ts
+buildRule("Refund after a cancelled payment", {
+  on: "$thread.cancelled",
+  severity: "critical",
+  check({ thread, violate }) {
+    if (thread.succeeded("payment_captured") && !thread.has("refund_issued")) {
+      violate("Cancelled after payment with no refund");
+    }
+  },
+}),
+```
+
+Any name in `on` that starts with `$` is read as an event, never as a step, and an unknown one (such as `"$thread.complete"`) fails when the rulebook is synced. A rule can list steps and thread events together: `on: ["send_receipt", "$thread.completed"]`.
+
+Rules judge; they don't act. To act on a verdict (retry, alert, compensate), subscribe to `rule.violated` from the SDK. The SDK's `subscribe()` also accepts the `$thread.…` names, so `subscribe("$thread.cancelled", …)` works.
 
 Optional metadata:
 - `description`: Plain-language summary shown in the dashboard and violation details.
@@ -70,10 +97,10 @@ Optional metadata:
   - `thread.stepsNamed(name)`: all steps with `name` (oldest first)
   - `thread.has(name)`: `true` if `name` was recorded
   - `thread.succeeded(name)`: `true` if the latest step with `name` succeeded
-- `step` (`Step | null`, present for `on`, `before`, and step-based `after`; `null` for `atThreadEnd` and thread-start `after`):
+- `step` (`Step | null`, present for `on`, `before`, and step-based `after`; `null` for thread events and thread-start `after`):
   - `step.name`, `step.status`, `step.context`, `step.actor`, `step.service`, `step.at` (ISO-8601 timestamp), `step.retries`
   - **`step.actor` vs. `step.service` vs. `step.context`**: `step.actor` is the authenticated API-key / principal ID (not the SDK service name or end-user ID). Use `step.service` for the SDK `serviceName`, and store human/business actor IDs in `step.context` for separation-of-duties checks.
-- `trigger`: `"step" | "before" | "thread_end" | "after"`
+- `trigger`: `"step" | "before" | "thread_end" | "after"` (`"thread_end"` for thread events)
 - `deadlineAt`: ISO-8601 timer expiry for `after` rules, or `null`.
 - `violate(message, { severity?, evidence? })`: record a violation. **Only the first `violate()` call in a `check` is recorded** — aggregate multiple issues into one message or split them into separate `buildRule(...)` definitions.
 - `deny(message)`: block a step from proceeding (valid in `before` rules).
