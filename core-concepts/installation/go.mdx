@@ -31,8 +31,8 @@ import threadifyotel "github.com/ThreadifyDev/go-sdk/otel"
 - Errors from the Engine keep the request's identifiers (such as the step or
   invocation ID), so you can [recover](/core-concepts/execution-waits#recovery)
   without reporting twice.
-- Connection options are functional options: `WithEngineURL`,
-  `WithServiceName`, `WithMaxInFlight`, `WithConnectTimeout`,
-  `WithRequestTimeout`, `WithDebug` and `WithLogger`.
+- `Connect(ctx, engineURL, apiKey, opts...)` takes your Engine URL and API key,
+  then functional options: `WithServiceName`, `WithMaxInFlight`,
+  `WithConnectTimeout`, `WithRequestTimeout`, `WithDebug` and `WithLogger`.
 
 Next: [connect to your Engine](/core-concepts/connecting).

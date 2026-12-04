@@ -43,9 +43,11 @@ import { Threadify } from '@threadify/sdk';
 import { trace } from '@opentelemetry/api';
 import { BasicTracerProvider, BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 
-const connection = await Threadify.connect(process.env.THREADIFY_API_KEY, 'payment-service', {
-  engineUrl: 'https://threadify.example.com',
-});
+const connection = await Threadify.connect(
+  'https://threadify.example.com',
+  process.env.THREADIFY_API_KEY,
+  'payment-service',
+);
 
 const exporter = connection.createSpanExporter({
   // span attribute → Threadify reference

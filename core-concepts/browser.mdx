@@ -62,8 +62,7 @@ requests that come from a browser.
 ```javascript
 import { ThreadifyBrowser } from '@threadify/sdk/browser';
 
-const connection = await ThreadifyBrowser.connect({
-  engineUrl: 'https://threadify.example.com',
+const connection = await ThreadifyBrowser.connect('https://threadify.example.com', {
   getAccessToken: async () => {
     const response = await fetch('/api/threadify/browser-token', { credentials: 'same-origin' });
     if (!response.ok) throw new Error('Could not get Threadify access');

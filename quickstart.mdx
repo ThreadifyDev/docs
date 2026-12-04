@@ -27,14 +27,15 @@ pip install threadify-sdk
 ```javascript JavaScript
 import { Threadify } from '@threadify/sdk';
 
-const connection = await Threadify.connect(process.env.THREADIFY_API_KEY, 'order-service', {
-  engineUrl: 'https://threadify.example.com',
-});
+const connection = await Threadify.connect(
+  'https://threadify.example.com', // your Engine URL
+  process.env.THREADIFY_API_KEY,
+  'order-service',
+);
 ```
 ```go Go
-conn, err := threadify.Connect(ctx, os.Getenv("THREADIFY_API_KEY"),
+conn, err := threadify.Connect(ctx, "https://threadify.example.com", os.Getenv("THREADIFY_API_KEY"),
     threadify.WithServiceName("order-service"),
-    threadify.WithEngineURL("https://threadify.example.com"),
 )
 if err != nil {
     log.Fatal(err)
@@ -46,9 +47,9 @@ import os
 from threadify import Threadify
 
 connection = await Threadify.connect(
+    "https://threadify.example.com",  # your Engine URL
     os.environ["THREADIFY_API_KEY"],
     service_name="order-service",
-    engine_url="https://threadify.example.com",
 )
 ```
 </CodeGroup>
