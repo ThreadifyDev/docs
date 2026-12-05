@@ -61,3 +61,10 @@ for t in chain:
 - Chains only go downward, from parent to children.
 - Loops are detected and followed only once.
 - New links can take a few seconds to appear.
+
+## SDK methods across languages
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Link a child thread | `await child.linkThread(parentId, rel?)` | `child.LinkThread(ctx, parentID, rel)` | `await child.link_thread(parent_id, rel)` |
+| Read a linked chain | `await conn.getThreadChain(rootId, maxDepth?)` | `conn.GetThreadChain(ctx, rootID, maxDepth)` | `await conn.get_thread_chain(root_id, max_depth=3)` |

@@ -13,21 +13,22 @@ Cursor or your own agent to ask questions like "why did this refund fail?" or
 | --- | --- |
 | Transport | Streamable HTTP |
 | URL | `https://threadify.example.com/mcp` |
-| Header | `X-API-Key: YOUR_ENGINE_API_KEY` |
+| API key auth | `X-API-Key: YOUR_ENGINE_API_KEY` |
+| OAuth / Bearer auth | `Authorization: Bearer <token>` (metadata at `/.well-known/oauth-protected-resource/mcp`) |
 
 Use your Engine's address from **Settings → Engine**. The assistant sees what
-the API key can see, so for a shared assistant use a
+the credential can see, so for a shared assistant use a
 [service account](/authentication#create-an-api-key) with read-only access.
 
 ## Tools
 
-| Tool | What it does |
-| --- | --- |
-| `search_threads` | Find threads by contract, actor, status, tags or date |
-| `get_thread` | Fetch one thread's steps, history, actors and validation results |
-| `get_contract_violations` | List violations across threads, by contract, reference or severity |
-| `get_entity_profile` | Fetch an entity's profile, metrics and health |
-| `query` | Run any [GraphQL](/api-reference/overview) query, for anything the other tools don't cover |
+| Tool | Inputs | What it does |
+| --- | --- | --- |
+| `search_threads` | `contractName`, `status` (`ACTIVE`/`COMPLETED`/`FAILED`), `actor`, `tags`, `startedAfter`, `completedBefore`, `limit` | Find threads by contract, actor, status, tags or date |
+| `get_thread` | `id` | Fetch one thread's steps, history, actors and validation results |
+| `get_contract_violations` | `contractName`, `refKey`, `refValue`, `severity`, `startedAfter`, `startedBefore`, `limit` | List violations across threads, by contract, reference or severity |
+| `get_entity_profile` | `refKey` (required), `type` (required), `range` (`7d`/`30d`/`90d`) | Fetch an entity's profile, metrics and health |
+| `query` | `query` (required), `variables` | Run any [GraphQL](/api-reference/overview) query, for anything the other tools don't cover |
 
 The `graphql://schema` resource gives the assistant the full schema. Three
 prompts are included: `investigate_thread`, `analyse_entity_delivery` and

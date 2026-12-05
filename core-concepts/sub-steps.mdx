@@ -58,8 +58,13 @@ except Exception as error:
 ```
 </CodeGroup>
 
-`subStep(name, data?, status?)` takes a name, optional data, and a status of
-`success` (the default) or `failed`.
+| Language | Method |
+| --- | --- |
+| JavaScript | `step.subStep(name, data?, status?)` |
+| Go | `step.SubStep(name, data, status...)` |
+| Python | `step.sub_step(name, data?, status?)` |
+
+Each takes a name, optional data, and a status of `success` (the default) or `failed`.
 
 Contracts don't check sub-steps, and sub-steps don't trigger notifications. If
 something needs a rule or an alert, make it a step.

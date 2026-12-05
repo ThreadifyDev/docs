@@ -40,17 +40,22 @@ invitation = await thread.invite_party(
 ```
 </CodeGroup>
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `role` | required | Their role in the contract, for example `logistics`. It must be one of the contract's parties. |
-| `accessLevel` | external | What they can do on the thread. See [access levels](/things-to-know/access-levels#thread-access-levels). |
-| `expiresIn` | `24h` | How long the token can be used, up to `7d` |
+| Option | JavaScript | Go (`InviteOptions`) | Python (`InviteOptions`) | Default | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| Method | `thread.inviteParty(opts)` | `thread.InviteParty(ctx, opts)` | `await thread.invite_party(opts)` | — | Mint a signed invitation token |
+| Role | `role` | `Role` | `role` | required | Their role in the contract, for example `logistics` |
+| Access level | `accessLevel` | `AccessLevel` | `access_level` | external | What they can do on the thread. See [access levels](/things-to-know/access-levels#thread-access-levels). |
+| Expiry | `expiresIn` | `ExpiresIn` | `expires_in` | `24h` | How long the token can be used, up to `7d` |
 
-Access level constants: `FOR_EXTERNAL`, `FOR_PARTICIPANT` and `FOR_OBSERVER` on
-`Threadify` in JavaScript and Python; `ForExternal`, `ForParticipant` and
-`ForObserver` in Go.
+| Access level | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| External | `Threadify.FOR_EXTERNAL` | `threadify.ForExternal` | `Threadify.FOR_EXTERNAL` |
+| Participant | `Threadify.FOR_PARTICIPANT` | `threadify.ForParticipant` | `Threadify.FOR_PARTICIPANT` |
+| Observer | `Threadify.FOR_OBSERVER` | `threadify.ForObserver` | `Threadify.FOR_OBSERVER` |
 
-The invitation contains the `token`, `threadId`, `role`, `accessLevel` and
-`expiresAt`. Treat the token like a password: anyone who has it can join.
+The invitation contains the token, thread ID, role, access level, and expiry
+(`token`, `threadId`, `role`, `accessLevel`, `expiresAt` in JS; PascalCase in
+Go; snake_case in Python). Treat the token like a password: anyone who has it
+can join.
 
 Next: [Join a thread](/core-concepts/thread-collaboration/joining-threads).

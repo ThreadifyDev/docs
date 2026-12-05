@@ -86,21 +86,20 @@ use the same name in a rule and in `subscribe()` / `unsubscribe()`.
 Which notifications you receive also depends on your
 [access level](/things-to-know/access-levels#thread-access-levels) on each thread.
 
-## Notification fields
+## SDK methods & notification fields across languages
 
-| Field | Meaning |
-| --- | --- |
-| `notificationId` | Unique ID. Use it to ignore repeats. |
-| `threadId`, `stepName` | Where it happened |
-| `stepStatus` | `success`, `failed` or `error` |
-| `status` | `passed` or `violated`, for `rule.*` events |
-| `severity` | `critical`, `major`, `minor`, `warning` or `info` |
-| `message` | A readable description |
-| `timestamp` | When it happened |
-| `ack()` | Acknowledge it |
-
-In Python the fields use snake case (`thread_id`, `step_name`). In Go they're
-struct fields (`ThreadID`, `StepName`).
+| Operation / Field | JavaScript | Go | Python | Meaning |
+| --- | --- | --- | --- | --- |
+| Subscribe (thread event) | `connection.subscribe(event, fn)` | `conn.Subscribe(ctx, event, "", fn)` | `connection.subscribe(event, fn)` | Subscribe to thread-level events |
+| Subscribe (step / rule event) | `connection.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `connection.subscribe(event, step, fn)` | Subscribe to a step or `contract@step` |
+| Unsubscribe | `connection.unsubscribe(event, step?)` | `conn.Unsubscribe(ctx, event, step)` | `connection.unsubscribe(event, step?)` | Remove handlers for an event |
+| Acknowledge | `notification.ack()` | `n.Ack()` | `notification.ack()` | Confirm delivery so it isn't resent |
+| Notification ID | `notificationId` | `NotificationID` | `notification_id` | Unique ID. Use it to ignore repeats. |
+| Thread & step | `threadId`, `stepName` | `ThreadID`, `StepName` | `thread_id`, `step_name` | Where it happened |
+| Step outcome | `stepStatus` | `StepStatus` | `step_status` | `success`, `failed` or `error` |
+| Validation outcome | `status` | `Status` | `status` | `passed` or `violated`, for `rule.*` events |
+| Severity | `severity` | `Severity` | `severity` | `critical`, `major`, `minor`, `warning` or `info` |
+| Message & time | `message`, `timestamp` | `Message`, `Timestamp` | `message`, `timestamp` | Readable description and ISO 8601 time |
 
 ## How many at once
 

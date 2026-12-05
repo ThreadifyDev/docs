@@ -16,7 +16,8 @@ There are two kinds:
 
 ## Before the action
 
-```javascript
+<CodeGroup>
+```javascript JavaScript
 const grant = await thread.waitFor('refund', { timeout: 10000 });
 
 // Only reached if the contract allows a refund now.
@@ -24,6 +25,32 @@ const receipt = await issueRefund();
 
 await thread.step('refund').addContext(receipt).success();
 ```
+```go Go
+grant, err := thread.WaitFor(ctx, "refund", &threadify.WaitOptions{Timeout: 10 * time.Second})
+if err != nil {
+    return err
+}
+_ = grant
+
+// Only reached if the contract allows a refund now.
+receipt, err := issueRefund()
+if err != nil {
+    return err
+}
+
+_, err = thread.Step("refund").AddContext(receipt).Success(ctx)
+```
+```python Python
+from threadify import WaitOptions
+
+grant = await thread.wait_for("refund", WaitOptions(timeout=10))
+
+# Only reached if the contract allows a refund now.
+receipt = await issue_refund()
+
+await thread.step("refund").add_context(receipt).success()
+```
+</CodeGroup>
 
 `waitFor` checks your role, the step's prerequisites, the allowed order and the
 thread's state. If everything is satisfied, it gives you a **grant**: permission
@@ -39,13 +66,31 @@ the step.
 
 ## After reporting the outcome
 
-```javascript
+<CodeGroup>
+```javascript JavaScript
 const result = await thread.step('refund')
   .addContext({ reference: 'PAY-123', amount: 42, currency: 'GBP', receipt: 'RF-12345678' })
   .success('Refund recorded', { waitFor: true, timeout: 10000 });
 
 console.log(result.stepId, result.validation.decision); // "passed"
 ```
+```go Go
+result, err := thread.Step("refund").
+    AddContext(map[string]any{"reference": "PAY-123", "amount": 42, "currency": "GBP", "receipt": "RF-12345678"}).
+    Success(ctx, "Refund recorded", threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})
+if err != nil {
+    return err
+}
+fmt.Println(result.StepID, result.Validation.Decision) // "passed"
+```
+```python Python
+result = await thread.step("refund").add_context({
+    "reference": "PAY-123", "amount": 42, "currency": "GBP", "receipt": "RF-12345678",
+}).success("Refund recorded", wait_for=True, timeout=10)
+
+print(result.step_id, result.validation.decision)  # "passed"
+```
+</CodeGroup>
 
 This works with `.failed()` too. The step is sent once, and the call returns
 when Threadify has checked it. If it broke the contract, the call throws with the
@@ -115,13 +160,14 @@ Threadify makes sure each attempt is recorded once. It can't make the action
 itself safe to repeat, so use your payment provider's or tool's own idempotency
 key as well.
 
-## Go and Python
+## SDK methods across languages
 
-| | JavaScript | Go | Python |
+| Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
-| Permission | `thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{Timeout: 10 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=10))` |
-| Verdict after reporting | `.success(msg, { waitFor: true })` | `.Success(ctx, msg, threadify.ReportOptions{WaitFor: true})` | `.success(msg, wait_for=True)` |
-| Resume a verdict | `thread.waitForValidation(name, stepId)` | `thread.WaitForValidation(ctx, name, stepID, nil)` | `await thread.wait_for_validation(name, step_id)` |
+| Request permission | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{Timeout: 10 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=10))` |
+| Recover permission by invocation ID | `await thread.waitFor(name, { invocationId })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{InvocationID: id})` | `await thread.wait_for(name, WaitOptions(invocation_id=id))` |
+| Verdict after reporting | `.success(msg, { waitFor: true, timeout })` | `.Success(ctx, msg, threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})` | `await .success(msg, wait_for=True, timeout=10)` |
+| Resume a verdict | `await thread.waitForValidation(name, stepId, { timeout })` | `thread.WaitForValidation(ctx, name, stepID, &threadify.WaitOptions{Timeout: 30 * time.Second})` | `await thread.wait_for_validation(name, step_id, WaitOptions(timeout=30))` |
 | Release a grant | `await grant.cancel()` | `grant.Cancel(ctx)` | `await grant.cancel()` |
 | Timeout unit | milliseconds | `time.Duration` | seconds |
 

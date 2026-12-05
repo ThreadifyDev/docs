@@ -5,7 +5,7 @@ description: Attach your own IDs, such as order or customer IDs, to threads so y
 
 A reference is a key–value pair, such as `order_id: ORD-12345`, that connects a
 thread to the IDs your other systems use. Use references to find threads, and to
-group them into [entity profiles](/core-concepts/entity-profiles).
+group them into [entity profiles](/entity-profiles/overview).
 
 ## Add references
 
@@ -55,6 +55,12 @@ if err != nil {
 threads = await connection.get_threads_by_ref({"payment_id": "pi_1234567890"})
 ```
 </CodeGroup>
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Add references | `await thread.addRefs(refs)` | `thread.AddRefs(ctx, refs)` | `await thread.add_refs(refs)` |
+| Find all matching threads | `await connection.getThreadsByRef(refs, opts?)` | `conn.GetThreadsByRef(ctx, refs, query...)` | `await connection.get_threads_by_ref(refs, **filters)` |
+| Find first matching thread | `await connection.getThreadByRef(refs)` | `conn.GetThreadByRef(ctx, refs)` | `await connection.get_thread_by_ref(refs)` |
 
 See [Find threads](/core-concepts/data-retrieval/getting-threads) for filters and
 pagination.

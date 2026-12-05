@@ -58,49 +58,123 @@ Add `context` to also check the data you're about to send against the step's
 content rules, for example `thread.can({ action: 'refund', context: { amount: 42 } })`.
 Without it, `can` only checks order, roles and prerequisites.
 
-| Field | Meaning |
-| --- | --- |
-| `allowed` | Whether the action is allowed now |
-| `status` | `allowed`, `denied`, `uncertain` or `requires_claim` |
-| `matchedBy` | How the action was identified: `exact`, `classifier` or `none` |
-| `requiredSteps`, `satisfiedSteps`, `missingSteps` | The prerequisites, and which are done |
-| `previousStep` | The last successful step |
-| `reason` | A plain-language explanation |
+| JavaScript | Go | Python | Meaning |
+| --- | --- | --- | --- |
+| `allowed` | `Allowed` | `allowed` | Whether the action is allowed now |
+| `status` | `Status` | `status` | `allowed`, `denied`, `uncertain` or `requires_claim` |
+| `matchedBy` | `MatchedBy` | `matched_by` | How the action was identified: `exact`, `classifier` or `none` |
+| `requiredSteps`, `satisfiedSteps`, `missingSteps` | `RequiredSteps`, `SatisfiedSteps`, `MissingSteps` | `required_steps`, `satisfied_steps`, `missing_steps` | The prerequisites, and which are done |
+| `previousStep` | `PreviousStep` | `previous_step` | The last successful step |
+| `reason` | `Reason` | `reason` | A plain-language explanation |
 
-`requires_claim` means the action needs a fresh grant each time (it uses
-`must succeed before each invocation`). Call `waitFor` before doing it.
-`uncertain` means a `goal` couldn't be matched confidently to a single step.
+`requires_claim` means the action needs a fresh grant each time (for example,
+when a `before` rule requires a new approval before every attempt). Call
+`waitFor` before doing it. `uncertain` means a `goal` couldn't be matched
+confidently to a single step.
 
 ## should
 
-```javascript
+<CodeGroup>
+```javascript JavaScript
 const advice = await thread.should({ action: 'refund' });
 // advice.recommendation: "yes", "no", "uncertain" or "unavailable"
 ```
+```go Go
+advice, err := thread.Should(ctx, threadify.DecisionCandidate{Action: "refund"})
+if err != nil {
+    return err
+}
+// advice.Recommendation: "yes", "no", "uncertain" or "unavailable"
+```
+```python Python
+advice = await thread.should(action="refund")
+# advice.recommendation: "yes", "no", "uncertain" or "unavailable"
+```
+</CodeGroup>
 
 `should` gives advice about whether an allowed action fits the current state.
 It never makes an action allowed or blocked.
 
 ## next
 
-```javascript
+<CodeGroup>
+```javascript JavaScript
 const { paths } = await thread.next();
 for (const path of paths) {
   console.log(path.actions.join(' → '), path.status, path.reason);
 }
 ```
+```go Go
+next, err := thread.Next(ctx)
+if err != nil {
+    return err
+}
+for _, path := range next.Paths {
+    log.Println(strings.Join(path.Actions, " → "), path.Status, path.Reason)
+}
+```
+```python Python
+next_decision = await thread.next()
+for path in next_decision.paths:
+    print(" → ".join(path.actions), path.status, path.reason)
+```
+</CodeGroup>
 
 Each path is a short sequence of steps that could start now. `status` is
 `allowed` or `requires_claim`. Later steps in a path may depend on what happens
 first, so check them again when you get there.
 
+## SDK methods across languages
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Check permission | `await thread.can({ action, goal, context })` | `thread.Can(ctx, threadify.DecisionCandidate{Action, Goal, Context})` | `await thread.can(action=..., goal=..., context=...)` |
+| Ask for advice | `await thread.should({ action, goal })` | `thread.Should(ctx, threadify.DecisionCandidate{Action, Goal})` | `await thread.should(action=..., goal=...)` |
+| List valid next steps | `await thread.next()` | `thread.Next(ctx)` | `await thread.next()` |
+
 ## Classifier
 
-Mapping a `goal` to a step, and `should`, use a classifier configured on your
-Engine. Without one, `can` and `next` still work when you pass exact step names,
-and `should` returns `unavailable`. A classifier can only choose between steps
-that are in your contract, and a low-confidence answer never makes an action
-allowed.
+Mapping a `goal` to a step, `should`, and advisory matching for captured browser
+actions use a classifier configured on your Engine. Without one, `can` and
+`next` still work when you pass exact step names, and `should` returns
+`unavailable`. A classifier can only choose between steps that are in your
+contract, and a low-confidence answer never makes an action allowed.
+
+### Configure the classifier
+
+You can either use Threadify's hosted classifier with your Engine license, or
+point at your own OpenAI-compatible classifier endpoint.
+
+<CodeGroup>
+```yaml Threadify license (config.yaml)
+classifier:
+  auth: threadify_license
+  timeout_ms: 5000
+```
+```yaml Custom endpoint (config.yaml)
+classifier:
+  auth: custom
+  base_url: "https://classifier.example.com/v1"
+  model: "your-classifier-model"
+  api_key_env: "CLASSIFIER_API_KEY"
+  timeout_ms: 5000
+```
+```sh Environment variables
+export THREADIFY_CLASSIFIER_AUTH="threadify_license"
+# Or for a custom endpoint:
+export THREADIFY_CLASSIFIER_AUTH="custom"
+export THREADIFY_CLASSIFIER_URL="https://classifier.example.com/v1"
+export THREADIFY_CLASSIFIER_MODEL="your-classifier-model"
+export THREADIFY_CLASSIFIER_API_KEY_ENV="CLASSIFIER_API_KEY"
+export THREADIFY_CLASSIFIER_TIMEOUT_MS="5000"
+```
+</CodeGroup>
+
+- With `auth: threadify_license`, `base_url` and `model` default to Threadify's
+  classifier gateway using your Engine's `license_key` (do not set
+  `api_key_env`).
+- With `auth: custom`, both `base_url` and `model` are required.
+- `timeout_ms` must be between `0` and `30000`.
 
 ## Human approval
 

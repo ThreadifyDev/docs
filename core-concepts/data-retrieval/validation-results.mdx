@@ -30,6 +30,12 @@ results = await archived.validation_results(limit=10)
 ```
 </CodeGroup>
 
+| Language | Method |
+| --- | --- |
+| JavaScript | `await archived.validationResults({ limit })` |
+| Go | `archived.ValidationResults(ctx, limit)` |
+| Python | `await archived.validation_results(limit=10)` |
+
 | Field | Meaning |
 | --- | --- |
 | `stepName`, `stepId` | The step that was checked |
@@ -45,9 +51,9 @@ Each finding has a `type`, a `message`, and where relevant the `field`, the
 
 | Type | Meaning |
 | --- | --- |
-| `invalid_transition` | The step isn't allowed right after the previous one (`next step must be one of`) |
-| `missing_dependency` | A prerequisite step hasn't succeeded (`must have succeeded`) |
-| `fresh_dependency_required` | The step needed a new approval for this attempt (`must succeed before each invocation`) |
+| `invalid_transition` | The step isn't allowed right after the previous one |
+| `missing_dependency` | A prerequisite step hasn't succeeded |
+| `fresh_dependency_required` | The step needed a new approval for this attempt |
 | `retry_limit_exceeded` | The step was retried more often than allowed |
 | `step_timeout_exceeded` | The step, or the gap before the next step, took longer than allowed |
 | `max_duration_exceeded` | The whole thread took longer than allowed |
@@ -56,9 +62,10 @@ Each finding has a `type`, a `message`, and where relevant the `field`, the
 
 Severities are `critical`, `major`, `minor`, `warning` and `info`.
 
-Problems with a step's owner or content (a missing required field, a value that
-fails a content rule) don't appear here. Those steps are rejected when they're
-submitted and never recorded; the SDK call returns the error instead. See
+Rulebook `before` checks that call `deny(...)` block execution before the step
+is recorded (when called via [`waitFor`](/core-concepts/execution-waits)).
+`on` and thread-event checks that call `violate(...)` are recorded here and
+emit `rule.violated` notifications. See
 [When checks happen](/core-concepts/creating-contracts#when-checks-happen).
 
 To react to violations as they happen, [subscribe](/core-concepts/notifications/subscribing)

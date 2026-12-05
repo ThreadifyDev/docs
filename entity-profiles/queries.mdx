@@ -1,0 +1,144 @@
+---
+title: Querying entity profiles
+description: Read entity profiles, metrics, thread history, and profile definitions from GraphQL or the CLI.
+---
+
+Read materialized entity profiles, their computed metrics, and code profile
+definitions through the Engine's [GraphQL API](/api-reference/overview) or the
+[CLI](/cli).
+
+## One profile
+
+Look a profile up by its ID, or by profile type name and reference value:
+
+```graphql
+query {
+  entityProfile(type: "Customers", refKey: "CUST-001") {
+    id
+    name
+    refKey
+    lastActiveAt
+    metrics {
+      totalDeliveries
+      completedSuccessfully
+      validationViolations
+      deliveryHealthScore
+      averageDeliveryTimeMs
+    }
+    computedMetrics(range: "30d")
+    deliveryHealth(range: "30d")
+  }
+}
+```
+
+`refKey` is the entity's reference **value**, such as the customer ID.
+`computedMetrics` returns the metrics declared on the profile type, and
+`deliveryHealth` the health breakdown. `range` is `7d` (the default), `30d`, or
+`90d`.
+
+## Profiles of one type
+
+```graphql
+query {
+  entityProfilesByType(type: "Customers", search: "jane", limit: 25) {
+    totalCount
+    items {
+      id
+      name
+      refKey
+    }
+  }
+}
+```
+
+`search` matches the name or reference value, ignoring case.
+
+## A profile's threads
+
+```graphql
+query {
+  entityProfileHistory(profileID: "PROFILE_ID", status: "completed", limit: 50) {
+    totalCount
+    threads {
+      id
+      label
+      status
+      startedAt
+    }
+  }
+}
+```
+
+Also accepts `startedAfter`, `startedBefore`, and `offset`.
+
+## Profile types and code definitions
+
+List active profile types:
+
+```graphql
+query {
+  entityProfileTypes {
+    id
+    name
+    type
+    description
+  }
+}
+```
+
+`type` is the list of reference keys the profile type groups by, such as
+`["customer_id"]`.
+
+To inspect versioned code definitions (`@threadify/profiles`), use
+`profileDefinitions`, `profileDefinition`, and `profileVersions`:
+
+```graphql
+query {
+  profileDefinitions(limit: 25) {
+    totalCount
+    items {
+      id
+      slug
+      name
+      refs
+      status
+      latestVersion
+      liveVersion
+      team { id name slug }
+    }
+  }
+}
+```
+
+```graphql
+query {
+  profileDefinition(slug: "customers") {
+    profile { slug name liveVersion latestVersion }
+    version {
+      version
+      status
+      refs
+      source
+      metrics { key label unit }
+      overview
+      publishedAt
+    }
+  }
+}
+```
+
+`profileTest(input: ProfileTestInput!)` runs the same read-only backtest used by
+`threadify profile test` over GraphQL. See the full
+[GraphQL schema](/api-reference/overview) for all input and return fields.
+
+## CLI commands
+
+Inspect profiles directly from your terminal:
+
+```sh
+threadify profiles list --type Customers --search jane --limit 25
+threadify profiles get --type Customers --ref-value CUST-001
+threadify profiles get --id PROFILE_ID
+threadify profiles history --id PROFILE_ID --limit 50
+threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
+```

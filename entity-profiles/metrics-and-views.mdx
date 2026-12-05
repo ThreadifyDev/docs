@@ -1,0 +1,198 @@
+---
+title: Metrics & overview layouts
+description: Reference for the @threadify/profiles typed query builder, aggregations, predicates, and Overview layout blocks.
+---
+
+Every custom metric in a `.profile.ts` file is written with the
+`@threadify/profiles` fluent query builder. The Engine compiles each query into
+parameterized PostgreSQL SQL with mandatory entity (`ref_value` / `ref_keys`),
+team, and time-window scoping, and validates it with `EXPLAIN`.
+
+## Query roots
+
+Start every metric query from one of four `query` roots:
+
+| Root | Underlying data | Optional filter args |
+| --- | --- | --- |
+| `query.threads()` | Threads matching the entity's `refs` | — |
+| `query.steps(stepName?)` | Step states joined to matching threads | `stepName` (filter to one step) |
+| `query.violations()` | Rule violations (`rule.violated`) joined to matching threads | — |
+| `query.substeps(substepName?, stepName?)` | Sub-steps joined to their step and thread | `substepName`, `stepName` |
+
+Chain clauses immutably on the returned `QueryBuilder`:
+
+- `.where(predicate)` — filter rows before aggregation
+- `.select({ alias: expr, ... })` — choose output columns/aggregates
+- `.groupBy(...fields)` — group by select aliases or columns
+- `.having(predicate)` — filter aggregated groups
+- `.orderBy(field, "asc" | "desc")` — sort output (defaults to `"asc"`)
+- `.limit(n)` — cap returned rows (clamped to `1..1000`)
+
+## Columns & JSONB accessors (`col`)
+
+### Allowed columns by root
+
+| Root | Direct `col.*` columns | Joined columns |
+| --- | --- | --- |
+| `threads` | `id`, `contract`, `contractVersion`, `status`, `owner`, `createdAt`, `completedAt`, `durationMs` | — |
+| `steps` | `id`, `threadId`, `stepName`, `status`, `retries`, `actor`, `service`, `startedAt`, `finishedAt`, `durationMs`, `firstSeenAt`, `lastUpdatedAt` | `col.thread.*` |
+| `violations` | `id`, `threadId`, `stepId`, `stepName`, `severity`, `violationType`, `rule`, `rulebook`, `timestamp` | `col.thread.*` |
+| `substeps` | `id`, `threadId`, `stepId`, `name`, `status`, `recordedAt` | `col.step.*`, `col.thread.*` |
+
+### JSONB context and payload fields
+
+Read structured values safely from `step.context` (on `steps` / `substeps`) or
+`substep.payload` (on `substeps`). Paths can be dot-separated strings
+(`"payment.amount"`) or key arrays (`["payment", "amount"]`):
+
+- `col.context(path)` / `col.payload(path)` — text value
+- `col.contextNumber(path)` / `col.payloadNumber(path)` — safely cast numeric
+  value (non-numeric strings evaluate to `NULL` instead of failing the query)
+- `col.contextBool(path)` / `col.payloadBool(path)` — safely cast boolean value
+
+Use `col.field(alias)` to reference a select alias in `.having(...)` or
+expressions, and `.bucket("hour" | "day" | "week" | "month")` on timestamp
+expressions (for example `col.thread.createdAt.bucket("day")`) to build time
+series.
+
+## Predicates
+
+Every expression returned by `col` supports comparison methods:
+
+`eq(v)`, `neq(v)`, `in(values)`, `gt(v)`, `gte(v)`, `lt(v)`, `lte(v)`,
+`isNull()`, `isNotNull()`, and `contains(substring)`.
+
+Combine predicates and thread-level existence checks with top-level helpers:
+
+- `and(...predicates)`, `or(...predicates)`, `not(predicate)`
+- `hasTag(tag)` — thread has the given tag
+- `hasStep(step, status?)` — thread contains `step` (optionally with `status`)
+- `hasViolation(severity?)` — thread has a rule violation (optionally matching
+  `severity`)
+
+## Aggregations (`agg`) & arithmetic (`expr`)
+
+### `agg`
+
+| Helper | Meaning |
+| --- | --- |
+| `agg.count(expr?)` | Row count (`COUNT(*)` when omitted, or non-null count of `expr`) |
+| `agg.countDistinct(expr)` | Distinct count |
+| `agg.sum(expr)` | Sum of numeric expression |
+| `agg.avg(expr)` | Average |
+| `agg.min(expr)` / `agg.max(expr)` | Minimum / maximum |
+| `agg.rate(predicate)` | Ratio (`0..1`) of rows matching `predicate` over all rows in the group |
+| `agg.percentile(p, expr)` | Continuous percentile with `0 < p < 1` (e.g. `0.95` for p95) |
+
+### `expr`
+
+Build derived numbers from expressions and literals:
+
+- `expr.lit(value)` — scalar literal (`string | number | boolean`)
+- `expr.add(a, b)`, `expr.sub(a, b)`, `expr.mul(a, b)`, `expr.div(a, b)`
+- `expr.round(a, precision?)`
+
+### Example: conditional rate & percentile metrics
+
+```ts
+import { profile, query, agg, col, expr, view } from "@threadify/profiles";
+
+const p95DurationMs = query
+  .threads()
+  .select({
+    value: expr.round(agg.percentile(0.95, col.durationMs), 0),
+  });
+
+const refundFailureRate = query
+  .steps("issue_refund")
+  .select({
+    value: expr.round(expr.mul(agg.rate(col.status.eq("failed")), 100), 2),
+  });
+
+const topViolationRules = query
+  .violations()
+  .select({
+    label: col.rule,
+    value: agg.count(),
+  })
+  .groupBy("label")
+  .orderBy("value", "desc")
+  .limit(10);
+
+export default profile("customers", {
+  name: "Customers",
+  refs: ["customer_id"],
+  metrics: {
+    p95_duration_ms: {
+      label: "P95 thread duration",
+      unit: "ms",
+      query: p95DurationMs,
+    },
+    refund_failure_rate: {
+      label: "Refund failure rate",
+      unit: "%",
+      query: refundFailureRate,
+    },
+    top_violation_rules: {
+      label: "Top broken rules",
+      query: topViolationRules,
+    },
+  },
+  overview: view({
+    title: "Customer Overview",
+    range: "30d",
+    columns: 2,
+    blocks: [
+      { source: "deliveryHealthScore", title: "Health score" },
+      { metric: "p95_duration_ms", display: "card" },
+      { metric: "refund_failure_rate", display: "card" },
+      { metric: "top_violation_rules", display: "bar" },
+      { source: "deliveryTrendChart", title: "Delivery trend" },
+    ],
+  }),
+});
+```
+
+### Query safety bounds
+
+To keep dashboard queries predictable and fast, the compiler enforces:
+
+- All user literals bind as parameterized SQL arguments (never interpolated).
+- Maximum AST depth: `8`; maximum predicates: `32`; maximum select fields: `10`;
+  maximum JSONB path depth: `6`.
+- `limit` is clamped to `1..1000`, and `agg.percentile(p, ...)` requires
+  `0 < p < 1`.
+
+## Overview layouts (`view(...)`)
+
+Pass `overview: view({ title, description?, range, columns?, blocks })` to
+customize an entity profile's dashboard Overview page:
+
+- `range`: `"7d" | "30d" | "90d"`
+- `columns`: `1 | 2` (optional)
+- `blocks`: ordered list of **built-in blocks** and **custom metric blocks**
+
+### Built-in sources
+
+`{ source, title?, id? }` supports:
+
+- `"totalDeliveries"`
+- `"completedSuccessfully"`
+- `"validationViolations"`
+- `"averageDeliveryTimeMs"`
+- `"deliveryHealthScore"`
+- `"details"`
+- `"computedMetrics"`
+- `"deliveryHealth"`
+- `"deliveryTrendChart"`
+- `"deliveryHealthChart"`
+
+### Custom metric blocks
+
+`{ metric, display, title?, id? }` references a key declared in your profile's
+`metrics` map (type-checked in TypeScript) with one of four display modes:
+
+- `"card"` — single scalar KPI (query selecting `value`)
+- `"table"` — multi-column rows
+- `"line"` — time series (query selecting `period` and `value`)
+- `"bar"` — categorical comparison (query selecting `label` and `value`)

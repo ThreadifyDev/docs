@@ -61,6 +61,14 @@ default: pass `close({ timeout: ms })` in JavaScript or
 report from a process that may exit at any moment, use
 [`record()`](/core-concepts/threads#record-one-step-by-key).
 
+## SDK methods across languages
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Connect directly | `Threadify.connect(url, key, serviceName?, opts?)` | `threadify.Connect(ctx, url, key, opts...)` | `await Threadify.connect(url, key, service_name=...)` |
+| Reusable factory | `Threadify.create({ engineUrl, apiKey, serviceName }).connect()` | `threadify.Create(&threadify.Config{...}).Connect(ctx)` | `await Threadify.create(url, key, service_name=...).connect()` |
+| Close connection | `await connection.close({ timeout })` | `conn.Close()` / `conn.Shutdown(ctx)` | `await connection.close(timeout=5.0)` |
+
 ## Options
 
 | JavaScript | Go | Python | Default | Meaning |
@@ -69,7 +77,4 @@ report from a process that may exit at any moment, use
 | `debug` | `WithDebug` | `debug` | `false` | Log protocol messages |
 | — | `WithConnectTimeout` | `connect_timeout` | 10 s | How long to wait for the connection to open. In JavaScript this is fixed at 10 seconds. |
 | — | `WithRequestTimeout` | — | 1 s | Default timeout for each call to the Engine |
-
-`Threadify.create({ engineUrl, apiKey, serviceName }).connect()` is equivalent
-in JavaScript, and `threadify.Create(&threadify.Config{EngineURL: ..., APIKey: ...})`
-in Go.
+| — | `WithLogger` | `logger` | — | Custom structured logger |

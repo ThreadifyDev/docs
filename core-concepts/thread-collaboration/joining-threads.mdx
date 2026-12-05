@@ -85,6 +85,11 @@ Direct `threadId` joins only work within the same team. If a service in another
 team tries to join by `threadId`, the Engine rejects the request with
 `code: "invite_required"` — mint and redeem an invitation token instead.
 
+| Join mode | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| By invitation token (cross-team / external) | `await conn.join(token)` | `conn.Join(ctx, threadify.WithJoinToken(token))` | `await conn.join(token=token)` |
+| By thread ID (same team only) | `await conn.join(threadId, role)` | `conn.Join(ctx, threadify.WithJoinThreadID(id), threadify.WithJoinRole(role))` | `await conn.join(thread_id=id, role=role)` |
+
 ## Per-team keys and OpenTelemetry traces
 
 Within a single team, calling

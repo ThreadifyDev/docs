@@ -1,0 +1,173 @@
+---
+title: Define a profile
+description: Author versioned TypeScript entity profiles with @threadify/profiles, backtest them on historical threads, and publish them with the CLI.
+---
+
+Entity profile types are managed as versioned TypeScript code in your repository
+under `threadify/profiles/<slug>.profile.ts`, using `@threadify/profiles`.
+
+Just like [code rulebooks](/core-concepts/creating-contracts), `@threadify/profiles`
+ships inside your Engine rather than on npm. The [CLI](/cli) downloads editor
+types automatically, compiles `.profile.ts` files locally with an embedded
+bundler (no Node.js required), and uploads them to the Engine.
+
+## Scaffold a profile
+
+From your repository root:
+
+```sh
+threadify profile init customers
+```
+
+This creates `threadify/profiles/customers.profile.ts` locally (even offline)
+and never overwrites an existing file. Sign in before testing or syncing:
+
+```sh
+threadify login --api-url https://threadify.example.com
+```
+
+Connected profile commands automatically download `.threadify/profiles.d.ts` and
+create an isolated `threadify/profiles/tsconfig.json` (plus
+`.threadify/profiles.tsconfig.json`) so your editor resolves
+`@threadify/profiles` without clashing with `@threadify/sdk` or
+`@threadify/rules`. Run `threadify profile setup` only if you want to refresh
+editor types explicitly.
+
+## Example `.profile.ts`
+
+```ts
+import { profile, query, agg, col, and, view } from "@threadify/profiles";
+
+const dailyRefundVolume = query
+  .steps("issue_refund")
+  .where(and(col.status.eq("success"), col.context("currency").eq("USD")))
+  .select({
+    period: col.thread.createdAt.bucket("day"),
+    value: agg.sum(col.contextNumber("amount")),
+  })
+  .groupBy("period")
+  .orderBy("period", "asc");
+
+export default profile("customers", {
+  name: "Customers",
+  description: "Customer delivery and refund health",
+  refs: ["customer_id", "crm_contact_id"],
+  metrics: {
+    daily_refund_volume: {
+      label: "Daily refund volume (USD)",
+      unit: "USD",
+      query: dailyRefundVolume,
+    },
+  },
+  overview: view({
+    title: "Customer Overview",
+    range: "30d",
+    columns: 2,
+    blocks: [
+      { source: "totalDeliveries", title: "Total deliveries" },
+      { metric: "daily_refund_volume", display: "line" },
+      { source: "details", title: "Profile details" },
+    ],
+  }),
+});
+```
+
+### Top-level fields
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `slug` (1st arg) | Yes | Lowercase identifier (`[a-z0-9_-]+`), e.g. `"customers"` |
+| `name` | Yes | Display name shown in the dashboard (1–255 characters) |
+| `description` | No | Summary of the entity (at most 500 characters) |
+| `refs` | Yes | 1–5 unique thread reference keys that identify the entity (prefer durable external IDs over mutable values like emails) |
+| `metrics` | No | Map of stable metric keys to [query metrics](/entity-profiles/metrics-and-views) |
+| `overview` | No | Dashboard layout built with [`view(...)`](/entity-profiles/metrics-and-views#overview-layouts) |
+
+Only `@threadify/profiles` may be imported inside `.profile.ts`; importing
+`@threadify/sdk` or `@threadify/rules` is rejected at compile time.
+
+## Backtest before publishing
+
+Run your unsynced `.profile.ts` read-only against historical threads in your
+Engine to inspect how many entities match, how many new profiles would be
+created, compiled SQL and `EXPLAIN` checks, and live-vs-candidate metric values:
+
+```sh
+threadify profile test threadify/profiles/customers.profile.ts \
+  --range 30d \
+  --limit 5 \
+  --show-sql
+```
+
+Pass `--ref CUST-001` to inspect a specific entity value, or `--json` for
+machine-readable output. Nothing is saved by `profile test`.
+
+## Diff changes
+
+Compare your local `.profile.ts` against the Engine's live or latest version (or
+compare two stored versions):
+
+```sh
+threadify profile diff threadify/profiles/customers.profile.ts
+threadify profile diff threadify/profiles/customers.profile.ts --against 2
+threadify profile diff customers@1 customers@2
+```
+
+## Sync (draft) and publish (live)
+
+`threadify profile sync` compiles TypeScript locally and creates a **draft**
+version by default. Draft versions are invisible to the archiver until promoted
+to **live**.
+
+```sh
+# Upload as a draft version (safe default)
+threadify profile sync threadify/profiles/customers.profile.ts
+
+# Promote a draft version to live
+threadify profile publish customers --version 1
+
+# Or sync and promote straight to live in one step
+threadify profile sync threadify/profiles/customers.profile.ts --publish
+```
+
+Promoting a version atomically updates the live profile type, its custom
+metrics, and its Overview layout in one transaction.
+
+### Assign a team (admins)
+
+When creating a new profile definition, non-admins always sync into their own
+team, and admins default to `Default`. Admins can target another team by slug:
+
+```sh
+threadify profile sync threadify/profiles/customers.profile.ts --team growth
+```
+
+### Sync a folder
+
+Give `profile sync` a folder (or omit the path to use `threadify/profiles`) to
+compile and sync every `.profile.ts` file under it. The CLI previews every new,
+changed, and unchanged profile and asks once before uploading (pass `--yes` in
+CI):
+
+```sh
+threadify profile sync threadify/profiles --yes
+```
+
+If a profile changed on the Engine since your last sync (tracked in
+`.threadify/profiles.lock.json`), `profile sync` stops with a conflict until you
+pull and merge — or pass `--force`.
+
+## Pull remote definitions
+
+Download existing profile definitions from your Engine into `threadify/profiles/`
+and update `.threadify/profiles.lock.json`:
+
+```sh
+threadify profile pull                         # Pull all definitions
+threadify profile pull customers               # Pull one slug
+threadify profile pull customers --version 2   # Pull a specific version
+```
+
+For legacy profile types created before code profiles, `profile pull`
+synthesizes a valid starter `.profile.ts` file so you can bring them under
+version control.

@@ -76,9 +76,11 @@ exporter = connection.create_span_exporter(options={
 ```
 </CodeGroup>
 
-`refs` copies span attributes onto the thread as
-[references](/core-concepts/external-references). If the attribute already has
-the name you want, pass a list instead: `refs: ['customer_id']` (`Refs` in Go).
+| Language | Install extra | Create exporter | Map span attributes to refs |
+| --- | --- | --- | --- |
+| JavaScript | included in `@threadify/sdk` | `connection.createSpanExporter(opts?)` | `refs: { 'customer.id': 'customer_id' }` or `refs: ['customer_id']` |
+| Go | `go get github.com/ThreadifyDev/go-sdk/otel` | `threadifyotel.NewSpanExporter(conn, opts)` | `RefsMap: map[string]string{...}` or `Refs: []string{...}` |
+| Python | `pip install 'threadify-sdk[otel]'` | `connection.create_span_exporter(options=...)` | `"refs": {"customer.id": "customer_id"}` or `"refs": ["customer_id"]` |
 
 When your process exits, flush and shut down the tracer provider before you
 close the Threadify connection, or the last batch is lost.

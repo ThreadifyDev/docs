@@ -9,7 +9,7 @@ can span several services, and each of them can add steps to it.
 Keep a thread's scope focused. "Refund approval" is a good thread; "everything
 that ever happens to a customer" isn't. Use
 [references](/core-concepts/external-references) and
-[entity profiles](/core-concepts/entity-profiles) to connect related threads.
+[entity profiles](/entity-profiles/overview) to connect related threads.
 
 ## Create or resume a thread
 
@@ -47,17 +47,14 @@ thread = await connection.thread("order:ORD-123", {
 
 The options only apply when the thread is created:
 
-| Option | Meaning |
-| --- | --- |
-| `label` | A human-readable name for the dashboard |
-| `contract` | The [contract](/core-concepts/working-with-contracts) to follow, as `name` or `name:version` |
-| `refs` | [References](/core-concepts/external-references). Values must be strings. |
-| `tags` | Labels for filtering. They can't be changed later. |
-| `serviceName` | Overrides the connection's service name for this thread |
-| `role` | Your contract role on this thread |
-
-In Python use `service_name`. In Go use the `threadify.ThreadOptions` fields of
-the same names.
+| JavaScript | Go (`ThreadOptions`) | Python | Meaning |
+| --- | --- | --- | --- |
+| `label` | `Label` | `label` | A human-readable name for the dashboard |
+| `contract` | `Contract` | `contract` | The [contract](/core-concepts/working-with-contracts) to follow, as `name` or `name:version` |
+| `refs` | `Refs` | `refs` | [References](/core-concepts/external-references). Values must be strings. |
+| `tags` | `Tags` | `tags` | Labels for filtering. They can't be changed later. |
+| `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this thread |
+| `role` | `Role` | `role` | Your contract role on this thread |
 
 When you resume a thread, Threadify ignores the label, refs and tags you pass and
 keeps the stored ones. To add references later, use
@@ -102,19 +99,18 @@ result = await connection.record(
 ```
 </CodeGroup>
 
-| Option | Meaning |
-| --- | --- |
-| `status` | `success` (default), `failed` or `error` |
-| `context` | Step context, as for `addContext()` |
-| `message` | A message or data object, as for `success()` |
-| `idempotencyKey` | Defaults to a hash of the step name and context |
-| `serviceName` | Overrides the connection's service name for this step |
-| `thread` | Creation defaults for the thread: `label`, `contract`, `role`, `refs`, `tags` |
-| `waitFor`, `timeout` | Wait for [validation](/core-concepts/execution-waits), as for `success()` |
+| JavaScript | Go (`RecordOptions`) | Python (kwargs) | Meaning |
+| --- | --- | --- | --- |
+| `status` | `Status` | `status` | `success` (default), `failed` or `error` |
+| `context` | `Context` | `context` | Step context, as for `addContext()` |
+| `message` | `Message` | `message` | A message or data object, as for `success()` |
+| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | Defaults to a hash of the step name and context |
+| `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this step |
+| `thread` | `Thread` (`RecordThreadOptions`) | `thread` | Creation defaults for the thread: `label`, `contract`, `role`, `refs`, `tags` |
+| `waitFor`, `timeout` | `WaitFor`, `Timeout` | `wait_for`, `timeout` | Wait for [validation](/core-concepts/execution-waits), as for `success()` |
 
-In Python the options are keyword arguments (`idempotency_key`, `service_name`,
-`wait_for`). In Go use `threadify.RecordOptions`. The result includes the
-resolved `threadId`.
+The result includes the resolved thread ID (`result.threadId` in JavaScript,
+`result.ThreadID` in Go, `result.thread_id` in Python).
 
 As with `step()`, the default idempotency key comes from the step name and
 context. If the same step can run more than once on one thread with identical

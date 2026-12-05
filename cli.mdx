@@ -92,12 +92,15 @@ structured output. Open the file and copy the example check into the rules array
 then uncomment and adapt it, or write your own check;
 the Engine requires at least one rule or import before upload.
 
-After signing in, upload your draft:
+After signing in, backtest, diff, and upload your rulebook:
 
 ```sh
+threadify rule test ./threadify/rulebooks/refund_review.rulebook.ts --since 7d --fail-on new-violations>0
+threadify rule diff ./threadify/rulebooks/refund_review.rulebook.ts
 threadify rule sync                       # every rulebook in threadify/rulebooks
 threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
 threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --team payments
+threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --publish
 threadify rule pull refund_review
 threadify contracts list --search refund --limit 25
 threadify contracts get --id CONTRACT_ID [--version 1]
@@ -110,8 +113,9 @@ Rule commands automatically install missing TypeScript editor files in
 scaffold; a later connected rule command retries the download. Use
 `threadify rule setup` only when you want to refresh the types explicitly.
 
-`rule sync` compiles your TypeScript rulebook and uploads a new draft
-version. Review and publish it from **Rulebooks** in the dashboard.
+`rule sync` compiles your TypeScript rulebook and uploads a new **draft**
+version by default. Pass `--publish` to promote it straight to **live**, or
+review and publish it from **Rulebooks** in the dashboard.
 
 When creating a new rulebook, non-admins sync into their own team and admins
 default to the **Default** team. Admins can pass `--team <slug>` (team slug or
@@ -138,16 +142,30 @@ code in the browser.
 
 ## Entity profiles
 
-```yaml
-# customers.yaml
-name: Customers
-type: [customer_id]
-description: Customer workflows
-```
+Manage TypeScript entity profile definitions (`@threadify/profiles`) directly
+from your repository:
 
 ```sh
-threadify profile-types create --file customers.yaml
-threadify profile-types list
+threadify profile init customers
+threadify profile test ./threadify/profiles/customers.profile.ts --range 30d --limit 5 --show-sql
+threadify profile diff ./threadify/profiles/customers.profile.ts
+threadify profile sync ./threadify/profiles/customers.profile.ts
+threadify profile sync ./threadify/profiles/customers.profile.ts --team growth
+threadify profile sync ./threadify/profiles/customers.profile.ts --publish
+threadify profile publish customers --version 1
+threadify profile sync ./threadify/profiles --yes
+threadify profile pull customers
+```
+
+Profile commands automatically install missing TypeScript editor types in
+`.threadify/profiles.d.ts` and an isolated `threadify/profiles/tsconfig.json`.
+`profile sync` compiles TypeScript locally and uploads a **draft** version by
+default; pass `--publish` or run `profile publish <slug> --version N` to promote
+a version to **live**.
+
+Manage explicit runtime entity profiles with `threadify profiles`:
+
+```sh
 threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
 threadify profiles list --type Customers
 threadify profiles get --type Customers --ref-value CUST-001
@@ -156,7 +174,8 @@ threadify profiles history --id PROFILE_ID
 ```
 
 Running `profiles create` again with the same type and reference updates the
-name. See [Entity profiles](/core-concepts/entity-profiles).
+name. See [Entity profiles](/entity-profiles/overview) and
+[Define a profile](/entity-profiles/defining-profiles).
 
 ## Threads
 
@@ -170,6 +189,8 @@ threadify threads find --ref-key order_id --ref-value ORD-1001
 threadify threads add-refs --id THREAD_ID --refs '{"ticket_id":"T-123"}'
 threadify threads close --id THREAD_ID --status completed
 threadify threads verify --id THREAD_ID
+threadify threads delete --id THREAD_ID --yes
+threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --dry-run
 ```
 
 - `resolve` creates or resumes a thread by its key, like
@@ -179,6 +200,11 @@ threadify threads verify --id THREAD_ID
 - `close` needs `--status completed` or `--status cancelled`.
 - `verify` checks the thread's [integrity](/things-to-know/hash-chain) and exits
   non-zero if it fails.
+- `delete` removes threads by `--id`, filters (`--contract`, `--version`,
+  `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`,
+  `--after`, `--completed-before`, `--completed-after`, `--team`), or `--all`.
+  Use `--dry-run` to preview, `--include-running` to include active threads, and
+  `--yes` to skip confirmation.
 
 ## Teams
 
@@ -190,7 +216,8 @@ threadify teams list --include-deleted --json   # admins: include deleted teams 
 ```
 
 Use a team's `slug` (or `id`) with admin flags such as
-`threadify rule sync <file> --team <slug>`. Non-admin users and service accounts
+`threadify rule sync <file> --team <slug>` and
+`threadify profile sync <file> --team <slug>`. Non-admin users and service accounts
 only see threads, rulebooks, and entity profiles belonging to their own team.
 See [Roles and access](/things-to-know/access-levels#teams).
 
@@ -204,6 +231,18 @@ threadify ingestion-rules preview --file preview.yaml
 
 See [Drop spans you don't need](/opentelemetry#at-the-engine).
 
+## AI gateway
+
+Configure the Engine's [AI assistant](/personal-ai-gateway) provider from the
+CLI:
+
+```sh
+threadify ai status
+threadify ai set --enabled true --base-url https://models.example.com/v1 --model llama3.1 --api-key-stdin
+threadify ai test
+threadify ai reset
+```
+
 ## GraphQL
 
 ```sh
@@ -214,7 +253,8 @@ See the [GraphQL API](/api-reference/overview).
 
 ## Skills for coding agents
 
-The CLI includes instructions that help coding agents write contracts and
+The CLI includes instructions that help coding agents write TypeScript
+rulebooks (`@threadify/rules`), entity profiles (`@threadify/profiles`), and
 investigate threads. Install them for your agent:
 
 ```sh

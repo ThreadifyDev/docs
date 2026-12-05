@@ -37,15 +37,15 @@ failed = await archived.steps(step_name="payment_processed", status="failed")
 
 Each step has:
 
-| Field | Meaning |
-| --- | --- |
-| `stepName` | The step's name |
-| `status` | Its latest outcome |
-| `idempotencyKey` | The key the report was recorded under |
-| `retryCount` | How many times it was retried |
-| `firstSeenAt`, `lastUpdatedAt` | ISO 8601 timestamps |
-| `previousStep` | The step recorded before it |
-| `verified` | Whether its [integrity check](/things-to-know/hash-chain) passed |
+| JavaScript | Go (`ArchivedStep`) | Python (`ArchivedStep`) | Meaning |
+| --- | --- | --- | --- |
+| `stepName` | `StepName` | `step_name` | The step's name |
+| `status` | `Status` | `status` | Its latest outcome |
+| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | The key the report was recorded under |
+| `retryCount` | `RetryCount` | `retry_count` | How many times it was retried |
+| `firstSeenAt`, `lastUpdatedAt` | `FirstSeenAt`, `LastUpdatedAt` | `first_seen_at`, `last_updated_at` | ISO 8601 timestamps |
+| `previousStep` | `PreviousStep` | `previous_step` | The step recorded before it |
+| `verified` | `Verified` | `verified` | Whether its [integrity check](/things-to-know/hash-chain) passed |
 
 ## Every attempt at a step
 
@@ -93,3 +93,11 @@ sub_steps = await steps[0].sub_steps()
 </CodeGroup>
 
 Each sub-step has a `name`, `status`, `payload` and `recordedAt`.
+
+## SDK methods across languages
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Read steps | `await archived.steps(name?, opts?)` | `archived.Steps(ctx, name, idempotencyKey, status)` | `await archived.steps(step_name=..., status=...)` |
+| Read attempt history | `await step.history(opts?)` | `step.History(ctx, &threadify.HistoryQueryOptions{...})` | `await step.history(HistoryQueryOptions(...))` |
+| Read sub-steps | `await step.subSteps()` | `step.SubSteps(ctx)` | `await step.sub_steps()` |

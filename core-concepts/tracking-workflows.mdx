@@ -39,32 +39,50 @@ await thread.step("order_received").add_context(
 You can create the step before doing the work and report it afterwards. The
 step's duration is measured from when you created it:
 
-```javascript
+<CodeGroup>
+```javascript JavaScript
 const step = thread.step('payment_taken');
 const payment = await takePayment();
 await step.addContext({ paymentId: payment.id }).success();
 ```
+```go Go
+step := thread.Step("payment_taken")
+payment, err := takePayment()
+if err != nil {
+    return err
+}
+_, err = step.AddContext(map[string]any{"paymentId": payment.ID}).Success(ctx)
+```
+```python Python
+step = thread.step("payment_taken")
+payment = await take_payment()
+await step.add_context({"paymentId": payment.id}).success()
+```
+</CodeGroup>
 
-## Outcomes
+## Outcomes & SDK methods
 
-| Method | Use when |
-| --- | --- |
-| `.success(message?)` | The operation worked |
-| `.failed(message?)` | The operation ran and failed, for example a declined card |
-| `.error(message?)` | Something went wrong unexpectedly, for example an exception |
+| Operation | JavaScript | Go | Python | Use when |
+| --- | --- | --- | --- | --- |
+| Start a step | `thread.step(name)` | `thread.Step(name)` | `thread.step(name)` | Begin timing and building a step |
+| Attach context | `.addContext(obj)` | `.AddContext(map)` | `.add_context(dict)` | Add key–value data for rules and metrics |
+| Report success | `.success(msg?, opts?)` | `.Success(ctx, msg?, opts?)` | `await .success(msg?, wait_for=..., timeout=...)` | The operation worked |
+| Report failure | `.failed(msg?, opts?)` | `.Failed(ctx, msg?, opts?)` | `await .failed(msg?, wait_for=..., timeout=...)` | The operation ran and failed (e.g. declined card) |
+| Report error | `.error(msg?, opts?)` | `.Error(ctx, msg?, opts?)` | `await .error(msg?, wait_for=..., timeout=...)` | Unexpected exception or timeout |
 
 The optional argument is a message string or an object of details. Put data you
-want rules and metrics to use in `addContext` rather than in the message.
+want rules and metrics to use in context rather than in the message.
 
-Each of these returns once the step is recorded. To wait for the contract's
-verdict too, pass `{ waitFor: true }`. See
+Each outcome method returns once the step is recorded. To wait for the contract's
+verdict too, pass `{ waitFor: true }` (JS), `threadify.ReportOptions{WaitFor: true}`
+(Go), or `wait_for=True` (Python). See
 [Check before acting](/core-concepts/execution-waits#after-reporting-the-outcome).
 
 ## Context
 
 `addContext` attaches key–value data to the step. Values are stored as strings.
 [Contracts](/core-concepts/creating-contracts) check context fields, and
-[entity profile](/core-concepts/entity-profiles) metrics are built from them.
+[entity profile](/entity-profiles/overview) metrics are built from them.
 You can call `addContext` more than once before reporting.
 
 ## Retries

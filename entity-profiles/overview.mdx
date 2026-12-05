@@ -1,0 +1,211 @@
+---
+title: Entity profiles
+description: Follow one customer, agent or partner across all the threads they appear in, with metrics and overview layouts defined as code.
+---
+
+An entity profile collects every thread that shares a reference, such as a
+`customer_id` or an `agent_id`, and shows its history, metrics, and delivery
+health in one place. The threads themselves aren't merged.
+
+Profile types are defined as versioned TypeScript files in your repository using
+`@threadify/profiles`. Each definition declares which thread references
+identify the entity, the custom metrics to compute over its threads, and the
+layout of its dashboard overview.
+
+## Start a profile type
+
+Create a local starter from your repository with the [CLI](/cli):
+
+```sh
+threadify profile init customers
+```
+
+This creates `threadify/profiles/customers.profile.ts` without requiring an
+Engine connection and never overwrites an existing file. Sign in so the CLI can
+install editor types (`.threadify/profiles.d.ts` and
+`threadify/profiles/tsconfig.json`), backtest against real threads, and sync
+changes:
+
+```sh
+threadify login --api-url https://threadify.example.com
+```
+
+Profile commands automatically install missing TypeScript editor files when
+connected. Run `threadify profile setup` only when you want to refresh them
+explicitly.
+
+## Example
+
+Save this as `threadify/profiles/customers.profile.ts`:
+
+```ts
+import { profile, query, agg, col, and, view } from "@threadify/profiles";
+
+const dailyRefundVolume = query
+  .steps("issue_refund")
+  .where(and(col.status.eq("success"), col.context("currency").eq("USD")))
+  .select({
+    period: col.thread.createdAt.bucket("day"),
+    value: agg.sum(col.contextNumber("amount")),
+  })
+  .groupBy("period")
+  .orderBy("period", "asc");
+
+export default profile("customers", {
+  name: "Customers",
+  description: "Customer delivery and refund health",
+  refs: ["customer_id", "crm_contact_id"],
+  metrics: {
+    daily_refund_volume: {
+      label: "Daily refund volume (USD)",
+      unit: "USD",
+      query: dailyRefundVolume,
+    },
+  },
+  overview: view({
+    title: "Customer Overview",
+    range: "30d",
+    columns: 2,
+    blocks: [
+      { source: "totalDeliveries", title: "Total deliveries" },
+      { metric: "daily_refund_volume", display: "line" },
+      { source: "details", title: "Profile details" },
+    ],
+  }),
+});
+```
+
+Have your services attach one of the declared references to their threads:
+
+<CodeGroup>
+```javascript JavaScript
+await thread.addRefs({ customer_id: 'CUST-001' });
+```
+```go Go
+err := thread.AddRefs(ctx, map[string]string{"customer_id": "CUST-001"})
+```
+```python Python
+await thread.add_refs({"customer_id": "CUST-001"})
+```
+</CodeGroup>
+
+With OpenTelemetry, set `threadify.ref.customer_id` on the span instead. See
+[External references](/core-concepts/external-references).
+
+## Backtest before publishing
+
+Run an unsynced `.profile.ts` file read-only against historical threads in your
+Engine before syncing or going live:
+
+```sh
+threadify profile test ./threadify/profiles/customers.profile.ts
+threadify profile test ./threadify/profiles/customers.profile.ts --ref CUST-001 --range 30d --show-sql
+```
+
+`profile test` compiles your metric queries, validates them with PostgreSQL
+`EXPLAIN`, shows how many existing and net-new profiles match `refs`, and prints
+live-versus-candidate metric values for sampled entities (`--limit 5` by
+default, up to `100`).
+
+## Sync, review and publish
+
+Profile versions follow a **draft → live** lifecycle:
+
+```sh
+# Upload a draft version (does not affect live profiles yet)
+threadify profile sync ./threadify/profiles/customers.profile.ts
+
+# Promote a synced draft version to live
+threadify profile publish customers --version 1
+
+# Or sync and publish in one step
+threadify profile sync ./threadify/profiles/customers.profile.ts --publish
+```
+
+Give `profile sync` a folder (or omit the path to use `threadify/profiles`) to
+preview and sync every changed `.profile.ts` file together. Add `--y` (or
+`--yes`) to skip confirmation in CI.
+
+Other commands for day-to-day workflows:
+
+```sh
+threadify profile diff ./threadify/profiles/customers.profile.ts
+threadify profile diff customers@v1 customers@v2
+threadify profile pull customers
+```
+
+- `sync` creates a `draft` version by default. Only `live` versions materialize
+  new profiles and update dashboard metrics and overviews.
+- If the Engine changed since your last sync, `sync` shows a diff and stops
+  until you `profile pull` and merge, or pass `--force`.
+- Each version is immutable. Publishing a version atomically updates the profile
+  type's refs, custom metrics, and overview layout.
+
+## Team ownership
+
+Every profile type is owned by one team:
+
+- Non-admins create and sync profile types in their own team and only see
+  profiles built from their team's threads.
+- Admins create new profile types in their team unless they pass `--team <slug>`:
+
+```sh
+threadify profile sync ./threadify/profiles/customers.profile.ts --team payments
+```
+
+Admins can also move an existing profile type to another team from **Entity
+Profiles** in the dashboard. Metrics are always scoped to threads belonging to
+the owning team.
+
+## Naming profiles
+
+Profiles appear automatically as threads carrying a matching reference arrive
+for a `live` profile type. You can also create or name a profile explicitly
+before any activity:
+
+```sh
+threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
+```
+
+Running `profiles create` again with the same type and reference updates the
+name and keeps the same profile ID. Your [plan](/plans-and-limits) sets how many
+profiles you can have.
+
+## Read the numbers carefully
+
+Open a profile in **Entity Profiles** to see its overview, delivery health,
+configured metrics, and thread history. Select any thread to inspect its steps
+and validation results. New activity can take a few seconds to appear.
+
+A run that was retried can end in success after several failures or rule breaks.
+Look at these together:
+
+- **Completion rate:** how often runs eventually finished.
+- **Failed steps and retries:** problems along the way.
+- **Validation findings:** whether runs followed the contract.
+- **Delivery health and trend:** a summary to point you at what to investigate.
+
+## Walkthrough
+
+<iframe
+  src="https://player.mux.com/qX87EoG4o8zpQULQJ3OPYJPGU2K2GATmFyCLzaLPPus"
+  title="Entity profile configuration and execution history walkthrough"
+  width="100%"
+  height="560"
+  allow="fullscreen; picture-in-picture"
+  allowFullScreen
+/>
+
+## In this section
+
+<CardGroup cols={2}>
+  <Card title="Define a profile" icon="code" href="/entity-profiles/defining-profiles">
+    Scaffold, backtest, diff, sync, and publish `.profile.ts` definitions with the CLI.
+  </Card>
+  <Card title="Metrics & overview layouts" icon="chart-line" href="/entity-profiles/metrics-and-views">
+    Full `@threadify/profiles` reference for the typed query builder, aggregations, and Overview blocks.
+  </Card>
+  <Card title="Querying entity profiles" icon="magnifying-glass" href="/entity-profiles/queries">
+    Read profiles, metrics, thread history, and definitions over GraphQL or the CLI.
+  </Card>
+</CardGroup>

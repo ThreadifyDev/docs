@@ -53,6 +53,11 @@ await (
 ```
 </CodeGroup>
 
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Set explicit key | `step.idempotencyKey(key)` | `step.IdempotencyKey(key)` | `step.idempotency_key(key)` |
+| Check duplicate error | Check `err.code` / message | `threadify.IsDuplicateError(err)` | `is_duplicate_error(err)` |
+
 Never reuse a key for a different operation; the second one would be dropped.
 
 ## With permission grants
