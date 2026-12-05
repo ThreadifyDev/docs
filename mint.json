@@ -62,7 +62,7 @@
       ]
     },
     {
-      "group": "Reacting to violations & notifications",
+      "group": "React to workflows",
       "pages": [
         "core-concepts/decisions",
         "core-concepts/execution-waits",
