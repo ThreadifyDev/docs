@@ -131,6 +131,21 @@ This compiles the TypeScript rulebook and uploads a new **draft** version. Promo
 
 Each version is immutable. Running threads stay pinned to the version they started with.
 
+## Team ownership
+
+Every rulebook is owned by one team:
+
+- Non-admins create and sync rulebooks in their own team and only see rulebooks owned by their team.
+- Admins create new rulebooks in the **Default** team unless they specify `--team <slug>` (team slug or ID):
+
+```sh
+threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --team payments
+```
+
+Threads started with a rulebook automatically include both the starting service's team and the rulebook's owning team.
+
+To move an existing rulebook to another team, an admin can open the rulebook in the dashboard and select **Move to team** (or call `PUT /v1/rulebooks/:name/team`). Moving a rulebook optionally reassigns existing threads following that rulebook to the destination team as well.
+
 ## When checks happen
 
 - **`before` rules** run before an external side effect when your code calls [`waitFor`](/core-concepts/execution-waits) or checks [`can`](/core-concepts/decisions).

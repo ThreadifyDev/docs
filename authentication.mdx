@@ -22,9 +22,10 @@ Open your Engine's address in a browser and choose:
 - **Sign in with API key** to open a session with that key's permissions.
 
 The license owner can sign in straight away. Everyone else needs an invitation:
-an admin opens **Team**, chooses a role (`admin`, `member` or `viewer`), and
-sends the person the sign-in link Threadify shows. Threadify doesn't email
-invitations for you.
+an admin opens **Settings → Members**, chooses a role (`admin`, `member` or
+`viewer`) and a team (managed in **Settings → Teams**; admins belong to the
+**Default** team), and sends the person the sign-in link Threadify shows.
+Threadify doesn't email invitations for you.
 
 Browser sessions last eight hours. Signing out, suspending the user, or revoking
 the API key a session was opened with ends it immediately.
@@ -32,8 +33,9 @@ the API key a session was opened with ends it immediately.
 ## Create an API key
 
 Open **Developer → API Keys**. For an integration, create a service account and
-give it only the permissions it needs. Send the key in the `X-API-Key` header
-when you call the Engine directly.
+give it only the permissions it needs; every service account belongs to one
+team, which scopes the threads, rulebooks and profiles its keys can access.
+Send the key in the `X-API-Key` header when you call the Engine directly.
 
 To use the CLI, sign in with your browser instead of copying a key:
 

@@ -19,7 +19,10 @@ Before an action with consequences, still call
 reserves an attempt.
 
 Decisions answer for the caller's own role, so they need write access to the
-thread. Observers can't call them.
+thread. Observers can't call them. Calls are also team-scoped: the caller must
+belong to a team on the thread (the starting team, the rulebook's team, or a
+team invited onto the thread via an invitation token), while admins can query
+across teams.
 
 ## can
 

@@ -15,8 +15,8 @@ that ever happens to a customer" isn't. Use
 
 You identify a thread with a **thread key**: a string your application already
 uses for that run, such as `order:ORD-123` or an agent session ID. The first call
-with a key creates the thread. Later calls with the same key, from any service or
-worker, return the same thread.
+with a key creates the thread. Later calls with the same key from any service or
+worker in your team return the same thread.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -126,16 +126,22 @@ available in browser sessions.
 
 ## Thread key rules
 
-- A key identifies one thread within your Engine.
+- A key identifies one thread **per team** within your Engine. Two different
+  teams using the same key each get their own separate thread. (The `Default`
+  team retains the legacy unscoped derivation so existing threads keep their
+  IDs.)
 - Keys are trimmed and must be non-empty, up to 1024 bytes (UTF-8).
-- Two services calling `thread()` with the same new key at the same moment get
-  the same thread.
+- Two services in the same team calling `thread()` with the same new key at the
+  same moment get the same thread.
 - Once a thread is completed or cancelled it can't be reopened or receive more
   steps. Use a new key for the next run, such as `order:ORD-123:retry-1`.
 
-Threadify gives each thread its own internal ID too (`thread.id`). You only need
-it for the [GraphQL API](/api-reference/overview) and for
-[joining by ID](/core-concepts/thread-collaboration/joining-threads).
+To bring another team or an external party onto an existing thread, mint an
+[invitation token](/core-concepts/thread-collaboration/inviting-parties) and
+have them [join with the token](/core-concepts/thread-collaboration/joining-threads).
+Threadify also gives each thread an internal ID (`thread.id`), which is used for
+the [GraphQL API](/api-reference/overview) and for same-team direct joins (joining
+another team's thread by ID fails with `invite_required`).
 
 ## Contracted sessions
 

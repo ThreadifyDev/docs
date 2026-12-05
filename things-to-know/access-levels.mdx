@@ -1,23 +1,34 @@
 ---
 title: Roles and access
-description: Engine roles, thread access levels and contract roles, and how they differ.
+description: Teams, Engine roles, thread access levels and contract roles, and how they work together.
 ---
 
-Three separate settings control who can do what:
+Four separate settings control who can see and do what:
 
 | Setting | Controls | Set by |
 | --- | --- | --- |
-| Engine role: `admin`, `member`, `viewer` | What a person can do in the dashboard and management APIs | Inviting someone from **Team** |
+| Team | Which threads, rulebooks and entity profiles a person or service account can see and act on | Assigning a team in **Settings → Members** or **Developer → Service Accounts** (teams are managed in **Settings → Teams**) |
+| Engine role: `admin`, `member`, `viewer` | What a person can do in the dashboard and management APIs | Inviting someone from **Settings → Members** |
 | Thread access level | What a service can do on one thread, and which notifications it receives | Creating, joining or [being invited to](/core-concepts/thread-collaboration/inviting-parties) a thread |
 | Contract role, such as `processor` | Which party may report each step | The `owner must be` clauses in a [contract](/core-concepts/creating-contracts) |
+
+## Teams
+
+Every person and every service account belongs to **one team**.
+
+- **Default team**: every workspace starts with a `Default` team (slug `default`). It can be renamed, but cannot be deleted. Admins always belong to the Default team and see across all teams (with optional team filters in the dashboard and APIs).
+- **Scoped visibility**: non-admin users and service accounts only see their own team's rulebooks, entity profile types, and threads.
+- **Thread membership**: a thread belongs to the team that started it, its rulebook's owning team (if attached), and any team that joins via an [invitation token](/core-concepts/thread-collaboration/joining-threads). Joining another team's thread by `threadId` fails with `invite_required`.
+- **Managing teams**: admins create, rename, and delete teams in **Settings → Teams**, and assign or change members' teams in **Settings → Members**.
+- **Deleted teams**: deleting a non-default team moves its people, service accounts, rulebooks, and entity profile types to another active team (`Default` if not specified). Existing threads keep their original team membership, so threads that belonged only to the deleted team become **admin-only**.
 
 ## Engine roles
 
 | Role | Can |
 | --- | --- |
-| `admin` | Everything below, plus invite and remove members and delete contracts |
-| `member` | Create and edit contracts, entity profile types, API keys and service accounts, and run queries |
-| `viewer` | Read contracts, profile types and members, and run read-only queries |
+| `admin` | Sees across all teams; manages members, teams, rulebooks, profile types, API keys, service accounts and Engine settings |
+| `member` | Scoped to one team; creates and edits rulebooks, entity profile types, API keys and service accounts in their team, and reads/writes their team's threads |
+| `viewer` | Scoped to one team; read-only access to their team's threads, rulebooks and profiles, plus workspace members and teams |
 
 ## Thread access levels
 
@@ -28,10 +39,10 @@ Three separate settings control who can do what:
 | Observer | Read only | Critical, timeout and retry-limit violations |
 | External | Read its own data, write | Outcomes of its own steps |
 
-The service that creates a thread is its owner. A service that
-[joins by ID](/core-concepts/thread-collaboration/joining-threads) is a
-participant. A party that joins with an invitation gets the level the invitation
-granted.
+The service that creates a thread is its owner. Another team or external party
+that joins with an [invitation token](/core-concepts/thread-collaboration/joining-threads)
+gets the access level granted by the token (and adds its team to the thread). A
+service in a team already on the thread that joins by ID gets `participant`.
 
 The access level and the contract role are independent: a participant with the
 `processor` role can report `processor` steps; the same participant with a

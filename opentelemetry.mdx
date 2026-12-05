@@ -87,7 +87,9 @@ close the Threadify connection, or the last batch is lost.
 
 | Attribute | Use |
 | --- | --- |
-| `threadify.thread_key` | Your key for the run. Spans with the same key join the same thread. |
+| `threadify.thread_token` | Signed invitation token (from `inviteParty` or **Invite a team / party**). Joins another team's or external party's thread and attaches the trace to it. |
+| `threadify.thread_id` | Existing thread ID (same team only; targeting another team's thread fails with `invite_required`). |
+| `threadify.thread_key` | Your key for the run (scoped per team). Spans with the same key from the same team join the same thread. |
 | `threadify.contract` | Contract to follow, as `name` or `name:version` |
 | `threadify.step_name` | Step name to use when the span name doesn't match your contract |
 | `threadify.label` | Human-readable thread label |
@@ -123,15 +125,31 @@ checked separately; see
 
 Threadify decides which thread a span belongs to by looking for these, in order:
 
-1. `threadify.thread_id`: the ID of an existing thread.
-2. `threadify.thread_key`: your own key for the run.
-3. `workflow.run_id`.
-4. The span's trace ID.
+1. `threadify.thread_token`: a signed invitation token. Threadify redeems the
+   token during ingestion, adds the caller's team to the thread, and attaches
+   the trace to that thread. (If `threadify.thread_id` is also present and
+   conflicts with the token's thread, the trace is rejected.)
+2. `threadify.thread_id`: the ID of an existing thread that your team already
+   belongs to. Targeting another team's thread by ID without an invite token is
+   rejected with `invite_required`.
+3. `threadify.thread_key`: your own key for the run (scoped per team).
+4. `workflow.run_id` (scoped per team).
+5. The span's trace ID (scoped per team).
 
-So by default, each trace is a thread, unless its spans carry a thread key or
-a workflow run ID. Set the same key on every span in one run, and a new key for
-each run. Keys follow the same [rules as SDK thread keys](/core-concepts/threads#thread-key-rules),
-and the same key resumes the same thread whether you use spans or the SDK.
+By default, each trace is a thread within the caller's team, unless its spans
+carry a thread token, thread ID, thread key, or workflow run ID. Because
+`threadify.thread_key`, `workflow.run_id`, and trace IDs are derived **per team**
+(the `Default` team keeps the legacy unscoped derivation so existing threads
+keep their IDs), two different teams exporting the same key or trace ID get
+separate threads and never merge silently. To attach spans from another team to
+an existing thread, mint an
+[invitation token](/core-concepts/thread-collaboration/joining-threads) and set
+`threadify.thread_token` on the spans or resource.
+
+Set the same key on every span in one run, and a new key for each run. Keys
+follow the same [rules as SDK thread keys](/core-concepts/threads#thread-key-rules),
+and within the same team the same key resumes the same thread whether you use
+spans or the SDK.
 
 To follow a contract, start the thread with its contract first, either with
 `threadify.contract` on the first span or by calling
@@ -164,13 +182,15 @@ exporter = connection.create_span_exporter(options={"useWorkflowRunId": False})
 ```
 </CodeGroup>
 
-`threadify.thread_id` and `threadify.thread_key` still apply.
+`threadify.thread_token`, `threadify.thread_id` and `threadify.thread_key` still apply.
 
 ## Finishing a run
 
 When several traces make up one run, the end of one root span doesn't finish
 the thread. Set `threadify.run.complete: true` on the span that ends the run. A
-thread with a contract finishes when its terminal step passes instead.
+thread with a contract finishes when its terminal step passes instead. Spans
+attached via `threadify.thread_token` or `threadify.thread_id` never
+auto-complete the thread on root span export.
 
 Once a thread has finished it rejects further spans, including late ones, so
 don't mark a run complete until all its spans have been exported.

@@ -97,6 +97,7 @@ After signing in, upload your draft:
 ```sh
 threadify rule sync                       # every rulebook in threadify/rulebooks
 threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
+threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --team payments
 threadify rule pull refund_review
 threadify contracts list --search refund --limit 25
 threadify contracts get --id CONTRACT_ID [--version 1]
@@ -111,6 +112,11 @@ scaffold; a later connected rule command retries the download. Use
 
 `rule sync` compiles your TypeScript rulebook and uploads a new draft
 version. Review and publish it from **Rulebooks** in the dashboard.
+
+When creating a new rulebook, non-admins sync into their own team and admins
+default to the **Default** team. Admins can pass `--team <slug>` (team slug or
+ID; use `threadify teams list` to see slugs) to assign the new rulebook to a
+specific team.
 
 Give `rule sync` a folder (or nothing, for `threadify/rulebooks`) to sync every
 `.rulebook.ts` in it. It first shows what would change, then asks once:
@@ -173,6 +179,20 @@ threadify threads verify --id THREAD_ID
 - `close` needs `--status completed` or `--status cancelled`.
 - `verify` checks the thread's [integrity](/things-to-know/hash-chain) and exits
   non-zero if it fails.
+
+## Teams
+
+List workspace teams (name, slug, default flag, and status):
+
+```sh
+threadify teams list
+threadify teams list --include-deleted --json   # admins: include deleted teams as JSON
+```
+
+Use a team's `slug` (or `id`) with admin flags such as
+`threadify rule sync <file> --team <slug>`. Non-admin users and service accounts
+only see threads, rulebooks, and entity profiles belonging to their own team.
+See [Roles and access](/things-to-know/access-levels#teams).
 
 ## Trace ingestion rules
 

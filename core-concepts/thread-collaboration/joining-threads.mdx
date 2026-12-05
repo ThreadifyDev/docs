@@ -1,32 +1,67 @@
 ---
 title: Join a thread
-description: Join a thread with an invitation token, or by ID from your own services.
+description: Join a thread with an invitation token (standard across teams and organizations), or by ID within the same team.
 ---
 
-## With an invitation
+## With an invitation token
 
-The other party connects with their own API key and joins with the token you
-sent them. Their role and access level come from the invitation.
+An invitation token is the standard way to bring another team or an external
+party onto a thread.
+
+Generate a token from the thread with
+[`inviteParty`](/core-concepts/thread-collaboration/inviting-parties), or open
+the thread in the dashboard and choose **Invite a team / party**. Then pass the
+token to the joining service.
+
+The joining service connects with its own API key and redeems the token. Its
+role and access level come from the token, and redeeming the token adds the
+joining service's team to the thread so both teams can see and collaborate on
+it.
 
 <CodeGroup>
 ```javascript JavaScript
-const thread = await connection.join(invitationToken);
+// 1. Thread owner or existing team member creates an invitation token
+const invitation = await thread.inviteParty({
+  role: 'logistics',
+  accessLevel: Threadify.FOR_PARTICIPANT,
+  expiresIn: '24h',
+});
+
+// 2. Joining service connects with its own API key and redeems the token
+const joined = await otherConnection.join(invitation.token);
 ```
 ```go Go
-thread, err := conn.Join(ctx, threadify.WithJoinToken(invitationToken))
+// 1. Thread owner or existing team member creates an invitation token
+invitation, err := thread.InviteParty(ctx, threadify.InviteOptions{
+    Role:        "logistics",
+    AccessLevel: threadify.ForParticipant,
+    ExpiresIn:   "24h",
+})
+if err != nil {
+    return err
+}
+
+// 2. Joining service connects with its own API key and redeems the token
+joined, err := otherConn.Join(ctx, threadify.WithJoinToken(invitation.Token))
 if err != nil {
     return err
 }
 ```
 ```python Python
-thread = await connection.join(token=invitation_token)
+# 1. Thread owner or existing team member creates an invitation token
+invitation = await thread.invite_party(
+    InviteOptions(role="logistics", access_level=Threadify.FOR_PARTICIPANT, expires_in="24h")
+)
+
+# 2. Joining service connects with its own API key and redeems the token
+joined = await other_connection.join(token=invitation.token)
 ```
 </CodeGroup>
 
-## By ID
+## By ID (same team only)
 
-Your own services can join a thread directly with its ID and a contract role.
-They join as a participant.
+Services in a team that is already on the thread can join directly with its
+`threadId` and a contract role. They join as a `participant`.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -46,8 +81,22 @@ thread = await connection.join(thread_id=thread_id, role="logistics")
 ```
 </CodeGroup>
 
-If you know the thread's key, calling
-[`connection.thread(key, { role })`](/core-concepts/threads) is usually simpler.
+Direct `threadId` joins only work within the same team. If a service in another
+team tries to join by `threadId`, the Engine rejects the request with
+`code: "invite_required"` — mint and redeem an invitation token instead.
+
+## Per-team keys and OpenTelemetry traces
+
+Within a single team, calling
+[`connection.thread(key, { role })`](/core-concepts/threads) is usually simpler
+than passing an internal `threadId`.
+
+Both `threadKey` (including `threadify.thread_key`) and OpenTelemetry trace IDs
+are derived **per team**: two different teams using the same `threadKey` or
+trace ID get separate threads and never merge silently. To attach OpenTelemetry
+spans from another team to an existing thread, set the `threadify.thread_token`
+attribute on the spans with an invitation token. See
+[OpenTelemetry](/opentelemetry#choose-the-thread-identity).
 
 Once joined, record steps as usual. Your role decides which contract steps you
 can report, and your access level decides what else you can do and which
