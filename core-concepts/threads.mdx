@@ -63,6 +63,67 @@ When you resume a thread, Threadify ignores the label, refs and tags you pass an
 keeps the stored ones. To add references later, use
 [`addRefs()`](/core-concepts/external-references).
 
+## Record one step by key
+
+When a piece of code only needs to report one step, and nothing else uses the
+thread handle, use `record()`. It sends the thread key and the step together, so
+the Engine creates or resumes the thread and records the step in a single
+message.
+
+With `thread()` followed by `step()`, the thread is created by the first round
+trip and the step is sent by a second. If your process closes or exits in
+between, you're left with a thread that has no step. `record()` has no gap, so
+it suits fire-and-forget reporting, short-lived scripts and CLI commands.
+
+<CodeGroup>
+```javascript JavaScript
+const result = await connection.record('order:ORD-123', 'payment_captured', {
+  context: { amount: 99.99 },
+  thread: { label: 'Order ORD-123', refs: { order_id: 'ORD-123' } },
+});
+console.log(result.threadId);
+```
+```go Go
+result, err := conn.Record(ctx, "order:ORD-123", "payment_captured", threadify.RecordOptions{
+    Context: map[string]any{"amount": 99.99},
+    Thread:  threadify.RecordThreadOptions{Label: "Order ORD-123", Refs: map[string]string{"order_id": "ORD-123"}},
+})
+if err != nil && !threadify.IsDuplicateError(err) {
+    return err
+}
+```
+```python Python
+result = await connection.record(
+    "order:ORD-123",
+    "payment_captured",
+    context={"amount": 99.99},
+    thread={"label": "Order ORD-123", "refs": {"order_id": "ORD-123"}},
+)
+```
+</CodeGroup>
+
+| Option | Meaning |
+| --- | --- |
+| `status` | `success` (default), `failed` or `error` |
+| `context` | Step context, as for `addContext()` |
+| `message` | A message or data object, as for `success()` |
+| `idempotencyKey` | Defaults to a hash of the step name and context |
+| `serviceName` | Overrides the connection's service name for this step |
+| `thread` | Creation defaults for the thread: `label`, `contract`, `role`, `refs`, `tags` |
+| `waitFor`, `timeout` | Wait for [validation](/core-concepts/execution-waits), as for `success()` |
+
+In Python the options are keyword arguments (`idempotency_key`, `service_name`,
+`wait_for`). In Go use `threadify.RecordOptions`. The result includes the
+resolved `threadId`.
+
+As with `step()`, the default idempotency key comes from the step name and
+context. If the same step can run more than once on one thread with identical
+context, pass your own key per run (for example a run ID), or the repeat is
+treated as a duplicate.
+
+`record()` needs an Engine that accepts thread keys on step events, and it isn't
+available in browser sessions.
+
 ## Thread key rules
 
 - A key identifies one thread within your Engine.

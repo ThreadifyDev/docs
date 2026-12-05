@@ -52,6 +52,15 @@ and reuse it. The first two arguments are always the Engine URL and the API key.
 - **Service name:** identifies your service in the dashboard, for example
   `payment-service`. Optional, but recommended.
 
+## Closing
+
+Closing waits for requests already sent to get their replies, so a thread
+created just before shutdown still gets its step. It waits up to 5 seconds by
+default: pass `close({ timeout: ms })` in JavaScript or
+`close(timeout=seconds)` in Python, or call `conn.Shutdown(ctx)` in Go. To
+report from a process that may exit at any moment, use
+[`record()`](/core-concepts/threads#record-one-step-by-key).
+
 ## Options
 
 | JavaScript | Go | Python | Default | Meaning |
