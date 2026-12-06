@@ -3,99 +3,31 @@ title: Run the Engine
 description: Install the Threadify Engine, connect PostgreSQL, and open the dashboard.
 ---
 
-The Engine is a single process that serves the dashboard, the SDK and
-OpenTelemetry endpoints, and the GraphQL and MCP APIs.
+The Threadify Engine is a single binary serving the dashboard, SDK WebSockets, OpenTelemetry (`/v1/traces`), GraphQL (`/graphql`), and MCP (`/mcp`). It bundles an embedded NATS broker and stores all state in PostgreSQL—no Redis or external queue required.
 
-## What you need
+## Prerequisites
 
-- A Threadify license. Get one when you [sign up](https://threadify.dev/signup).
-- A PostgreSQL database, and credentials that can create tables in it.
-- A hash-chain secret. Generate it once with `openssl rand -hex 32` and store it
-  somewhere safe. Threadify uses it to sign history, so you need the same value
-  every time the Engine starts.
+- A Threadify license key ([sign up](https://threadify.dev/signup)).
+- PostgreSQL 16+ with credentials that can create tables.
 
-The Engine starts its own embedded NATS broker and stores both live run state
-and history in PostgreSQL, so there is no Redis, Valkey, or separate broker to
-install.
+Hybrid post-quantum (`Ed25519 + ML-DSA-65`) signing keys are auto-generated in PostgreSQL on first boot, published at `/.well-known/threadify-keys.json`, and optionally encrypted at rest with `THREADIFY_SIGNING_MASTER_KEY`.
 
-## Install
+## Install & run
 
-```sh
+<CodeGroup>
+```sh Binary (macOS / Linux / Windows Git Bash)
 curl -fsSL --proto '=https' --proto-redir '=https' \
   https://github.com/ThreadifyDev/engine/releases/latest/download/install.sh \
   -o install.sh
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
-```
 
-The installer checks the download's checksum, installs the `threadify` binary,
-and writes a `config.yaml` template. It never overwrites a config file you've
-already edited, and it doesn't start the Engine. Releases are available for
-macOS (ARM64), Linux (AMD64) and Windows (AMD64, using Git Bash).
-
-## Configure
-
-Edit the installed template, or save this as `config.yaml`:
-
-```yaml
-license_key: "$THREADIFY_LICENSE_KEY"
-
-server:
-  host: "0.0.0.0"
-  port: 8081
-  public_url: "http://localhost:8081"
-  browser_origin: "http://localhost:8081"
-
-postgres:
-  url: "$POSTGRES_URL"
-  max_connections: 25
-  max_idle_connections: 5
-
-security:
-  hash_chain_secrets:
-    v1: "$HASH_CHAIN_SECRET_V1"
-  hash_chain_current_version: "v1"
-
-logging:
-  level: info
-```
-
-Values that start with `$` are read from the environment. Set them and start the
-Engine:
-
-```sh
 export THREADIFY_LICENSE_KEY='your-license-key'
 export POSTGRES_URL='postgres://USER:PASSWORD@localhost:5432/threadify?sslmode=disable'
-export HASH_CHAIN_SECRET_V1='your-saved-secret'
-threadify --config ./config.yaml
+threadify-engine --config "${XDG_CONFIG_HOME:-$HOME/.config}/threadify/config.yaml"
 ```
 
-For a remote database, use your provider's TLS settings (for example
-`sslmode=require`) instead of `sslmode=disable`.
-
-<Note>
-Configuration files from earlier releases keep working. You don't need to
-change them to upgrade.
-</Note>
-
-If you don't pass `--config`, the Engine uses `CONFIG_PATH`, then looks for
-`config/config.yaml` relative to where it's started. Pass `--config` explicitly
-in service definitions so the Engine always finds the same file.
-
-## Run with Docker
-
-The image includes the same template at `/app/config/config.yaml`, already
-wired to these environment variables. Create `threadify.env`:
-
-```dotenv
-THREADIFY_LICENSE_KEY=your-license-key
-POSTGRES_URL=postgres://USER:PASSWORD@DATABASE_HOST:5432/threadify?sslmode=require
-HASH_CHAIN_SECRET_V1=your-saved-secret
-THREADIFY_PUBLIC_URL=https://threadify.example.com
-THREADIFY_BROWSER_ORIGIN=https://threadify.example.com
-```
-
-```sh
+```sh Docker
 docker volume create threadify-data
 docker run -d --name threadify --restart unless-stopped \
   --env-file ./threadify.env \
@@ -103,52 +35,79 @@ docker run -d --name threadify --restart unless-stopped \
   -v threadify-data:/data \
   ghcr.io/threadifydev/engine:latest
 ```
+</CodeGroup>
 
-- Pin a version tag instead of `latest` so upgrades happen when you choose.
-- The image is built for Linux AMD64.
-- Inside a container, `localhost` means the container itself. Use a hostname the
-  container can reach for your database.
-- To use your own config file, mount it at `/app/config/config.yaml`.
-- The image runs as UID/GID 65532. Bind-mounted directories must be writable by
-  that user.
+- **Platforms:** macOS ARM64, Linux AMD64/ARM64, and Windows AMD64 (Git Bash).
+- **Config resolution:** Pass `--config` explicitly; otherwise the Engine checks `CONFIG_PATH`, then `config/config.yaml`.
+- **Docker notes:** Pin a version tag instead of `latest`, mount custom configs at `/app/config/config.yaml`, and ensure bind mounts are writable by UID/GID `65532`.
 
-## Put it behind HTTPS
+## Domain & URL configuration
 
-Locally, open `http://localhost:8081`. For a shared deployment:
+Set your Engine's public URL, browser origin, database, and license via `config.yaml` (`$VAR` values expand from the environment) or `threadify.env`:
 
-1. Route your HTTPS hostname to the Engine port. Serve it at the root of the
-   hostname (not under a path), and forward WebSocket upgrades.
-2. Set both `server.public_url` and `server.browser_origin` to that address, for
-   example `https://threadify.example.com`.
+| YAML key | Environment variable | Purpose |
+| --- | --- | --- |
+| `license_key` | `THREADIFY_LICENSE_KEY` | Required. License key from your Threadify account. |
+| `postgres.url` | `POSTGRES_URL` | Required. PostgreSQL DSN (use `sslmode=require` for remote databases). |
+| `server.public_url` | `THREADIFY_PUBLIC_URL` | Public address for SDKs, OTLP, and MCP; live-editable in **Settings → Engine**. |
+| `server.browser_origin` | `THREADIFY_BROWSER_ORIGIN` | Exact origin users open in their browser for sign-in (HTTPS required outside loopback). |
+| `server.port` | `SERVER_PORT` / `PORT` | Listen port (default `8081`). |
+| `security.signing_master_key` | `THREADIFY_SIGNING_MASTER_KEY` | Optional. Encrypts hybrid PQ signing key seeds at rest in PostgreSQL (AES-256-GCM). |
 
-`browser_origin` must exactly match the address people type into their browser,
-or browser sign-in will fail. Locally, pick either `localhost` or `127.0.0.1`
-and use it consistently; browsers treat them as different sites.
+<CodeGroup>
+```yaml config.yaml
+license_key: "$THREADIFY_LICENSE_KEY"
 
-Administrators can change the public URL later in **Settings → Engine**. That
-change applies immediately. Changes to `config.yaml` need a restart.
+server:
+  host: "0.0.0.0"
+  port: 8081
+  public_url: "https://threadify.example.com"
+  browser_origin: "https://threadify.example.com"
+
+postgres:
+  url: "$POSTGRES_URL"
+  max_connections: 25
+  max_idle_connections: 5
+
+security:
+  # Optional: encrypt signing key seeds at rest
+  # signing_master_key: "$THREADIFY_SIGNING_MASTER_KEY"
+
+logging:
+  level: info
+```
+
+```dotenv threadify.env (Docker)
+THREADIFY_LICENSE_KEY=your-license-key
+POSTGRES_URL=postgres://USER:PASSWORD@DATABASE_HOST:5432/threadify?sslmode=require
+THREADIFY_PUBLIC_URL=https://threadify.example.com
+THREADIFY_BROWSER_ORIGIN=https://threadify.example.com
+# Optional: encrypt signing key seeds at rest
+# THREADIFY_SIGNING_MASTER_KEY=your-32-byte-hex-key
+```
+</CodeGroup>
+
+- **Reverse proxy:** Terminate TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and forward WebSocket upgrades (`Upgrade` / `Connection` headers).
+- **Exact origin:** `server.browser_origin` must exactly match the browser URL (`localhost` and `127.0.0.1` are distinct origins). Changes to `config.yaml` require a restart.
+
+<Note>
+Legacy `registry.license_key` and `registry.browser_origin` keys are removed—use top-level `license_key` and `server.browser_origin`.
+</Note>
 
 ## Keep your data
 
-The Engine stores live run state, execution grants, and history in PostgreSQL,
-and queues archival work through JetStream. Back up PostgreSQL as you normally
-would, and keep the Engine's JetStream directory on persistent storage:
+Back up PostgreSQL as usual and persist the embedded JetStream directory:
 
-| Install | Location |
+| Deployment | JetStream path |
 | --- | --- |
-| Binary | `data/jetstream`, next to the binary |
-| Docker | `/data` (the `threadify-data` volume above) |
+| Binary | `data/jetstream` (beside the `threadify-engine` binary) |
+| Docker | `/data` (mount a persistent volume) |
 
-Keep your hash-chain secret too. When you rotate it, add a new version (`v2`)
-and switch `hash_chain_current_version`, but keep the old one in the config.
-Older history can only be [verified](/things-to-know/hash-chain) with the secret
-it was signed with.
+If you set `THREADIFY_SIGNING_MASTER_KEY`, store it in your secret manager so the Engine can decrypt signing keys across restarts. See [Hash chain](/things-to-know/hash-chain) for verification details.
 
-## Running more than one Engine
+## Replicas & external NATS
 
-Replicas must share the same PostgreSQL database and an external NATS server.
-Engines that each start their own NATS don't share work, so don't run replicas
-with the built-in broker.
+Multiple Engine replicas—or split `--mode engine` and `--mode writer` processes—must share PostgreSQL and an external NATS JetStream server:
 
 ```yaml
 nats:
@@ -156,24 +115,15 @@ nats:
   url: "nats://nats.example.com:4222"
 ```
 
-Provide NATS authentication and TLS through your NATS deployment. You can also
-split the HTTP service from the background persistence workers with
-`threadify --mode engine` and `threadify --mode writer`. Both need external NATS.
+- Start the optional dashboard AI assistant with `--with-agent` (see [AI assistant](/personal-ai-gateway)).
+- Ready-to-use deployment templates for Hostlier, Coolify, Vercel Containers, and Cloudflare Containers live in `deploy/` in the Engine repository.
 
-## Optional AI agent
-
-The Engine includes an AI assistant for the dashboard. It's off unless you start
-the Engine with `--with-agent` and configure a model. See
-[AI assistant](/personal-ai-gateway).
-
-## Check it's running
+## Verify
 
 ```sh
 curl --fail http://localhost:8081/health
-threadify --config ./config.yaml --healthcheck
-threadify --version
+threadify-engine --config ./config.yaml --healthcheck
+threadify-engine --version
 ```
 
-Then [sign in and create an API key](/authentication). A healthy Engine can still
-reject requests once your plan's allowance is used up. See
-[Plans and limits](/plans-and-limits).
+Next: [sign in and create an API key](/authentication). Healthy Engines still enforce plan allowances—see [Plans and limits](/plans-and-limits).

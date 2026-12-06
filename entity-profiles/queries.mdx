@@ -3,13 +3,11 @@ title: Querying entity profiles
 description: Read entity profiles, metrics, thread history, and profile definitions from GraphQL or the CLI.
 ---
 
-Read materialized entity profiles, their computed metrics, and code profile
-definitions through the Engine's [GraphQL API](/api-reference/overview) or the
-[CLI](/cli).
+Read materialized entity profiles, computed metrics, and `@threadify/profiles` definitions through the [GraphQL API](/api-reference/overview) or the [CLI](/cli).
 
 ## One profile
 
-Look a profile up by its ID, or by profile type name and reference value:
+Look up a profile by `id`, or by `type` (profile type name) and `refKey` (the entity's reference value). `range` accepts `"7d"` (default), `"30d"`, or `"90d"`.
 
 ```graphql
 query {
@@ -31,14 +29,12 @@ query {
 }
 ```
 
-`refKey` is the entity's reference **value**, such as the customer ID.
-`computedMetrics` returns the metrics declared on the profile type, and
-`deliveryHealth` the health breakdown. `range` is `7d` (the default), `30d`, or
-`90d`.
+## List profiles & thread history
 
-## Profiles of one type
+Filter profiles of one type (`search` matches `name` or `refKey`, case-insensitive) and page through a profile's threads (`entityProfileHistory` also accepts `startedAfter`, `startedBefore`, and `offset`):
 
-```graphql
+<CodeGroup>
+```graphql List by type
 query {
   entityProfilesByType(type: "Customers", search: "jane", limit: 25) {
     totalCount
@@ -50,12 +46,7 @@ query {
   }
 }
 ```
-
-`search` matches the name or reference value, ignoring case.
-
-## A profile's threads
-
-```graphql
+```graphql Thread history
 query {
   entityProfileHistory(profileID: "PROFILE_ID", status: "completed", limit: 50) {
     totalCount
@@ -68,14 +59,14 @@ query {
   }
 }
 ```
+</CodeGroup>
 
-Also accepts `startedAfter`, `startedBefore`, and `offset`.
+## Profile types & code definitions
 
-## Profile types and code definitions
+Read active profile types (`type` is the list of reference keys) or inspect versioned `@threadify/profiles` definitions:
 
-List active profile types:
-
-```graphql
+<CodeGroup>
+```graphql Active profile types
 query {
   entityProfileTypes {
     id
@@ -85,14 +76,7 @@ query {
   }
 }
 ```
-
-`type` is the list of reference keys the profile type groups by, such as
-`["customer_id"]`.
-
-To inspect versioned code definitions (`@threadify/profiles`), use
-`profileDefinitions`, `profileDefinition`, and `profileVersions`:
-
-```graphql
+```graphql List code definitions
 query {
   profileDefinitions(limit: 25) {
     totalCount
@@ -109,8 +93,7 @@ query {
   }
 }
 ```
-
-```graphql
+```graphql One code definition
 query {
   profileDefinition(slug: "customers") {
     profile { slug name liveVersion latestVersion }
@@ -126,19 +109,15 @@ query {
   }
 }
 ```
+</CodeGroup>
 
-`profileTest(input: ProfileTestInput!)` runs the same read-only backtest used by
-`threadify profile test` over GraphQL. See the full
-[GraphQL schema](/api-reference/overview) for all input and return fields.
+Use `profileVersions(slug: "customers")` for full version history, or `profileTest(input: ProfileTestInput!)` to run the same read-only backtest as `threadify profile test`.
 
 ## CLI commands
 
-Inspect profiles directly from your terminal:
-
-```sh
-threadify profiles list --type Customers --search jane --limit 25
-threadify profiles get --type Customers --ref-value CUST-001
-threadify profiles get --id PROFILE_ID
-threadify profiles history --id PROFILE_ID --limit 50
-threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
-```
+| Command | Example |
+| --- | --- |
+| List profiles | `threadify profiles list --type Customers --search jane --limit 25` |
+| Get one profile | `threadify profiles get --type Customers --ref-value CUST-001` (or `--id PROFILE_ID`) |
+| Profile threads | `threadify profiles history --id PROFILE_ID --limit 50` |
+| Create or rename | `threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'` |

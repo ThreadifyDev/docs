@@ -3,69 +3,36 @@ title: Troubleshooting
 description: Fixes for the problems people hit most often.
 ---
 
-## Requests return 429
+## Common errors
 
-You've reached a [plan limit](/plans-and-limits). If your Engine is behind a
-reverse proxy, check that the proxy isn't rate-limiting too.
-
-If the dashboard also returns `429`, the monthly bandwidth allowance is used up.
-The requests-per-second limit doesn't apply to signed-in dashboard users.
-
-## Traces return 401 or 415
-
-- **401:** send an Engine API key in the `X-API-Key` header. Your license key
-  doesn't work here.
-- **415:** the endpoint only accepts OTLP over HTTP as protobuf. Set
-  `Content-Type: application/x-protobuf`. JSON and gRPC aren't accepted; if your
-  exporter only speaks gRPC, put an OpenTelemetry Collector in front.
-
-A `200` response can still contain rejected spans. Check the OTLP response's
-partial-success details and the Engine log.
-
-## The dashboard or an assistant shows no threads
-
-- Check you're looking at the same Engine that receives your data.
-- Check the API key is active and can read threads.
-- Remove filters (time range, contract, actor) and look again.
-- New activity can take a few seconds to appear.
-
-## One run shows up as many small threads
-
-Each OpenTelemetry trace becomes its own thread unless you tell Threadify which
-spans belong together. Set the same `threadify.thread_key` (or
-`workflow.run_id`) on every span in a run, and a different value for each run.
-Threads that were already split stay split. See
-[Choose the thread identity](/opentelemetry#choose-the-thread-identity).
+| Symptom | Cause & fix |
+| --- | --- |
+| `429 Too Many Requests` | Hit a [plan limit](/plans-and-limits) (or a reverse proxy rate limit). If the dashboard also returns `429`, monthly bandwidth is exhausted; signed-in dashboard users bypass RPS limits. |
+| OTLP `401 Unauthorized` | Send an Engine API key in `X-API-Key` — your license key will not authenticate API requests. |
+| OTLP `415 Unsupported Media Type` | OTLP ingestion accepts HTTP protobuf only (`Content-Type: application/x-protobuf`). Put an OpenTelemetry Collector in front for gRPC or JSON exporters. |
+| OTLP `200` but spans missing | A `200` response can include partial-success rejections; inspect the OTLP response body and Engine logs. |
+| No threads in dashboard / AI | Verify you're targeting the right Engine, the API key is active with `thread.read`, no filters (team, time, contract, actor) hide results, and wait a few seconds for archival. |
+| One run split into many threads | Set a shared `threadify.thread_key` (or `workflow.run_id`) on every span in the run. Already-split threads stay split. See [Choose the thread identity](/opentelemetry#choose-the-thread-identity). |
+| `invite_required` on join | Joining by `threadId` works only within the same team. Mint and redeem an [invitation token](/core-concepts/thread-collaboration/joining-threads) for cross-team joins. |
+| 100% completion, low health | Completion only tracks finished runs; health also reflects retries, failures, delays, and violations. Inspect the [entity profile's](/entity-profiles/overview) underlying threads. |
 
 ## Browser sign-in fails
 
-- Set `server.browser_origin` to the exact address in the browser bar, including
-  `https://`.
-- Serve the dashboard at the root of the hostname, and forward WebSocket
-  upgrades.
-- Use one hostname consistently. `localhost` and `127.0.0.1` count as different
-  sites.
-- Anyone other than the license owner needs an invitation from **Team** first.
+- Set `server.browser_origin` to the exact URL in the address bar (including `https://`).
+- Serve the dashboard at the hostname root and forward WebSocket upgrades.
+- Use one consistent hostname (`localhost` and `127.0.0.1` are separate origins).
+- Non-owner users must be invited first from **Settings → Members**.
 
-## A wait timed out
+## Execution wait timed out
 
-A timeout never means permission. Don't run the action.
+<Warning>
+A wait timeout never grants permission — do not execute the gated action.
+</Warning>
 
-- If you were waiting for **validation after reporting** and the error has a
-  `stepId`, call `waitForValidation` with it. Don't report the step again.
-- If you were waiting for **permission**, retry with the same `invocationId` so
-  you don't claim a second grant.
+- **Post-step validation wait:** If the error includes a `stepId`, call `waitForValidation` with it instead of re-reporting the step.
+- **Pre-action permission wait:** Retry with the same `invocationId` so you don't claim a second grant. See [Recovery](/core-concepts/execution-waits#recovery).
 
-See [Recovery](/core-concepts/execution-waits#recovery).
-
-## Completion is 100% but health is low
-
-Completion only says whether runs eventually finished. Health also counts
-failed attempts, retries, delays and rule violations along the way. Open the
-[entity profile](/entity-profiles/overview) and look at the underlying
-threads.
-
-## Which version am I running?
+## Check Engine / CLI version
 
 ```sh
 threadify --version

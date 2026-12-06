@@ -3,8 +3,7 @@ title: Validation results
 description: See which steps broke the contract, and why.
 ---
 
-Every step on a contracted thread gets a validation result. Read them from a
-recorded thread:
+Every step on a contracted thread records a validation result. Fetch them from an archived thread (max limit `100`):
 
 <CodeGroup>
 ```javascript JavaScript
@@ -30,43 +29,31 @@ results = await archived.validation_results(limit=10)
 ```
 </CodeGroup>
 
-| Language | Method |
-| --- | --- |
-| JavaScript | `await archived.validationResults({ limit })` |
-| Go | `archived.ValidationResults(ctx, limit)` |
-| Python | `await archived.validation_results(limit=10)` |
+## Result fields
 
 | Field | Meaning |
 | --- | --- |
-| `stepName`, `stepId` | The step that was checked |
-| `timestamp` | When it was checked |
-| `validations` | The individual findings (below) |
-| `hasCriticalViolation` | Whether any finding is critical |
-| `criticalCount`, `warningCount`, `minorCount`, `infoCount` | Findings by severity |
-
-Each finding has a `type`, a `message`, and where relevant the `field`, the
-`expected` and `actual` values, and the `rule` it came from.
+| `validationId`, `stepName`, `stepId`, `idempotencyKey` | Checked step identifiers |
+| `timestamp`, `overallStatus` | Evaluation time and summary status |
+| `validations` | Array of findings (`type`, `message`, plus optional `field`, `expected`, `actual`, `rule`) |
+| `hasCriticalViolation` | `true` if any finding is critical |
+| `criticalCount`, `warningCount`, `infoCount` | Severity counts (`minorCount` and `totalValidations` are also on GraphQL `ValidationResultInfo`) |
 
 ## Finding types
 
+Severities are `critical`, `major`, `minor`, `warning`, and `info`.
+
 | Type | Meaning |
 | --- | --- |
-| `invalid_transition` | The step isn't allowed right after the previous one |
-| `missing_dependency` | A prerequisite step hasn't succeeded |
-| `fresh_dependency_required` | The step needed a new approval for this attempt |
-| `retry_limit_exceeded` | The step was retried more often than allowed |
-| `step_timeout_exceeded` | The step, or the gap before the next step, took longer than allowed |
-| `max_duration_exceeded` | The whole thread took longer than allowed |
+| `invalid_transition` | Step is not allowed after the previous step |
+| `missing_dependency` | Prerequisite step has not succeeded |
+| `fresh_dependency_required` | Step required a new approval for this attempt |
+| `retry_limit_exceeded` | Step exceeded its retry limit |
+| `step_timeout_exceeded` | Step or inter-step gap exceeded its timeout |
+| `max_duration_exceeded` | Total thread duration exceeded its limit |
 | `multiple_terminal_states` | More than one terminal step was reached |
-| `thread_already_terminal` | A step arrived after the thread had finished |
+| `thread_already_terminal` | Step arrived after the thread ended |
 
-Severities are `critical`, `major`, `minor`, `warning` and `info`.
-
-Rulebook `before` checks that call `deny(...)` block execution before the step
-is recorded (when called via [`waitFor`](/core-concepts/execution-waits)).
-`on` and thread-event checks that call `violate(...)` are recorded here and
-emit `rule.violated` notifications. See
-[When checks happen](/core-concepts/creating-contracts#when-checks-happen).
-
-To react to violations as they happen, [subscribe](/core-concepts/notifications/subscribing)
-to `rule.violated`.
+<Note>
+  Rulebook `before` checks calling `deny(...)` block execution before recording (via [`waitFor`](/core-concepts/execution-waits)). `on` and thread-event checks calling `violate(...)` appear here and emit `rule.violated` notifications—see [When checks happen](/core-concepts/creating-contracts#when-checks-happen) and [Subscribing to notifications](/core-concepts/notifications/subscribing).
+</Note>

@@ -3,8 +3,7 @@ title: Acknowledge notifications
 description: Acknowledge each notification after you've handled it, and handle repeats safely.
 ---
 
-Call `ack()` once you've finished handling a notification. If you don't, the
-Engine sends it again.
+Call `ack()` only after your handler finishes; unacknowledged notifications are redelivered.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -12,15 +11,15 @@ connection.subscribe('rule.violated', 'refund', async (notification) => {
   try {
     await openIncident(notification);
     notification.ack();
-  } catch (error) {
-    // No ack: it will be delivered again.
+  } catch {
+    // Omit ack to trigger redelivery.
   }
 });
 ```
 ```go Go
 err := conn.Subscribe(ctx, "rule.violated", "refund", func(n *threadify.Notification) {
     if err := openIncident(n); err != nil {
-        return // No ack: it will be delivered again.
+        return // Omit Ack to trigger redelivery.
     }
     n.Ack()
 })
@@ -31,21 +30,14 @@ def on_violation(notification):
         open_incident(notification)
         notification.ack()
     except Exception:
-        pass  # No ack: it will be delivered again.
+        pass  # Omit ack to trigger redelivery.
 
 connection.subscribe("rule.violated", "refund", on_violation)
 ```
 </CodeGroup>
 
-## Redelivery
+## Redelivery & idempotency
 
-A notification that isn't acknowledged within 30 seconds is sent again, up to
-three times in total. After that it's dropped, so log failures you need to
-follow up on.
-
-You can receive the same notification more than once even when your handler
-succeeded, for example if the acknowledgement was lost on the way back. So:
-
-- Use `notificationId` to skip notifications you've already handled.
-- If the handler triggers something external, such as a payment or an email,
-  use that system's own idempotency key too.
+- **Retry window:** Unacknowledged notifications retry after `30s` up to **3 total deliveries**, then drop—log terminal handler failures.
+- **At-least-once delivery:** Lost acks can cause duplicates; deduplicate using `notificationId` (`NotificationID` / `notification_id`).
+- **External side effects:** Pass your downstream system's idempotency key when sending emails, webhooks, or payments.

@@ -3,34 +3,20 @@ title: Metrics & overview layouts
 description: Reference for the @threadify/profiles typed query builder, aggregations, predicates, and Overview layout blocks.
 ---
 
-Every custom metric in a `.profile.ts` file is written with the
-`@threadify/profiles` fluent query builder. The Engine compiles each query into
-parameterized PostgreSQL SQL with mandatory entity (`ref_value` / `ref_keys`),
-team, and time-window scoping, and validates it with `EXPLAIN`.
+Custom metrics in `.profile.ts` use the `@threadify/profiles` fluent query builder. The Engine compiles each query into parameterized PostgreSQL SQL scoped to the entity's `refs`, owning team, and time window, and validates it with `EXPLAIN`.
 
-## Query roots
+## Query roots & clauses
 
-Start every metric query from one of four `query` roots:
-
-| Root | Underlying data | Optional filter args |
+| Root | Underlying data | Optional args |
 | --- | --- | --- |
 | `query.threads()` | Threads matching the entity's `refs` | — |
-| `query.steps(stepName?)` | Step states joined to matching threads | `stepName` (filter to one step) |
+| `query.steps(stepName?)` | Step states joined to matching threads | `stepName` |
 | `query.violations()` | Rule violations (`rule.violated`) joined to matching threads | — |
 | `query.substeps(substepName?, stepName?)` | Sub-steps joined to their step and thread | `substepName`, `stepName` |
 
-Chain clauses immutably on the returned `QueryBuilder`:
+Chain clauses immutably on the returned `QueryBuilder`: `.where(pred)`, `.select({ alias: expr })`, `.groupBy(...fields)`, `.having(pred)`, `.orderBy(field, "asc" | "desc")`, and `.limit(n)` (clamped to `1..1000`).
 
-- `.where(predicate)` — filter rows before aggregation
-- `.select({ alias: expr, ... })` — choose output columns/aggregates
-- `.groupBy(...fields)` — group by select aliases or columns
-- `.having(predicate)` — filter aggregated groups
-- `.orderBy(field, "asc" | "desc")` — sort output (defaults to `"asc"`)
-- `.limit(n)` — cap returned rows (clamped to `1..1000`)
-
-## Columns & JSONB accessors (`col`)
-
-### Allowed columns by root
+## Columns & JSONB (`col`)
 
 | Root | Direct `col.*` columns | Joined columns |
 | --- | --- | --- |
@@ -39,82 +25,59 @@ Chain clauses immutably on the returned `QueryBuilder`:
 | `violations` | `id`, `threadId`, `stepId`, `stepName`, `severity`, `violationType`, `rule`, `rulebook`, `timestamp` | `col.thread.*` |
 | `substeps` | `id`, `threadId`, `stepId`, `name`, `status`, `recordedAt` | `col.step.*`, `col.thread.*` |
 
-### JSONB context and payload fields
+Read structured JSONB fields from `step.context` (`steps` / `substeps`) or `substep.payload` (`substeps`) using dot paths (`"payment.amount"`) or key arrays (`["payment", "amount"]`):
 
-Read structured values safely from `step.context` (on `steps` / `substeps`) or
-`substep.payload` (on `substeps`). Paths can be dot-separated strings
-(`"payment.amount"`) or key arrays (`["payment", "amount"]`):
-
-- `col.context(path)` / `col.payload(path)` — text value
-- `col.contextNumber(path)` / `col.payloadNumber(path)` — safely cast numeric
-  value (non-numeric strings evaluate to `NULL` instead of failing the query)
-- `col.contextBool(path)` / `col.payloadBool(path)` — safely cast boolean value
-
-Use `col.field(alias)` to reference a select alias in `.having(...)` or
-expressions, and `.bucket("hour" | "day" | "week" | "month")` on timestamp
-expressions (for example `col.thread.createdAt.bucket("day")`) to build time
-series.
+| Helper | Returns |
+| --- | --- |
+| `col.context(path)` / `col.payload(path)` | Text value |
+| `col.contextNumber(path)` / `col.payloadNumber(path)` | Safely cast number (`NULL` if non-numeric) |
+| `col.contextBool(path)` / `col.payloadBool(path)` | Safely cast boolean |
+| `col.field(alias)` | References a `.select(...)` alias in `.having(...)` or expressions |
+| `<timestampExpr>.bucket(granularity)` | Truncates to `"hour" \| "day" \| "week" \| "month"` |
 
 ## Predicates
 
-Every expression returned by `col` supports comparison methods:
+Every `Expr` supports `eq(v)`, `neq(v)`, `in(values)`, `gt(v)`, `gte(v)`, `lt(v)`, `lte(v)`, `isNull()`, `isNotNull()`, and `contains(substring)`.
 
-`eq(v)`, `neq(v)`, `in(values)`, `gt(v)`, `gte(v)`, `lt(v)`, `lte(v)`,
-`isNull()`, `isNotNull()`, and `contains(substring)`.
-
-Combine predicates and thread-level existence checks with top-level helpers:
+Combine predicates or check thread-level existence with top-level helpers:
 
 - `and(...predicates)`, `or(...predicates)`, `not(predicate)`
 - `hasTag(tag)` — thread has the given tag
 - `hasStep(step, status?)` — thread contains `step` (optionally with `status`)
-- `hasViolation(severity?)` — thread has a rule violation (optionally matching
-  `severity`)
+- `hasViolation(severity?)` — thread has a rule violation (optionally matching `severity`)
 
 ## Aggregations (`agg`) & arithmetic (`expr`)
 
-### `agg`
-
 | Helper | Meaning |
 | --- | --- |
-| `agg.count(expr?)` | Row count (`COUNT(*)` when omitted, or non-null count of `expr`) |
+| `agg.count(expr?)` | `COUNT(*)` or non-null count of `expr` |
 | `agg.countDistinct(expr)` | Distinct count |
-| `agg.sum(expr)` | Sum of numeric expression |
-| `agg.avg(expr)` | Average |
+| `agg.sum(expr)` / `agg.avg(expr)` | Sum / average |
 | `agg.min(expr)` / `agg.max(expr)` | Minimum / maximum |
-| `agg.rate(predicate)` | Ratio (`0..1`) of rows matching `predicate` over all rows in the group |
-| `agg.percentile(p, expr)` | Continuous percentile with `0 < p < 1` (e.g. `0.95` for p95) |
+| `agg.rate(predicate)` | Ratio (`0..1`) of matching rows in the group |
+| `agg.percentile(p, expr)` | Continuous percentile (`0 < p < 1`, e.g. `0.95`) |
+| `expr.lit(v)` | Scalar literal (`string \| number \| boolean`) |
+| `expr.add/sub/mul/div(a, b)` | Binary arithmetic on `Expr \| number` |
+| `expr.round(a, precision?)` | Round to `precision` decimal places (max `10`) |
 
-### `expr`
+Each entry in `metrics` takes `{ label, description?, unit?, query }`—or `{ label, description?, unit?, templateId, parameters? }` to reference a saved Engine metric template.
 
-Build derived numbers from expressions and literals:
-
-- `expr.lit(value)` — scalar literal (`string | number | boolean`)
-- `expr.add(a, b)`, `expr.sub(a, b)`, `expr.mul(a, b)`, `expr.div(a, b)`
-- `expr.round(a, precision?)`
-
-### Example: conditional rate & percentile metrics
+### Example: percentile, rate & top violations
 
 ```ts
 import { profile, query, agg, col, expr, view } from "@threadify/profiles";
 
-const p95DurationMs = query
-  .threads()
-  .select({
-    value: expr.round(agg.percentile(0.95, col.durationMs), 0),
-  });
+const p95DurationMs = query.threads().select({
+  value: expr.round(agg.percentile(0.95, col.durationMs), 0),
+});
 
-const refundFailureRate = query
-  .steps("issue_refund")
-  .select({
-    value: expr.round(expr.mul(agg.rate(col.status.eq("failed")), 100), 2),
-  });
+const refundFailureRate = query.steps("issue_refund").select({
+  value: expr.round(expr.mul(agg.rate(col.status.eq("failed")), 100), 2),
+});
 
 const topViolationRules = query
   .violations()
-  .select({
-    label: col.rule,
-    value: agg.count(),
-  })
+  .select({ label: col.rule, value: agg.count() })
   .groupBy("label")
   .orderBy("value", "desc")
   .limit(10);
@@ -123,20 +86,9 @@ export default profile("customers", {
   name: "Customers",
   refs: ["customer_id"],
   metrics: {
-    p95_duration_ms: {
-      label: "P95 thread duration",
-      unit: "ms",
-      query: p95DurationMs,
-    },
-    refund_failure_rate: {
-      label: "Refund failure rate",
-      unit: "%",
-      query: refundFailureRate,
-    },
-    top_violation_rules: {
-      label: "Top broken rules",
-      query: topViolationRules,
-    },
+    p95_duration_ms: { label: "P95 thread duration", unit: "ms", query: p95DurationMs },
+    refund_failure_rate: { label: "Refund failure rate", unit: "%", query: refundFailureRate },
+    top_violation_rules: { label: "Top broken rules", query: topViolationRules },
   },
   overview: view({
     title: "Customer Overview",
@@ -153,46 +105,21 @@ export default profile("customers", {
 });
 ```
 
-### Query safety bounds
+### Query compiler bounds
 
-To keep dashboard queries predictable and fast, the compiler enforces:
+All literals bind as SQL parameters. The compiler enforces: max AST depth `8`, max predicates `32`, max select/groupBy/orderBy fields `10`, max JSONB path depth `6`, max `in(...)` list size `100`, `limit` clamped to `1..1000`, and `0 < p < 1` for `agg.percentile`.
 
-- All user literals bind as parameterized SQL arguments (never interpolated).
-- Maximum AST depth: `8`; maximum predicates: `32`; maximum select fields: `10`;
-  maximum JSONB path depth: `6`.
-- `limit` is clamped to `1..1000`, and `agg.percentile(p, ...)` requires
-  `0 < p < 1`.
+## Overview layouts
 
-## Overview layouts (`view(...)`)
+Configure a profile's dashboard Overview with `overview: view({ title, description?, range, columns?, blocks })`, where `range` is `"7d" | "30d" | "90d"` and `columns` is `1 | 2`.
 
-Pass `overview: view({ title, description?, range, columns?, blocks })` to
-customize an entity profile's dashboard Overview page:
+**Built-in blocks** (`{ source, title?, id? }`): `totalDeliveries`, `completedSuccessfully`, `validationViolations`, `averageDeliveryTimeMs`, `deliveryHealthScore`, `details`, `computedMetrics`, `deliveryHealth`, `deliveryTrendChart`, `deliveryHealthChart`.
 
-- `range`: `"7d" | "30d" | "90d"`
-- `columns`: `1 | 2` (optional)
-- `blocks`: ordered list of **built-in blocks** and **custom metric blocks**
+**Custom metric blocks** (`{ metric, display, title?, id? }`) reference a key from `metrics` (type-checked in TypeScript):
 
-### Built-in sources
-
-`{ source, title?, id? }` supports:
-
-- `"totalDeliveries"`
-- `"completedSuccessfully"`
-- `"validationViolations"`
-- `"averageDeliveryTimeMs"`
-- `"deliveryHealthScore"`
-- `"details"`
-- `"computedMetrics"`
-- `"deliveryHealth"`
-- `"deliveryTrendChart"`
-- `"deliveryHealthChart"`
-
-### Custom metric blocks
-
-`{ metric, display, title?, id? }` references a key declared in your profile's
-`metrics` map (type-checked in TypeScript) with one of four display modes:
-
-- `"card"` — single scalar KPI (query selecting `value`)
-- `"table"` — multi-column rows
-- `"line"` — time series (query selecting `period` and `value`)
-- `"bar"` — categorical comparison (query selecting `label` and `value`)
+| `display` | Visual | Expected `.select(...)` fields |
+| --- | --- | --- |
+| `"card"` | Single KPI | `value` |
+| `"table"` | Multi-column table | Any selected columns |
+| `"line"` | Time-series chart | `period`, `value` |
+| `"bar"` | Categorical bar chart | `label`, `value` |

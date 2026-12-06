@@ -1,51 +1,63 @@
 ---
 title: Roles and access
-description: Teams, Engine roles, thread access levels and contract roles, and how they work together.
+description: Teams, Engine roles, service account roles, thread access levels, and contract roles.
 ---
 
-Four separate settings control who can see and do what:
+Four layers control visibility and permissions:
 
-| Setting | Controls | Set by |
+| Layer | Controls | Where it's set |
 | --- | --- | --- |
-| Team | Which threads, rulebooks and entity profiles a person or service account can see and act on | Assigning a team in **Settings → Members** or **Developer → Service Accounts** (teams are managed in **Settings → Teams**) |
-| Engine role: `admin`, `member`, `viewer` | What a person can do in the dashboard and management APIs | Inviting someone from **Settings → Members** |
-| Thread access level | What a service can do on one thread, and which notifications it receives | Creating, joining or [being invited to](/core-concepts/thread-collaboration/inviting-parties) a thread |
-| Contract role, such as `processor` | Which party may report each step | The `owner must be` clauses in a [contract](/core-concepts/creating-contracts) |
+| [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → Members**, **Developer → Service Accounts**, **Settings → Teams** |
+| [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → Members** or **Developer → Service Accounts** |
+| [Thread access level](#thread-access-levels) | What a service can do on one thread and which notifications it gets | Thread creation, join, or [invitation token](/core-concepts/thread-collaboration/inviting-parties) |
+| Contract role | Which party may report specific steps (e.g., `processor`) | `owner` rules inside a [contract](/core-concepts/creating-contracts) |
 
 ## Teams
 
-Every person and every service account belongs to **one team**.
+Every user and every service account belongs to **one team**.
 
-- **Default team**: every workspace starts with a `Default` team (slug `default`). It can be renamed, but cannot be deleted. Admins always belong to the Default team and see across all teams (with optional team filters in the dashboard and APIs).
-- **Scoped visibility**: non-admin users and service accounts only see their own team's rulebooks, entity profile types, and threads.
-- **Thread membership**: a thread belongs to the team that started it, its rulebook's owning team (if attached), and any team that joins via an [invitation token](/core-concepts/thread-collaboration/joining-threads). Joining another team's thread by `threadId` fails with `invite_required`.
-- **Managing teams**: admins create, rename, and delete teams in **Settings → Teams**, and assign or change members' teams in **Settings → Members**.
-- **Deleted teams**: deleting a non-default team moves its people, service accounts, rulebooks, and entity profile types to another active team (`Default` if not specified). Existing threads keep their original team membership, so threads that belonged only to the deleted team become **admin-only**.
+- **Default team:** Created automatically (`slug: default`); can be renamed, never deleted. Admins always belong to `Default` and can see across all teams (with optional team filters).
+- **Scoped visibility:** Non-admin users and service accounts only see their own team's threads, rulebooks, and entity profile types.
+- **Thread membership:** A thread belongs to the creating team, its rulebook's owning team (if attached), and any team that joins via an [invitation token](/core-concepts/thread-collaboration/joining-threads). Cross-team joins by `threadId` fail with `invite_required`.
+- **Deleted teams:** Deleting a non-default team reassigns its people, service accounts, rulebooks, and profile types to another team (`Default` if unspecified). Existing threads keep their original team list, making threads from only the deleted team **admin-only**.
 
-## Engine roles
+## App-level roles
 
-| Role | Can |
+Assigned to human users in **Settings → Members**:
+
+| Role | Scope | Capabilities |
+| --- | --- | --- |
+| `admin` | All teams | Full Engine management (members, teams, rulebooks, profiles, API keys, service accounts, settings, ending/deleting threads); excludes billing |
+| `member` | Own team | Default user role; manages team rulebooks, profile types, API keys, and service accounts; reads/writes team threads |
+| `viewer` | Own team | Read-only access to team threads, rulebooks, profiles, members, teams, and AI assistant |
+| `thread_operator` | Own team | Read threads and end active threads (`thread.end`) |
+| `thread_cleaner` | Own team | Read threads and delete finished threads (`thread.delete`) |
+| `thread_manager` | Own team | End active threads and delete finished or running threads (`thread.end`, `thread.delete`, `thread.delete.running`) |
+
+## API-level roles
+
+Assigned to service accounts in **Developer → Service Accounts** (always scoped to one team):
+
+| Role | Capabilities |
 | --- | --- |
-| `admin` | Sees across all teams; manages members, teams, rulebooks, profile types, API keys, service accounts and Engine settings |
-| `member` | Scoped to one team; creates and edits rulebooks, entity profile types, API keys and service accounts in their team, and reads/writes their team's threads |
-| `viewer` | Scoped to one team; read-only access to their team's threads, rulebooks and profiles, plus workspace members and teams |
+| `standard_service` | Default service role; read/write threads, query execution, manage entity profile types, read Engine/ingestion/mapping settings |
+| `reader` | Read-only threads, query execution, entity profile types, and teams |
+| `ci_deployer` | Test and sync rulebooks and entity profile types in CI/CD (`contract.*`, `entity_profile_type.*`, read threads/teams) |
+| `thread_operator` | Opt-in API role to read and end active threads |
+| `thread_cleaner` | Opt-in API role to read and delete finished threads |
+| `thread_manager` | Opt-in API role to end threads and delete finished or running threads |
 
 ## Thread access levels
 
-| Level | Can | Notifications |
+Assigned per thread at runtime:
+
+| Level | Capabilities | Notifications |
 | --- | --- | --- |
-| Owner | Read, write, invite others, close the thread | All |
-| Participant | Read, write, close the thread | Outcomes and validation results for its own steps |
-| Observer | Read only | Critical, timeout and retry-limit violations |
-| External | Read its own data, write | Outcomes of its own steps |
+| `owner` | Create, read, write, invite parties, end thread | All thread, step, and rule notifications |
+| `participant` | Read, write, end thread | Own step outcomes and own rule validations |
+| `observer` | Read-only | Critical, timeout, and retry-limit violations |
+| `external` | Read own data, write steps | Own step outcomes only |
 
-The service that creates a thread is its owner. Another team or external party
-that joins with an [invitation token](/core-concepts/thread-collaboration/joining-threads)
-gets the access level granted by the token (and adds its team to the thread). A
-service in a team already on the thread that joins by ID gets `participant`.
+The creating service is `owner`. Services joining via an [invitation token](/core-concepts/thread-collaboration/joining-threads) receive the token's access level (and add their team to the thread); same-team services joining by ID receive `participant`.
 
-The access level and the contract role are independent: a participant with the
-`processor` role can report `processor` steps; the same participant with a
-different role can't.
-
-For users and API keys, see [Authentication](/authentication).
+Thread access levels and contract roles are independent: a `participant` needs the matching contract role to report a role-restricted step. See [Authentication](/authentication) to manage users and keys.

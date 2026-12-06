@@ -1,64 +1,97 @@
 ---
 title: Finish a thread
-description: Complete or cancel threads that don't have a contract.
+description: End threads from the SDK, CLI, REST API, Dashboard, or rulebooks, and understand terminal statuses.
 ---
 
-A thread with a contract completes by itself when its terminal step passes.
-A thread without a contract stays active until you finish it.
+Contracted threads complete automatically when their terminal step passes. Uncontracted threads remain `active` until ended by an SDK, CLI, API/Dashboard action, or rulebook.
+
+## SDK (`complete` / `cancel` / `close`)
 
 <CodeGroup>
 ```javascript JavaScript
-const thread = await connection.thread('order:ORD-123', { label: 'Order ORD-123' });
-
-await thread.step('process_order').success();
-await thread.step('send_email').success();
-
 await thread.complete('All steps finished');
-// or, if the run was abandoned:
+// or, if abandoned:
 await thread.cancel('Customer cancelled the order');
 ```
 ```go Go
-thread, err := conn.Thread(ctx, "order:ORD-123", threadify.ThreadOptions{Label: "Order ORD-123"})
-if err != nil {
-    return err
-}
-
-// ... record steps ...
-
 if _, err := thread.Complete(ctx, "All steps finished"); err != nil {
     return err
 }
 // or: thread.Cancel(ctx, "Customer cancelled the order")
 ```
 ```python Python
-thread = await connection.thread("order:ORD-123", {"label": "Order ORD-123"})
-
-# ... record steps ...
-
 await thread.complete("All steps finished")
 # or, to cancel:
 await thread.close("Customer cancelled the order")
 ```
 </CodeGroup>
 
-| | Complete | Cancel |
+| Language | Complete (`completed`) | Cancel (`cancelled`) |
 | --- | --- | --- |
 | JavaScript | `thread.complete(reason?)` | `thread.cancel(reason?)` |
 | Go | `thread.Complete(ctx, reason...)` | `thread.Cancel(ctx, reason...)` |
 | Python | `thread.complete(reason?)` | `thread.close(reason?)` |
 
-A thread with a contract can't be completed by hand before it reaches a
-terminal step.
+<Note>
+A contracted thread cannot be manually completed before reaching its terminal step. Once a thread enters any terminal status, it cannot reopen or accept new steps—use a new thread key for the next run.
+</Note>
 
-Once a thread is completed or cancelled, it can't be reopened or receive more
-steps, and its key stays attached to it. Use a new key for the next run.
+## CLI, Dashboard & REST API
 
-## Notifications
+Operators can end active threads from the Dashboard thread detail view, the [CLI](/cli#threads-threadify-threads), or the REST API (`status` defaults to `cancelled` and accepts `completed` or `cancelled`):
 
-Finishing a thread sends a notification you can
-[subscribe to](/core-concepts/notifications/subscribing):
+<CodeGroup>
+```bash CLI
+threadify threads close --id THREAD_ID --status completed --reason "Done"
+```
+```bash REST API
+curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/end \
+  -H "Authorization: Bearer $THREADIFY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"cancelled","reason":"Stuck job"}'
+```
+</CodeGroup>
 
-- `thread.completed`: the thread was completed by hand or reached its terminal step.
-- `thread.cancelled`: the thread was cancelled.
+## Rulebook auto-close & `ctx.closeThread()`
 
-`$thread.completed` and `$thread.cancelled`, the names rulebooks use, work the same way.
+[Rulebooks](/core-concepts/contract-rules) can end threads automatically in two ways:
+
+- **`maxDuration`:** Set `maxDuration` (`100ms`–`7d`, e.g. `"30m"`, `"24h"`, `"7d"`) in `rulebook(name, rules, { maxDuration })`. If still active when time elapses, the Engine records a timeout violation and transitions the thread to `closed`.
+- **`ctx.closeThread(reason?, { status? })`:** Call inside an `on` (step) or `after` (timer) rule to close the thread programmatically. Defaults to `closed` (also accepts `"completed"` or `"cancelled"`), can be combined with `ctx.violate(...)`, and cannot be called from `before` or `$thread.*` rules.
+
+```typescript Rulebook
+import { buildRule, rulebook } from "@threadify/rules";
+
+const escalateStale = buildRule("close-on-fraud", {
+  on: "fraud_check",
+  check(ctx) {
+    if (ctx.step?.context.blocked === true) {
+      ctx.violate("Transaction blocked by fraud check");
+      ctx.closeThread("Blocked by fraud rule"); // status defaults to "closed"
+    }
+  },
+});
+
+export default rulebook("orders", [escalateStale], { maxDuration: "24h" });
+```
+
+## Thread statuses
+
+| Status | Terminal | How it is reached |
+| --- | --- | --- |
+| `active` | No | Thread is open and accepting steps |
+| `completed` | Yes | Terminal contract step passed, SDK `complete()`, CLI/API `completed`, or `ctx.closeThread(..., { status: "completed" })` |
+| `closed` | Yes | Rulebook `maxDuration` timeout or `ctx.closeThread()` (default) |
+| `cancelled` | Yes | SDK `cancel()` / Python `close()`, CLI/API default (`cancelled`), or `ctx.closeThread(..., { status: "cancelled" })` |
+| `failed` | Yes | Thread terminated in a failed state |
+
+## Notifications & rulebook events
+
+Ending a thread emits an event for [subscribers](/core-concepts/notifications/subscribing) and rulebook `on` triggers:
+
+| SDK notification | Rulebook `on` trigger | Fires when |
+| --- | --- | --- |
+| `thread.completed` | `$thread.completed` | Thread ends with `completed` |
+| `thread.cancelled` | `$thread.cancelled` | Thread ends with `cancelled` |
+| `thread.closed` | `$thread.closed` | Thread ends with `closed` |
+| — | `$thread.*` | Thread ends in any terminal status |

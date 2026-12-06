@@ -3,112 +3,123 @@ title: Rule reference
 description: Complete reference for TypeScript code rulebooks using @threadify/rules.
 ---
 
-Code rulebooks are written in TypeScript using `@threadify/rules`, compiled to CommonJS by the CLI, and executed synchronously inside the Engine's sandbox.
+Rulebooks are TypeScript files importing `@threadify/rules`, compiled locally by the CLI and executed synchronously inside the Engine's sandbox.
 
-## Structure
+## Rulebook & rule definitions
+
+Export a default `rulebook(name, rules, options?)` containing one or more rules from `buildRule(name, options)`, an `imports` entry, or `maxDuration`.
+
+| Function / Option | Type | Description |
+| --- | --- | --- |
+| `rulebook(name, rules, options?)` | `Rulebook` | Declares a rulebook with unique rule names. |
+| `options.imports` | `(string \| { name, version? })[]` | Up to 16 shared rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. |
+| `options.maxDuration` | `Duration` (`100ms`–`7d`) | Max active thread lifetime (e.g. `"30m"`, `"24h"`, `"7d"`). When exceeded, the Engine records a timeout violation and auto-closes the thread with status `"closed"`. |
+| `buildRule(name, options)` | `Rule` | Defines a single check with at least one trigger (`on`, `before`, or `after`). |
+| `options.description` | `string` | Plain-English summary shown in the dashboard and violation details. |
+| `options.severity` | `"critical" \| "major" \| "minor" \| "warning" \| "info"` | Default violation severity (defaults to `"major"`). |
+| `options.check(ctx)` | `(ctx: CheckContext) => void` | Synchronous evaluation function. |
 
 ```ts
 import { rulebook, buildRule } from "@threadify/rules";
 
-export default rulebook("payment_processing", [
-  buildRule("Charge requires verified identity", {
-    description: "Identity verification must succeed before charging.",
-    before: "charge",
-    check({ thread, deny }) {
-      if (!thread.succeeded("identity_verified")) {
-        deny("identity_verified must succeed first");
-      }
-    },
-  }),
-  buildRule("Positive charge amount", {
-    on: "charge",
-    severity: "critical",
-    check({ step, violate }) {
-      if (!(Number(step.context.amount) > 0)) {
-        violate("amount must be greater than 0", {
-          evidence: { amount: step.context.amount },
-        });
-      }
-    },
-  }),
-  buildRule("Send receipt before closing", {
-    on: "$thread.completed",
-    severity: "minor",
-    check({ thread, violate }) {
-      if (!thread.succeeded("send_receipt")) {
-        violate("No receipt was sent before the thread ended");
-      }
-    },
-  }),
-]);
+export default rulebook(
+  "payment_processing",
+  [
+    buildRule("Charge requires verified identity", {
+      before: "charge",
+      check({ thread, deny }) {
+        if (!thread.succeeded("identity_verified")) deny("identity_verified must succeed first");
+      },
+    }),
+    buildRule("Positive charge amount", {
+      on: "charge",
+      severity: "critical",
+      check({ step, violate }) {
+        if (step && !(Number(step.context.amount) > 0)) {
+          violate("amount must be greater than 0", { evidence: { amount: step.context.amount } });
+        }
+      },
+    }),
+    buildRule("Receipt timeout", {
+      after: { step: "charge", wait: "15m" },
+      severity: "major",
+      check({ thread, violate, closeThread }) {
+        if (!thread.succeeded("send_receipt")) {
+          violate("Receipt not sent within 15m of charge");
+          closeThread("Receipt SLA breached");
+        }
+      },
+    }),
+  ],
+  { imports: ["fraud@3"], maxDuration: "24h" }
+);
 ```
 
 ## Triggers
 
-Every rule created with `buildRule(name, options)` specifies when it runs:
-
 | Option | Type | When it runs |
 | --- | --- | --- |
-| `on` | `string \| string[]` | When any listed step lands on the thread, or on a [thread event](#thread-events) |
-| `before` | `string \| string[]` | Before any listed step executes (`waitFor` / `can`) |
-| `after` | `Duration \| { step?, status?, wait }` | After a delay from thread start or from a step landing while the thread is still active |
+| `on` | `OnTrigger \| OnTrigger[]` | When a listed step lands, or on a [thread event](#thread-events). |
+| `before` | `string \| string[]` | Before a listed step executes (`waitFor` / `can`). Step names only. |
+| `after` | `Duration \| { step?, status?, wait }` | After `wait` (`100ms`–`7d` using `ms`, `s`, `m`, `h`, `d`) from thread start, or after `step` lands with `status` (default `"success"`, `"*"` for any) while the thread is still active. |
 
 ### Thread events
 
-`on` also takes thread events. They match the SDK's `thread.completed` and `thread.cancelled` events, with a `$` in front so they can't be mistaken for step names:
+Use `$`-prefixed thread events in `on` to validate final thread state:
 
 | Event | When it runs |
 | --- | --- |
-| `"$thread.completed"` | The thread is completed |
-| `"$thread.cancelled"` | The thread is cancelled |
-| `"$thread.*"` | The thread ends either way (check `thread.status` to tell which) |
+| `"$thread.completed"` | The thread was completed. |
+| `"$thread.cancelled"` | The thread was cancelled. |
+| `"$thread.closed"` | The thread was auto-closed (`maxDuration`) or closed by `closeThread()`. |
+| `"$thread.*"` | The thread ended in any terminal status (inspect `thread.status`). |
 
-Use `$thread.completed` for "did it do the right things" checks, and `$thread.cancelled` for "did it clean up after itself" checks:
+- Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["send_receipt", "$thread.completed"]`.
+- Rules judge but do not call external systems; [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` or `$thread.*` from the SDK to react.
 
-```ts
-buildRule("Refund after a cancelled payment", {
-  on: "$thread.cancelled",
-  severity: "critical",
-  check({ thread, violate }) {
-    if (thread.succeeded("payment_captured") && !thread.has("refund_issued")) {
-      violate("Cancelled after payment with no refund");
-    }
-  },
-}),
-```
+## CheckContext
 
-Any name in `on` that starts with `$` is read as an event, never as a step, and an unknown one (such as `"$thread.complete"`) fails when the rulebook is synced. A rule can list steps and thread events together: `on: ["send_receipt", "$thread.completed"]`.
+| Member | Type / Signature | Details |
+| --- | --- | --- |
+| `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
+| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*` and thread-start `after`. |
+| `trigger` | `"step" \| "before" \| "thread_end" \| "after"` | Trigger kind (`"thread_end"` for `$thread.*`). |
+| `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
+| `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
+| `deny(msg)` | `(string) => void` | Blocks execution (`waitFor` rejects). **`before` rules only.** |
+| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before` and `$thread.*`). Combinable with `violate()`. |
 
-Rules judge; they don't act. To act on a verdict (retry, alert, compensate), subscribe to `rule.violated` from the SDK. The SDK's `subscribe()` also accepts the `$thread.…` names, so `subscribe("$thread.cancelled", …)` works.
+## Thread & Step API
 
-Optional metadata:
-- `description`: Plain-language summary shown in the dashboard and violation details.
-- `severity`: `"critical"`, `"major"` (default), `"minor"`, `"warning"`, or `"info"`.
-- `rulebook(name, rules, { imports })`: reuse shared rulebooks (`"name"` follows latest published `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported shared rulebooks `live` before live threads depend on them.
+| `Thread` member | Returns | Description |
+| --- | --- | --- |
+| `id`, `contract`, `status`, `startedAt` | `string` | Thread identity, rulebook name, status, and ISO 8601 start time. |
+| `parentId` | `string \| null` | Linked parent thread ID from `linkedThread:parent`, or `null`. |
+| `refs`, `tags`, `steps` | `Record`, `string[]`, `Step[]` | External refs, tags, and recorded steps (oldest first). |
+| `step(name)` | `Step \| null` | Latest step with `name`, or `null`. |
+| `stepsNamed(name)` | `readonly Step[]` | All steps with `name`, oldest first. |
+| `has(name)` | `boolean` | `true` if any step with `name` was recorded. |
+| `succeeded(name)` | `boolean` | `true` if the latest step with `name` has status `"success"`. |
+| `parent()` | `Thread \| null` | Lazily loads and caches the linked parent thread. |
+| `children(contract?)` | `readonly Thread[]` | Lazily loads direct child threads (oldest first), optionally filtered by rulebook name. |
+| `child(contract?)` | `Thread \| null` | Latest direct child thread (optionally filtered by rulebook name), or `null`. |
 
-## Check context
+| `Step` field | Type | Notes |
+| --- | --- | --- |
+| `name`, `status` | `string` | Step name and status (e.g. `"success"`, `"failed"`, `"in_progress"`). |
+| `context` | `Record<string, Json>` | Flat context payload recorded on the step. |
+| `actor` | `string` | Authenticated API-key / principal ID (**not** the SDK service name or end-user ID). |
+| `service` | `string` | SDK `serviceName` that recorded the step. |
+| `at` | `string` | ISO 8601 completion timestamp. Use this instead of the system clock. |
+| `retries` | `number` | Retry count for the step. |
 
-`check(ctx)` receives:
+<Tip>
+  For separation-of-duties checks across users sharing an API key, store human or business actor IDs in `step.context` rather than comparing `step.actor`.
+</Tip>
 
-- `thread`:
-  - `thread.id`, `thread.contract`, `thread.status`, `thread.startedAt` (ISO-8601), `thread.refs`, `thread.tags`
-  - `thread.steps`: ordered array of recorded steps (oldest first)
-  - `thread.step(name)`: latest step with `name` (or `null`)
-  - `thread.stepsNamed(name)`: all steps with `name` (oldest first)
-  - `thread.has(name)`: `true` if `name` was recorded
-  - `thread.succeeded(name)`: `true` if the latest step with `name` succeeded
-- `step` (`Step | null`, present for `on`, `before`, and step-based `after`; `null` for thread events and thread-start `after`):
-  - `step.name`, `step.status`, `step.context`, `step.actor`, `step.service`, `step.at` (ISO-8601 timestamp), `step.retries`
-  - **`step.actor` vs. `step.service` vs. `step.context`**: `step.actor` is the authenticated API-key / principal ID (not the SDK service name or end-user ID). Use `step.service` for the SDK `serviceName`, and store human/business actor IDs in `step.context` for separation-of-duties checks.
-- `trigger`: `"step" | "before" | "thread_end" | "after"` (`"thread_end"` for thread events)
-- `deadlineAt`: ISO-8601 timer expiry for `after` rules, or `null`.
-- `violate(message, { severity?, evidence? })`: record a violation. **Only the first `violate()` call in a `check` is recorded** — aggregate multiple issues into one message or split them into separate `buildRule(...)` definitions.
-- `deny(message)`: block a step from proceeding (valid in `before` rules).
+## Sandbox constraints
 
-## Sandbox rules
-
-Checks must be deterministic and synchronous:
-- No network, filesystem, timers, or environment access.
-- `Date.now()` and `new Date()` (without arguments) throw; compare step timestamps with `new Date(step.at)` or ISO strings (`step.at`, `thread.startedAt`, `deadlineAt`).
-- Context values are flat primitives and SDKs such as `@threadify/sdk` stringify all values (`false` arrives as `"false"`, which is truthy in JS); coerce explicitly with `Number(...)`, `String(...)`, and `v === true || v === "true"` for booleans.
-- Execution time and memory are strictly bounded by the Engine.
+- **Synchronous & isolated:** No `async`/Promises, network, filesystem, timers, or environment access; only `"@threadify/rules"` may be imported.
+- **No wall clock or randomness:** `Date.now()`, `new Date()` (no args), and `Math.random()` throw. Compare timestamps via `new Date(step.at)`, `thread.startedAt`, or `deadlineAt`.
+- **Stringified context values:** SDKs such as `@threadify/sdk` serialize values as strings (`false` arrives as `"false"`, which is truthy in JS). Coerce explicitly with `Number(...)`, `String(...)`, and `v === true || v === "true"`.
+- **Bounded execution:** CPU time and memory per evaluation are strictly limited by the Engine.

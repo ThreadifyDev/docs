@@ -3,11 +3,7 @@ title: Sub-steps
 description: Record the smaller operations inside a step, such as checks and calls to other services.
 ---
 
-A sub-step records part of a larger step: the card check inside a payment, or
-each API call an agent makes during one tool call. Sub-steps show up under their
-step in the dashboard. They help you see where time went and what failed.
-
-Add sub-steps before you report the step's outcome. They're sent with it.
+Sub-steps break a step into nested operations (such as card checks or downstream API calls) visible under the parent step in the dashboard. Add them before reporting the step outcome so they are sent together.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -58,15 +54,11 @@ except Exception as error:
 ```
 </CodeGroup>
 
-| Language | Method |
-| --- | --- |
-| JavaScript | `step.subStep(name, data?, status?)` |
-| Go | `step.SubStep(name, data, status...)` |
-| Python | `step.sub_step(name, data?, status?)` |
+| Language | Method | Status values |
+| --- | --- | --- |
+| JavaScript | `step.subStep(name, data?, status?)` | `success` (default) or `failed` |
+| Go | `step.SubStep(name, data, status...)` | `success` (default) or `failed` |
+| Python | `step.sub_step(name, data?, status?)` | `success` (default) or `failed` |
 
-Each takes a name, optional data, and a status of `success` (the default) or `failed`.
-
-Contracts don't check sub-steps, and sub-steps don't trigger notifications. If
-something needs a rule or an alert, make it a step.
-
-With OpenTelemetry, span events become sub-steps automatically.
+- **No rules or notifications:** Contracts do not validate sub-steps and sub-steps do not emit notifications—promote an operation to a [step](/core-concepts/tracking-workflows) if rules or alerts depend on it.
+- **OpenTelemetry:** Span events map to sub-steps automatically. See [OpenTelemetry](/opentelemetry).

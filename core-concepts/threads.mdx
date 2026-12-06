@@ -1,22 +1,70 @@
 ---
 title: Threads
-description: Create a thread for each run of a process, and resume it from anywhere.
+description: Connect an SDK, create a thread for each run of a process, and resume it from anywhere.
 ---
 
-A thread is the record of one run: one order, one refund, one agent session. It
-can span several services, and each of them can add steps to it.
+A thread records one run of a process (one order, refund, or agent session) across all services involved. Keep each thread scoped to a single run, and link related runs with [references](/core-concepts/external-references) and [entity profiles](/entity-profiles/overview).
 
-Keep a thread's scope focused. "Refund approval" is a good thread; "everything
-that ever happens to a customer" isn't. Use
-[references](/core-concepts/external-references) and
-[entity profiles](/entity-profiles/overview) to connect related threads.
+## Connect to your Engine
+
+Open one connection at service startup and reuse it across threads. Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key), and an optional service name.
+
+<CodeGroup>
+```javascript JavaScript
+import { Threadify } from '@threadify/sdk';
+
+const connection = await Threadify.connect(
+  'https://threadify.example.com',
+  process.env.THREADIFY_API_KEY,
+  'payment-service',
+);
+
+// On shutdown (waits up to 5s for in-flight replies)
+await connection.close();
+```
+```go Go
+import threadify "github.com/ThreadifyDev/go-sdk"
+
+conn, err := threadify.Connect(ctx, "https://threadify.example.com", os.Getenv("THREADIFY_API_KEY"),
+    threadify.WithServiceName("payment-service"),
+)
+if err != nil {
+    log.Fatal(err)
+}
+defer conn.Close()
+```
+```python Python
+import os
+from threadify import Threadify
+
+connection = await Threadify.connect(
+    "https://threadify.example.com",
+    os.environ["THREADIFY_API_KEY"],
+    service_name="payment-service",
+)
+
+# On shutdown (waits up to 5s for in-flight replies)
+await connection.close()
+```
+</CodeGroup>
+
+### Connection options
+
+| JavaScript | Go | Python | Default | Purpose |
+| --- | --- | --- | --- | --- |
+| `maxInFlight` | `WithMaxInFlight` | `max_in_flight` | `10` | Max unacknowledged [notifications](/core-concepts/notifications/subscribing) (`1`–`100`) |
+| `debug` | `WithDebug` | `debug` | `false` | Log protocol messages |
+| — | `WithConnectTimeout` | `connect_timeout` | `10s` | Timeout to open the connection (fixed at `10s` in JS) |
+| — | `WithRequestTimeout` | — | `1s` | Default per-call timeout |
+| — | `WithLogger` | `logger` | — | Custom structured logger |
+
+<Tip>
+For short-lived scripts or CLI commands that exit immediately, use [`record()`](#record-one-step-by-key) instead of opening a thread handle.
+</Tip>
 
 ## Create or resume a thread
 
-You identify a thread with a **thread key**: a string your application already
-uses for that run, such as `order:ORD-123` or an agent session ID. The first call
-with a key creates the thread. Later calls with the same key from any service or
-worker in your team return the same thread.
+Identify each thread with a **thread key** from your domain (e.g., `order:ORD-123` or a session ID). The first call creates the thread; later calls with the same key from any service in your team resume it.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -45,32 +93,20 @@ thread = await connection.thread("order:ORD-123", {
 ```
 </CodeGroup>
 
-The options only apply when the thread is created:
+Options apply on creation only and are ignored on resume (use [`addRefs()`](/core-concepts/external-references) to add references later):
 
 | JavaScript | Go (`ThreadOptions`) | Python | Meaning |
 | --- | --- | --- | --- |
-| `label` | `Label` | `label` | A human-readable name for the dashboard |
-| `contract` | `Contract` | `contract` | The [contract](/core-concepts/working-with-contracts) to follow, as `name` or `name:version` |
-| `refs` | `Refs` | `refs` | [References](/core-concepts/external-references). Values must be strings. |
-| `tags` | `Tags` | `tags` | Labels for filtering. They can't be changed later. |
+| `label` | `Label` | `label` | Human-readable name for the dashboard |
+| `contract` | `Contract` | `contract` | [Contract](/core-concepts/working-with-contracts) to follow (`name` or `name:version`) |
+| `refs` | `Refs` | `refs` | [References](/core-concepts/external-references) (string values only) |
+| `tags` | `Tags` | `tags` | Immutable filtering labels |
 | `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this thread |
-| `role` | `Role` | `role` | Your contract role on this thread |
-
-When you resume a thread, Threadify ignores the label, refs and tags you pass and
-keeps the stored ones. To add references later, use
-[`addRefs()`](/core-concepts/external-references).
+| `role` | `Role` | `role` | Contract role on this thread |
 
 ## Record one step by key
 
-When a piece of code only needs to report one step, and nothing else uses the
-thread handle, use `record()`. It sends the thread key and the step together, so
-the Engine creates or resumes the thread and records the step in a single
-message.
-
-With `thread()` followed by `step()`, the thread is created by the first round
-trip and the step is sent by a second. If your process closes or exits in
-between, you're left with a thread that has no step. `record()` has no gap, so
-it suits fire-and-forget reporting, short-lived scripts and CLI commands.
+Use `record()` to create or resume a thread and report a single step in one round-trip. This avoids empty threads if a short-lived script or CLI exits between `thread()` and `step()`.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -101,66 +137,46 @@ result = await connection.record(
 
 | JavaScript | Go (`RecordOptions`) | Python (kwargs) | Meaning |
 | --- | --- | --- | --- |
-| `status` | `Status` | `status` | `success` (default), `failed` or `error` |
+| `status` | `Status` | `status` | `success` (default), `failed`, or `error` |
 | `context` | `Context` | `context` | Step context, as for `addContext()` |
-| `message` | `Message` | `message` | A message or data object, as for `success()` |
-| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | Defaults to a hash of the step name and context |
+| `message` | `Message` | `message` | Message or data object, as for `success()` |
+| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | Defaults to a hash of step name and context |
 | `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this step |
-| `thread` | `Thread` (`RecordThreadOptions`) | `thread` | Creation defaults for the thread: `label`, `contract`, `role`, `refs`, `tags` |
+| `thread` | `Thread` (`RecordThreadOptions`) | `thread` | Thread creation defaults: `label`, `contract`, `role`, `refs`, `tags` |
 | `waitFor`, `timeout` | `WaitFor`, `Timeout` | `wait_for`, `timeout` | Wait for [validation](/core-concepts/execution-waits), as for `success()` |
 
-The result includes the resolved thread ID (`result.threadId` in JavaScript,
-`result.ThreadID` in Go, `result.thread_id` in Python).
-
-As with `step()`, the default idempotency key comes from the step name and
-context. If the same step can run more than once on one thread with identical
-context, pass your own key per run (for example a run ID), or the repeat is
-treated as a duplicate.
-
-`record()` needs an Engine that accepts thread keys on step events, and it isn't
-available in browser sessions.
+- **Resolved ID:** Returned as `result.threadId` (JS), `result.ThreadID` (Go), or `result.thread_id` (Python).
+- **Repeats:** Pass an explicit `idempotencyKey` when repeating the same step with identical context, or repeats are treated as [duplicates](/core-concepts/idempotency).
+- **Availability:** Requires Engine thread-key support; not available in browser sessions.
 
 ## Thread key rules
 
-- A key identifies one thread **per team** within your Engine. Two different
-  teams using the same key each get their own separate thread. (The `Default`
-  team retains the legacy unscoped derivation so existing threads keep their
-  IDs.)
-- Keys are trimmed and must be non-empty, up to 1024 bytes (UTF-8).
-- Two services in the same team calling `thread()` with the same new key at the
-  same moment get the same thread.
-- Once a thread is completed or cancelled it can't be reopened or receive more
-  steps. Use a new key for the next run, such as `order:ORD-123:retry-1`.
-
-To bring another team or an external party onto an existing thread, mint an
-[invitation token](/core-concepts/thread-collaboration/inviting-parties) and
-have them [join with the token](/core-concepts/thread-collaboration/joining-threads).
-Threadify also gives each thread an internal ID (`thread.id`), which is used for
-the [GraphQL API](/api-reference/overview) and for same-team direct joins (joining
-another team's thread by ID fails with `invite_required`).
+- **Scoped per team:** Keys are unique per team (the `Default` team keeps legacy unscoped IDs).
+- **Format:** Trimmed, non-empty, and up to 1024 UTF-8 bytes.
+- **Concurrent creates:** Simultaneous `thread()` calls with the same new key in one team return the same thread.
+- **Terminal threads:** Ended threads cannot reopen or accept steps—use a new key for another run (e.g., `order:ORD-123:retry-1`).
+- **Cross-team access:** Mint an [invitation token](/core-concepts/thread-collaboration/inviting-parties) so external teams can [join](/core-concepts/thread-collaboration/joining-threads); internal `thread.id` is for [GraphQL](/api-reference/overview) and same-team joins (cross-team joins by ID fail with `invite_required`).
 
 ## Contracted sessions
 
-If a thread should follow a contract, pass `contract` the first time you call
-`thread()`. After that, any service can resume it with just the key and the
-contract comes with it:
+Pass `contract` when creating the thread; later services resume it with the key alone and inherit the contract.
 
 <CodeGroup>
 ```javascript JavaScript
-// When the session starts
+// Start session
 await connection.thread(sessionId, { contract: 'agent_session:3', label: 'Agent session' });
 
-// In any later request or worker
+// Resume in any later request or worker
 const thread = await connection.thread(sessionId);
 await thread.step('tool_call').idempotencyKey(toolCallId).success();
 ```
 ```go Go
-// When the session starts
+// Start session
 if _, err := conn.Thread(ctx, sessionID, threadify.ThreadOptions{Contract: "agent_session:3", Label: "Agent session"}); err != nil {
     return err
 }
 
-// In any later request or worker
+// Resume in any later request or worker
 thread, err := conn.Thread(ctx, sessionID)
 if err != nil {
     return err
@@ -168,21 +184,17 @@ if err != nil {
 _, err = thread.Step("tool_call").IdempotencyKey(toolCallID).Success(ctx)
 ```
 ```python Python
-# When the session starts
+# Start session
 await connection.thread(session_id, {"contract": "agent_session:3", "label": "Agent session"})
 
-# In any later request or worker
+# Resume in any later request or worker
 thread = await connection.thread(session_id)
 await thread.step("tool_call").idempotency_key(tool_call_id).success()
 ```
 </CodeGroup>
 
-Set the contract when the thread is created. You can't add a contract to a thread
-that was created without one, and passing a different contract when resuming is
-rejected.
+`contract` is creation-only: you cannot attach a contract to an existing thread or resume it with a different one.
 
 ## Finishing a thread
 
-A thread with a contract completes by itself when its terminal step passes
-validation. A thread without one stays active until you
-[complete or cancel it](/core-concepts/ending-threads).
+Contracted threads complete automatically when their terminal step passes; uncontracted threads stay active until ended explicitly. See [Finish a thread](/core-concepts/ending-threads).

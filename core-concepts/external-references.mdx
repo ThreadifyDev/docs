@@ -3,14 +3,11 @@ title: References
 description: Attach your own IDs, such as order or customer IDs, to threads so you can find them later.
 ---
 
-A reference is a key–value pair, such as `order_id: ORD-12345`, that connects a
-thread to the IDs your other systems use. Use references to find threads, and to
-group them into [entity profiles](/entity-profiles/overview).
+References are string key–value pairs (e.g., `order_id: ORD-12345`) that link threads to external IDs for lookup and [entity profiles](/entity-profiles/overview).
 
 ## Add references
 
-Pass `refs` when you [create a thread](/core-concepts/threads), or add them
-later:
+Pass `refs` when [creating a thread](/core-concepts/threads), call `addRefs()` later, or set `threadify.ref.<key>` on an [OpenTelemetry](/opentelemetry) span. Values must be strings.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -36,9 +33,6 @@ await thread.add_refs({
 ```
 </CodeGroup>
 
-Values must be strings. With OpenTelemetry, set `threadify.ref.<key>` on a span,
-for example `threadify.ref.customer_id`.
-
 ## Find threads by reference
 
 <CodeGroup>
@@ -62,17 +56,11 @@ threads = await connection.get_threads_by_ref({"payment_id": "pi_1234567890"})
 | Find all matching threads | `await connection.getThreadsByRef(refs, opts?)` | `conn.GetThreadsByRef(ctx, refs, query...)` | `await connection.get_threads_by_ref(refs, **filters)` |
 | Find first matching thread | `await connection.getThreadByRef(refs)` | `conn.GetThreadByRef(ctx, refs)` | `await connection.get_thread_by_ref(refs)` |
 
-See [Find threads](/core-concepts/data-retrieval/getting-threads) for filters and
-pagination.
+See [Find threads](/core-concepts/data-retrieval/getting-threads) for filters and pagination.
 
 ## References vs. thread keys
 
-A reference doesn't identify a thread. Many threads can share a
-`customer_id`, and adding the same reference to two threads doesn't merge them.
-
-To identify one run, use a [thread key](/core-concepts/threads#create-or-resume-a-thread).
-`connection.thread(key)` always returns the same thread for the same key, and
-`threadify.thread_key` does the same for OpenTelemetry spans.
-
-A good pattern: use the run's own ID as the thread key (`refund:RF-123`), and put
-the IDs it relates to in references (`customer_id`, `order_id`).
+| Concept | Purpose | Uniqueness | OpenTelemetry attribute |
+| --- | --- | --- | --- |
+| [Thread key](/core-concepts/threads#create-or-resume-a-thread) | Identifies one run (`refund:RF-123`) | One active thread per key per team | `threadify.thread_key` |
+| Reference | Links related IDs (`customer_id`, `order_id`) | Shared across many threads; never merges threads | `threadify.ref.<key>` |

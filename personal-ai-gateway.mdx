@@ -3,52 +3,30 @@ title: AI assistant
 description: Turn on the dashboard's AI assistant and connect it to Ollama or your own model gateway.
 ---
 
-The Engine includes an AI assistant that can read threads, explain what
-happened and help you write contracts. It's off until you turn it on.
+The Engine includes an optional AI assistant that reads threads, explains runs, and helps author contracts. It works with Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
 
-It works with Ollama and with any gateway that supports **OpenAI-compatible
-Chat Completions with streaming and function calling**. You don't need an
-OpenAI account.
+## Enable the assistant
 
-## Turn it on
+1. Add an `ai:` block to `config.yaml` (see below).
+2. Start the Engine with `--with-agent` (in Docker, pass `serve --with-agent` after the image name and mount `/data` so `/data/agent` persists):
 
-1. Add a model to your Engine's `config.yaml` (see below).
-2. Start the Engine with `--with-agent`:
+```sh
+threadify serve --config ./config.yaml --with-agent
+```
 
-   ```sh
-   threadify serve --config ./config.yaml --with-agent
-   ```
+The first start downloads and verifies the pinned runtime; subsequent starts reuse it. If the assistant is unavailable, the rest of the Engine keeps running normally.
 
-   With Docker, add `serve --with-agent` after the image name.
+## Gateway configuration
 
-The first start downloads the assistant's runtime and checks it against the
-release. Later starts reuse it. With Docker, it's stored in `/data/agent`, so
-keep `/data` on a volume.
-
-If the assistant can't start or becomes unavailable, the dashboard shows a
-retry message and everything else keeps working.
-
-## Choose a model
-
-Add one of these to `config.yaml`, alongside your existing settings.
-
-### Ollama
-
-```yaml
+<CodeGroup>
+```yaml Ollama
 ai:
   enabled: true
   gateway:
     base_url: http://127.0.0.1:11434/v1
     model: your-installed-model
 ```
-
-Use the exact name of a model you've pulled, and choose one that supports tool
-calls. A local model keeps everything on your machine; a cloud model sends
-requests to its provider.
-
-### A gateway with an API key
-
-```yaml
+```yaml API key gateway
 ai:
   enabled: true
   gateway:
@@ -56,14 +34,7 @@ ai:
     model: your-model-id
     api_key_env: THREADIFY_AI_GATEWAY_KEY
 ```
-
-Set `THREADIFY_AI_GATEWAY_KEY` in the Engine's environment, from your service
-manager or secret store. If your gateway doesn't need a key, leave out
-`api_key_env`.
-
-### A gateway with certificates
-
-```yaml
+```yaml TLS / mTLS gateway
 ai:
   enabled: true
   gateway:
@@ -74,88 +45,59 @@ ai:
       cert_file: certs/client.pem
       key_file: certs/client-key.pem
 ```
+</CodeGroup>
 
-| You need | Set |
+| Field | Notes |
 | --- | --- |
-| To trust a private CA | `ca_file` |
-| A client certificate (mTLS) | `cert_file` and `key_file` |
-| Neither (a public HTTPS gateway) | Leave out `tls` |
+| `base_url` | API prefix (usually `/v1`), without `/chat/completions`. No redirects or HTTP proxy env vars are used. |
+| `model` | Exact model ID supporting function calling. |
+| `api_key_env` | Optional env var name holding the gateway key (must be non-empty if set). Your Threadify license is never sent. |
+| `tls.ca_file` | PEM CA bundle for private CAs. Relative paths resolve from `config.yaml`. |
+| `tls.cert_file` / `tls.key_file` | Unencrypted PEM client cert and key for mTLS. Combinable with `api_key_env`. |
 
-Files must be PEM, and the private key must not be encrypted. Relative paths
-are relative to `config.yaml`. You can combine `tls` with `api_key_env`.
-
-### Rules
-
-- `base_url` includes the API prefix, usually `/v1`, but not `/chat/completions`.
-- `model` is the gateway's exact model ID.
-- If `api_key_env` is set, that variable must not be empty.
-- Your Threadify license is never sent to your gateway.
-- The Engine doesn't follow redirects or use HTTP proxy environment variables
-  when calling the gateway.
-- Restart the Engine after changing these settings or rotating keys or
-  certificates.
+Restart the Engine after editing `ai:` settings or rotating keys/certificates.
 
 <Note>
-In a container, use paths inside the container for the config and certificates,
-and remember that `127.0.0.1` is the container itself. To reach Ollama on the
-host, use a hostname the container can resolve.
+Inside Docker, `127.0.0.1` refers to the container itself. Use a container-resolvable hostname to reach Ollama on the host, and use in-container paths for certs.
 </Note>
 
-## Conversations
+## External server & air-gapped install
 
-Conversations live in the assistant's memory and are lost when the Engine
-restarts. Anything the assistant saved, such as a contract, stays in Threadify.
+Use `--with-agent` **or** an external agent URL (`ai.agent.url` / `THREADIFY_AGENT_URL`), never both; set `ai.enabled: false` to disable completely.
 
-If you run several Engines behind a load balancer, use sticky sessions so each
-conversation keeps talking to the same Engine.
-
-What you type, and the data the assistant reads to answer you, is sent to the
-model you configured.
-
-## Run it on a separate server
-
-To run the assistant as its own service, start the Engine without `--with-agent`
-and point it at the assistant:
-
-```yaml
+<CodeGroup>
+```yaml External agent server
 ai:
   agent:
     url: https://agent.example.com
 ```
-
-You can also set `THREADIFY_AGENT_URL`. Use the base address only, with no path.
-Configure the model on the assistant's server; the Engine doesn't pass model keys
-or certificates to it.
-
-You can use `--with-agent` or `ai.agent.url`, not both. `ai.enabled: false`
-turns the assistant off completely.
-
-## Install without internet access
-
-Download the runtime in advance:
-
-```sh
+```sh Air-gapped / pre-installed runtime
+# Online: pre-download runtime cache
 threadify agent install-runtime --agent-cache-dir /var/lib/threadify/agent
+
+# Offline: install from the matching Engine release archive
+threadify agent install-runtime \
+  --agent-cache-dir /var/lib/threadify/agent \
+  --agent-runtime-archive /path/to/runtime.tar.gz
+
+# Start Engine using the cache (or set THREADIFY_AGENT_CACHE_DIR)
 threadify serve --config ./config.yaml --with-agent --agent-cache-dir /var/lib/threadify/agent
 ```
+</CodeGroup>
 
-On a machine with no internet access, copy the runtime archive for your platform
-from the **same Engine release** and add
-`--agent-runtime-archive /path/to/runtime.tar.gz` to the install command. You can
-set the cache directory with `THREADIFY_AGENT_CACHE_DIR` instead of the flag.
+- **External server:** Configure model keys and certs on the agent server itself — the Engine never forwards them.
+- **Conversations:** Stored in memory and cleared on restart (saved contracts persist in Threadify). Use sticky sessions behind a load balancer.
 
-## Check it works
+## Verify & troubleshoot
 
-Open a thread in the dashboard and ask:
+Open a thread in the dashboard and ask: `Summarize this thread's status. Don't change anything.`
 
-> Summarize this thread's status. Don't change anything.
-
-| Problem | Check |
+| Symptom | Check |
 | --- | --- |
-| No AI features in the dashboard | The Engine was started with `--with-agent`, or `ai.agent.url` is set, and `ai.enabled` isn't `false` |
-| Connection refused | The gateway's host and port are reachable from the Engine |
-| HTTP 404 | `base_url` ends in the API prefix, without `/chat/completions` |
-| HTTP 401 or 403 | The API key, client certificate, and the gateway's access rules |
-| TLS errors | The CA, hostname, expiry, file permissions, and that the certificate matches the key |
-| Tool calls fail | The model supports function calling |
-| Assistant unavailable | The Engine can download and write the runtime cache. If setup failed, fix the cause and restart the Engine. |
+| No AI UI in dashboard | Started with `--with-agent` or `ai.agent.url` set, and `ai.enabled` is not `false` |
+| Connection refused | Gateway host/port reachable from the Engine (check Docker networking) |
+| HTTP 404 | `base_url` ends at `/v1` without `/chat/completions` |
+| HTTP 401 / 403 | `api_key_env` value, client cert, and gateway access policy |
+| TLS error | CA trust, hostname match, cert expiry, permissions, and cert/key pair |
+| Tool calls fail | Selected model supports OpenAI-compatible function calling |
+| Assistant unavailable | Runtime cache directory is writable; fix setup error and restart Engine |

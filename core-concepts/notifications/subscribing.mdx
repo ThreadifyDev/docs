@@ -3,8 +3,7 @@ title: Subscribe to events
 description: React in your code when steps succeed or fail, rules are broken, or threads finish.
 ---
 
-Subscribe on a connection to get notified about threads your service takes
-part in. Each notification must be [acknowledged](/core-concepts/notifications/handling).
+Subscribe on a connection to receive real-time events for threads your service participates in. Every delivery must be [acknowledged](/core-concepts/notifications/handling).
 
 <CodeGroup>
 ```javascript JavaScript
@@ -14,13 +13,13 @@ connection.subscribe('thread.completed', (notification) => {
   notification.ack();
 });
 
-// Step events: event, step name and handler
+// Step events: event, step name, and handler
 connection.subscribe('step.failed', 'payment_processed', (notification) => {
   console.error('Payment failed:', notification.message);
   notification.ack();
 });
 
-// Only for one contract: contract@step
+// Scoped to one rulebook: contract@step
 connection.subscribe('rule.violated', 'refund_review@refund', (notification) => {
   console.error('Rule broken:', notification.message);
   notification.ack();
@@ -39,7 +38,7 @@ err = conn.Subscribe(ctx, "step.failed", "payment_processed", func(n *threadify.
     n.Ack()
 })
 
-// Only for one contract: contract@step
+// Scoped to one rulebook: contract@step
 err = conn.Subscribe(ctx, "rule.violated", "refund_review@refund", func(n *threadify.Notification) {
     fmt.Println("Rule broken:", n.Message)
     n.Ack()
@@ -58,51 +57,41 @@ def on_rule_broken(notification):
     print("Rule broken:", notification.message)
     notification.ack()
 
-# Thread events: event and handler
 connection.subscribe("thread.completed", on_completed)
-# Step events: event, step name and handler
 connection.subscribe("step.failed", "payment_processed", on_payment_failed)
-# Only for one contract: contract@step
 connection.subscribe("rule.violated", "refund_review@refund", on_rule_broken)
 ```
 </CodeGroup>
 
 ## Events
 
-| Event | When |
+| Event | Fires when |
 | --- | --- |
 | `thread.completed` | A thread was completed |
 | `thread.cancelled` | A thread was cancelled |
-| `step.success` | A step succeeded |
-| `step.failed` | A step failed |
-| `rule.passed` | A step passed its contract check |
-| `rule.violated` | A step broke its contract |
-| `step.*`, `rule.*` | Any step event, or any contract check |
+| `thread.closed` | A thread was auto-closed (`maxDuration`) or rule-closed (`closeThread`) |
+| `step.success` / `step.failed` | A step succeeded or failed |
+| `rule.passed` / `rule.violated` | A step passed or broke its rulebook |
+| `step.*`, `rule.*` | Any step event, or any rule verdict |
 
-`$thread.completed`, `$thread.cancelled` and `$thread.*` also work. That's how rulebooks
-name these events ([thread events](/core-concepts/contract-rules#thread-events)), so you can
-use the same name in a rule and in `subscribe()` / `unsubscribe()`.
+- Rulebook event aliases (`$thread.completed`, `$thread.cancelled`, `$thread.closed`, `$thread.*`) also work in `subscribe()` and `unsubscribe()` (see [thread events](/core-concepts/contract-rules#thread-events)).
+- Delivery is filtered by your [thread access level](/things-to-know/access-levels#thread-access-levels).
 
-Which notifications you receive also depends on your
-[access level](/things-to-know/access-levels#thread-access-levels) on each thread.
-
-## SDK methods & notification fields across languages
+## SDK methods & notification fields
 
 | Operation / Field | JavaScript | Go | Python | Meaning |
 | --- | --- | --- | --- | --- |
-| Subscribe (thread event) | `connection.subscribe(event, fn)` | `conn.Subscribe(ctx, event, "", fn)` | `connection.subscribe(event, fn)` | Subscribe to thread-level events |
-| Subscribe (step / rule event) | `connection.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `connection.subscribe(event, step, fn)` | Subscribe to a step or `contract@step` |
+| Subscribe (thread) | `connection.subscribe(event, fn)` | `conn.Subscribe(ctx, event, "", fn)` | `connection.subscribe(event, fn)` | Subscribe to thread-level events |
+| Subscribe (step / rule) | `connection.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `connection.subscribe(event, step, fn)` | Subscribe to `step` or `contract@step` |
 | Unsubscribe | `connection.unsubscribe(event, step?)` | `conn.Unsubscribe(ctx, event, step)` | `connection.unsubscribe(event, step?)` | Remove handlers for an event |
-| Acknowledge | `notification.ack()` | `n.Ack()` | `notification.ack()` | Confirm delivery so it isn't resent |
-| Notification ID | `notificationId` | `NotificationID` | `notification_id` | Unique ID. Use it to ignore repeats. |
-| Thread & step | `threadId`, `stepName` | `ThreadID`, `StepName` | `thread_id`, `step_name` | Where it happened |
-| Step outcome | `stepStatus` | `StepStatus` | `step_status` | `success`, `failed` or `error` |
-| Validation outcome | `status` | `Status` | `status` | `passed` or `violated`, for `rule.*` events |
-| Severity | `severity` | `Severity` | `severity` | `critical`, `major`, `minor`, `warning` or `info` |
-| Message & time | `message`, `timestamp` | `Message`, `Timestamp` | `message`, `timestamp` | Readable description and ISO 8601 time |
+| Acknowledge | `notification.ack()` | `n.Ack()` | `notification.ack()` | Confirm delivery so it is not resent |
+| Notification ID | `notificationId` | `NotificationID` | `notification_id` | Unique ID for deduplication |
+| Thread & step | `threadId`, `stepName` | `ThreadID`, `StepName` | `thread_id`, `step_name` | Event location |
+| Step outcome | `stepStatus` | `StepStatus` | `step_status` | `success`, `failed`, or `error` |
+| Validation outcome | `status` | `Status` | `status` | `passed` or `violated` (`rule.*` events) |
+| Severity | `severity` | `Severity` | `severity` | `critical`, `major`, `minor`, `warning`, or `info` |
+| Message & time | `message`, `timestamp` | `Message`, `Timestamp` | `message`, `timestamp` | Description and ISO 8601 timestamp |
 
-## How many at once
+## Backpressure (`maxInFlight`)
 
-By default, up to 10 notifications can be waiting for your acknowledgement. When
-that many are outstanding, the Engine waits before sending more. Raise it with
-`maxInFlight` (up to 100) when you [connect](/core-concepts/connecting#options).
+By default, up to `10` unacknowledged notifications can be in flight before the Engine pauses delivery. Increase up to `100` via `maxInFlight` in your [connection options](/core-concepts/threads#connection-options).

@@ -3,27 +3,18 @@ title: Introduction
 description: Record how your services and agents execute work, check it against your rules, and see the history in one place.
 ---
 
-Threadify records each run of a business process as a **thread**: the steps your
-services and AI agents performed, what they reported, and whether that matched
-the rules you set. You keep running the work; Threadify keeps the record and
-checks it.
+Threadify records each run of a process as a **thread** — capturing what your services and AI agents did, what data they reported, and whether it followed your rules. Your systems keep executing the work; Threadify records, validates, and gates it.
 
-You can use it in three ways, and most teams start with the first:
+- **Record:** Send steps from the SDK or point an OpenTelemetry exporter at your Engine.
+- **Check:** Author a rulebook (contract) defining allowed steps, order, ownership, and data constraints.
+- **Gate:** Ask Threadify before a risky action (such as issuing a refund or invoking an agent tool) and proceed only if allowed.
 
-- **Record.** Send steps from the SDK, or point your existing OpenTelemetry
-  exporter at Threadify.
-- **Check.** Write a contract that says which steps may run, in what order, by
-  whom, and with what data. Threadify validates every run against it.
-- **Gate.** Before a risky action, such as issuing a refund or letting an agent
-  call a tool, ask Threadify whether the contract allows it, and only continue
-  if it does.
+Threadify runs as a self-hosted **Engine** serving the dashboard and APIs, backed by your PostgreSQL database.
 
-Threadify runs as an **Engine** that you host. It serves the dashboard and the
-APIs, and stores history in your PostgreSQL database.
-
-<CardGroup cols={2}>
-  <Card title="Quick start" icon="bolt" href="/quickstart">Record your first thread in a few minutes.</Card>
-  <Card title="Run the Engine" icon="server" href="/self-hosting">Install the Engine and connect PostgreSQL.</Card>
-  <Card title="Write a contract" icon="file-contract" href="/core-concepts/creating-contracts">Describe the rules a run must follow.</Card>
-  <Card title="Check before acting" icon="shield" href="/core-concepts/execution-waits">Stop an action the contract doesn't allow.</Card>
-</CardGroup>
+| Next step | Description |
+| --- | --- |
+| [Quick start](/quickstart) | Record your first thread in minutes |
+| [How Threadify works](/core-concepts/overview) | Threads, steps, contracts, and execution waits |
+| [Self-hosting](/self-hosting) | Deploy the Engine and connect PostgreSQL |
+| [Write a contract](/core-concepts/creating-contracts) | Define the rules a run must follow |
+| [Check before acting](/core-concepts/execution-waits) | Block actions the contract disallows |

@@ -3,55 +3,32 @@ title: Plans and limits
 description: What your plan limits, and what happens when you reach a limit.
 ---
 
-Your license comes with a plan. The Engine applies the plan's limits to all
-traffic it receives.
+Your license includes a plan enforced across all traffic your Engine receives.
 
 | Limit | What counts |
 | --- | --- |
-| Input bandwidth | Bytes sent to the Engine in a calendar month (UTC) |
-| Output bandwidth | Bytes the Engine sends back in a calendar month (UTC) |
+| Input bandwidth | Bytes sent to the Engine per UTC calendar month |
+| Output bandwidth | Bytes returned by the Engine per UTC calendar month |
 | Requests per second | Incoming HTTP requests and WebSocket messages |
-| Entity profiles | How many [entity profiles](/entity-profiles/overview) you can have |
+| Entity profiles | Total [entity profiles](/entity-profiles/overview) allowed |
 
-Plans don't charge per thread or per token, and don't cap how many threads you
-create. How much history you can keep depends on your own PostgreSQL storage.
+Plans never charge per thread or token and do not cap thread count — history retention is bounded only by your PostgreSQL storage.
 
-## When you reach a limit
+## Reaching a limit
 
-Requests over the limit get `429 Too Many Requests`. Short bursts above your
-requests-per-second limit are rejected until traffic drops. Once a monthly
-bandwidth allowance is used up, requests are rejected until the next month
-starts or your plan changes.
+- **HTTP `429 Too Many Requests`:** Returned when RPS or monthly bandwidth is exceeded. RPS bursts recover as traffic drops; exhausted bandwidth resets next UTC month or on upgrade.
+- **Dashboard access:** Signed-in dashboard users bypass RPS limits (so you can investigate during spikes), though dashboard traffic still counts toward bandwidth. Sessions opened with **Sign in with API key** share that key's limits.
+- **Live updates:** Plan changes sync to running Engines within minutes with no restart required.
 
-People signed in to the dashboard aren't affected by the requests-per-second
-limit, so you can still investigate while integrations are being throttled.
-Dashboard traffic does count toward bandwidth. Sessions opened with
-**Sign in with API key** are limited like the key itself.
+## Plan upgrades & AI credits
 
-Plan changes reach a running Engine within a few minutes. You don't need to
-restart it.
+Open **Settings → Plan & AI credits** to view your subscription, allowances, and AI credit balance (members can view; admins manage purchases).
 
-## Manage your plan and AI credits
+- **Upgrades:** Eligible hosted Dev workspaces can upgrade to Scale-Up in-app; hosted Engines reprovision during rollout.
+- **Downgrades & custom limits:** There is no self-service downgrade — use the contact link in Settings to scale down or raise Scale-Up limits.
+- **Shared plans:** Accounts using both Threadify and Fused share one plan across both products.
+- **AI credits:** Prepaid AI credits are purchased in the same Settings view and are tracked separately from bandwidth and profile allowances.
 
-Open **Settings → Plan & AI credits** in your Engine dashboard to see your
-current subscription, allowances, and AI credit balance. Workspace members can
-view these details; a workspace administrator manages purchases.
+## Licensing connectivity
 
-Eligible hosted Dev accounts can upgrade to Scale-Up from the plan cards. The
-dashboard explains the monthly price and asks you to acknowledge that the
-hosted Engine will be reprovisioned. Capacity may take time to update after
-payment; the dashboard shows the rollout status. There is no self-service
-downgrade. Scale-Up customers can use the contact link there to ask for higher
-limits or to scale down. The account plan is shared with Fused if you use both
-products, so a plan change can affect both sets of allowances and the capacity
-of eligible hosted Fused Engines.
-
-To buy prepaid AI credits, choose an amount in the same Settings page and
-continue to checkout. AI credits are separate from the Engine's bandwidth and
-profile allowances.
-
-## If the Engine can't reach Threadify
-
-A running Engine keeps working with its last known plan if it briefly can't
-reach Threadify's licensing service. It needs to verify the license when it
-starts, so a restart during an outage will fail until the connection is back.
+A running Engine continues operating on its last known plan if the licensing service is briefly unreachable. License verification is required at startup, so restarts during an outage will fail until connectivity returns.

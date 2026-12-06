@@ -3,8 +3,7 @@ title: Record steps
 description: Report each operation in a thread with its outcome and data.
 ---
 
-A step is one thing that happened in a run: an order received, a payment
-taken, a tool called. You report it with a name, an outcome and some context.
+A step records one operation in a thread (an order received, payment taken, or tool called) with a name, outcome, and context.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -36,8 +35,7 @@ await thread.step("order_received").add_context(
 ```
 </CodeGroup>
 
-You can create the step before doing the work and report it afterwards. The
-step's duration is measured from when you created it:
+Create the step handle before running the operation to measure its duration automatically:
 
 <CodeGroup>
 ```javascript JavaScript
@@ -67,32 +65,14 @@ await step.add_context({"paymentId": payment.id}).success()
 | Start a step | `thread.step(name)` | `thread.Step(name)` | `thread.step(name)` | Begin timing and building a step |
 | Attach context | `.addContext(obj)` | `.AddContext(map)` | `.add_context(dict)` | Add key–value data for rules and metrics |
 | Report success | `.success(msg?, opts?)` | `.Success(ctx, msg?, opts?)` | `await .success(msg?, wait_for=..., timeout=...)` | The operation worked |
-| Report failure | `.failed(msg?, opts?)` | `.Failed(ctx, msg?, opts?)` | `await .failed(msg?, wait_for=..., timeout=...)` | The operation ran and failed (e.g. declined card) |
+| Report failure | `.failed(msg?, opts?)` | `.Failed(ctx, msg?, opts?)` | `await .failed(msg?, wait_for=..., timeout=...)` | Expected failure (e.g., declined card) |
 | Report error | `.error(msg?, opts?)` | `.Error(ctx, msg?, opts?)` | `await .error(msg?, wait_for=..., timeout=...)` | Unexpected exception or timeout |
 
-The optional argument is a message string or an object of details. Put data you
-want rules and metrics to use in context rather than in the message.
+- **Message vs. context:** `msg` accepts a string or details object for display; put data needed by rules and metrics in `addContext`.
+- **Wait for verdict:** Outcome methods return once recorded. Pass `{ waitFor: true }` (JS), `threadify.ReportOptions{WaitFor: true}` (Go), or `wait_for=True` (Python) to wait for contract validation—see [Execution waits](/core-concepts/execution-waits#after-reporting-the-outcome).
 
-Each outcome method returns once the step is recorded. To wait for the contract's
-verdict too, pass `{ waitFor: true }` (JS), `threadify.ReportOptions{WaitFor: true}`
-(Go), or `wait_for=True` (Python). See
-[Check before acting](/core-concepts/execution-waits#after-reporting-the-outcome).
+## Context, retries & sub-steps
 
-## Context
-
-`addContext` attaches key–value data to the step. Values are stored as strings.
-[Contracts](/core-concepts/creating-contracts) check context fields, and
-[entity profile](/entity-profiles/overview) metrics are built from them.
-You can call `addContext` more than once before reporting.
-
-## Retries
-
-If you report the same step name with the same context twice, Threadify keeps
-the first and treats the second as a duplicate. That makes it safe to retry a
-report after a network error. If two genuinely different operations would look
-identical, give them an explicit key. See [Idempotency](/core-concepts/idempotency).
-
-## More detail inside a step
-
-Use [sub-steps](/core-concepts/sub-steps) to record the parts of a larger
-operation.
+- **Context:** `addContext` stores string key–value pairs used by [contracts](/core-concepts/creating-contracts) and [entity profiles](/entity-profiles/overview); call it multiple times before reporting to merge fields.
+- **Retries:** Reports with the same step name and context are deduplicated automatically—pass an explicit key for distinct repeats. See [Idempotency](/core-concepts/idempotency).
+- **Sub-steps:** Attach finer-grained operations inside a step with [sub-steps](/core-concepts/sub-steps).

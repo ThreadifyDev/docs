@@ -3,23 +3,11 @@ title: Idempotency
 description: Make step reports safe to retry without recording a step twice.
 ---
 
-Networks fail, and retries happen. Threadify makes sure a retried report doesn't
-record the same step twice.
-
-## How duplicates are detected
-
-Each report has an idempotency key. If Threadify has already recorded a report
-with that key on the thread, it keeps the first one and treats the new one as a
-duplicate.
-
-By default the key is derived from the step name and its context. Two reports of
-`validate_cart` with the same context are the same report.
+Every step report carries an idempotency key; if a key already exists on the thread, Threadify keeps the first report and treats repeats as duplicates. By default, the key is derived from the step name and context.
 
 ## Choose the key yourself
 
-When two genuinely different operations would have the same name and context,
-or when you want retries of one operation to match even if the context changes,
-set the key explicitly. A good key is an ID from the system that did the work:
+Set an explicit key—ideally an ID from the system that performed the work—when distinct operations share the same name and context, or when retries may carry different context.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -58,16 +46,11 @@ await (
 | Set explicit key | `step.idempotencyKey(key)` | `step.IdempotencyKey(key)` | `step.idempotency_key(key)` |
 | Check duplicate error | Check `err.code` / message | `threadify.IsDuplicateError(err)` | `is_duplicate_error(err)` |
 
-Never reuse a key for a different operation; the second one would be dropped.
+<Warning>
+Never reuse an explicit key for a different operation—the second report will be dropped as a duplicate.
+</Warning>
 
-## With permission grants
+## Grants & side effects
 
-A step reported after [`waitFor`](/core-concepts/execution-waits) is tied to its
-grant, so each permitted attempt is recorded separately even if the name and
-context are the same.
-
-## What this doesn't cover
-
-Idempotency stops Threadify recording a step twice. It doesn't stop your code
-from charging a card twice. Use your payment provider's or tool's own
-idempotency key for the action itself.
+- **Permission grants:** Steps reported after [`waitFor`](/core-concepts/execution-waits) bind to their grant, so each permitted attempt records separately even with identical name and context.
+- **External side effects:** Threadify idempotency prevents duplicate step records, not duplicate business actions—still pass provider idempotency keys (e.g., to payment APIs).

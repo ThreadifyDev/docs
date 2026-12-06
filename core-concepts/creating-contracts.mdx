@@ -3,52 +3,31 @@ title: Write a rulebook
 description: Define TypeScript rules that check steps, enforce prerequisites, and validate thread outcomes.
 ---
 
-A rulebook (contract) is a TypeScript file in your repository using `@threadify/rules`.
-It defines which steps must succeed before an action can proceed, what data steps must carry,
-and what invariants must hold when a thread finishes. The Engine compiles and executes rulebooks
-deterministically inside an isolated JavaScript sandbox.
+A rulebook (contract) is a TypeScript file using `@threadify/rules`, compiled by the CLI and executed deterministically inside the Engine's sandbox. Scope each rulebook to one business process (such as `refund_review`).
 
-Keep each rulebook focused on one business process, such as refund processing,
-rather than the whole application.
+## CLI workflow
 
-## Start with an empty foundation
+Manage rulebooks from your repository with the [Threadify CLI](/cli):
 
-From your repository, use the [CLI](/cli):
+| Command | Purpose |
+| --- | --- |
+| `threadify rule init <name>` | Scaffolds `threadify/rulebooks/<name>.rulebook.ts` offline (never overwrites). |
+| `threadify rule test <file>` | Backtests the rulebook against historical threads. |
+| `threadify rule diff [file]` | Diffs local code against the live or pinned Engine version. |
+| `threadify rule sync [file \| dir]` | Compiles and uploads a new immutable `draft` version (`--publish` goes `live`). |
+| `threadify rule pull [name]` | Downloads rulebooks from the Engine into your repository. |
 
 ```sh
 threadify rule init refund_review
+threadify login --url https://threadify.example.com
+threadify rule test ./threadify/rulebooks/refund_review.rulebook.ts --since 7d
+threadify rule diff ./threadify/rulebooks/refund_review.rulebook.ts
+threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
 ```
 
-This creates `threadify/rulebooks/refund_review.rulebook.ts` locally, without
-login or an Engine connection. It never overwrites existing work. Open the file
-and copy its example check into the rules array, then uncomment and adapt it,
-or write your own check. The foundation has no active rules;
-add at least one rule or import before uploading it.
-
-Sign in before testing or uploading:
-
-```sh
-threadify login --api-url https://threadify.example.com
-```
-
-Replace the URL with your Engine address. Rule commands automatically install
-missing editor types when connected. If you started offline, the next connected
-rule command retries the download. `threadify rule setup` is an optional way to
-refresh the types explicitly.
-
-## Write code in the dashboard
-
-Open **Rulebooks → Write code** to use the TypeScript draft editor. Choose
-**Use empty starter**, **Use an example**, or **Import file**. If you already
-have a draft open in this session, choose **Continue draft** to resume it.
-
-Use **Copy code**, save it in your repository as a `.rulebook.ts` file, and
-upload it with `threadify rule sync` as shown below. Browser drafts are not
-saved to the Engine and are lost on reload. Published versions display
-read-only code.
-
-If you have recorded threads, **Generate from threads** offers another way to
-create a draft based on their steps.
+<Note>
+  Connected rule commands automatically install `.threadify/rules.d.ts` for editor autocomplete (run `threadify rule setup` to refresh manually). You can also draft in the dashboard (**Rulebooks → Write code** or **Generate from threads**), then copy the file to git and sync via CLI—browser drafts are not saved to the Engine.
+</Note>
 
 ## Example
 
@@ -57,102 +36,93 @@ Save this as `threadify/rulebooks/refund_review.rulebook.ts`:
 ```ts
 import { rulebook, buildRule } from "@threadify/rules";
 
-export default rulebook("refund_review", [
-  buildRule("Approval requires a reference", {
-    description: "Every refund approval must include the original payment reference.",
-    on: "approval",
-    severity: "critical",
-    check({ step, violate }) {
-      if (!String(step.context.reference ?? "").trim()) {
-        violate("reference must not be empty");
-      }
-    },
-  }),
+export default rulebook(
+  "refund_review",
+  [
+    buildRule("Approval requires a reference", {
+      description: "Every refund approval must include the original payment reference.",
+      on: "approval",
+      severity: "critical",
+      check({ step, violate }) {
+        if (!step || !String(step.context.reference ?? "").trim()) {
+          violate("reference must not be empty");
+        }
+      },
+    }),
 
-  buildRule("Gate refund on approval", {
-    description: "Block refund execution until approval succeeds.",
-    before: "refund",
-    check({ thread, deny }) {
-      if (!thread.succeeded("approval")) {
-        deny("approval must succeed before refund");
-      }
-    },
-  }),
+    buildRule("Gate refund on approval", {
+      description: "Block refund execution until approval succeeds.",
+      before: "refund",
+      check({ thread, deny }) {
+        if (!thread.succeeded("approval")) {
+          deny("approval must succeed before refund");
+        }
+      },
+    }),
 
-  buildRule("Validate refund payload", {
-    description: "Refund must match approval reference and carry valid amount, currency, and receipt.",
-    on: "refund",
-    severity: "critical",
-    check({ thread, step, violate }) {
-      if (!step) return;
-      const approval = thread.step("approval");
-      const issues: string[] = [];
-      if (!approval || approval.status !== "success") {
-        issues.push("approval must succeed before refund");
-      } else if (step.context.reference !== approval.context.reference) {
-        issues.push("refund reference must equal approval.reference");
-      }
-      if (!(Number(step.context.amount) > 0)) {
-        issues.push("amount must be greater than 0");
-      }
-      if (!["GBP", "USD", "EUR"].includes(String(step.context.currency ?? ""))) {
-        issues.push("currency must be GBP, USD, or EUR");
-      }
-      if (!/^RF-[0-9]{8}$/.test(String(step.context.receipt ?? ""))) {
-        issues.push("receipt must match ^RF-[0-9]{8}$");
-      }
-      if (issues.length > 0) {
-        violate(`Invalid refund payload: ${issues.join("; ")}`, {
-          evidence: { issues },
-        });
-      }
-    },
-  }),
-]);
+    buildRule("Validate refund payload", {
+      description: "Refund must match approval reference and carry valid amount, currency, and receipt.",
+      on: "refund",
+      severity: "critical",
+      check({ thread, step, violate, closeThread }) {
+        if (!step) return;
+        const approval = thread.step("approval");
+        const issues: string[] = [];
+        if (!approval || approval.status !== "success") {
+          issues.push("approval must succeed before refund");
+        } else if (step.context.reference !== approval.context.reference) {
+          issues.push("refund reference must equal approval.reference");
+        }
+        if (!(Number(step.context.amount) > 0)) {
+          issues.push("amount must be greater than 0");
+        }
+        if (!["GBP", "USD", "EUR"].includes(String(step.context.currency ?? ""))) {
+          issues.push("currency must be GBP, USD, or EUR");
+        }
+        if (!/^RF-[0-9]{8}$/.test(String(step.context.receipt ?? ""))) {
+          issues.push("receipt must match ^RF-[0-9]{8}$");
+        }
+        if (issues.length > 0) {
+          violate(`Invalid refund payload: ${issues.join("; ")}`, { evidence: { issues } });
+          return;
+        }
+        closeThread("Refund validated", { status: "completed" });
+      },
+    }),
+
+    buildRule("Approval SLA", {
+      description: "Flag threads waiting more than 30 minutes after approval without a refund.",
+      after: { step: "approval", wait: "30m" },
+      severity: "warning",
+      check({ thread, violate }) {
+        if (!thread.succeeded("refund")) {
+          violate("Refund not recorded within 30m of approval");
+        }
+      },
+    }),
+  ],
+  { maxDuration: "24h" }
+);
 ```
-
-What each part does:
-
-- **`rulebook(name, rules, { imports? })`** declares the rulebook's name (`refund_review`) and optional shared rulebooks to import. Threads refer to it as `refund_review` (or pin a specific version).
-- **`on`** runs after a step lands and records violations with `violate(message, { severity, evidence })` (only the first `violate()` call in a `check` is kept — aggregate issues into one message or split into separate rules).
-- **`before`** runs when code asks for permission via `waitFor` or `can` and blocks execution with `deny(message)`.
-- **`after`** runs after a duration (`after: "10m"` or `after: { step: "approval", wait: "30m" }`) while a thread is still active.
-- **`on: "$thread.completed"`** (or `"$thread.cancelled"`, or `"$thread.*"` for either) runs when the thread ends, to check end-of-workflow invariants.
-
-## Sync and publish
-
-Sync your rulebook from your repository with the CLI:
-
-```sh
-threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
-```
-
-This compiles the TypeScript rulebook and uploads a new **draft** version. Promote it to `testing` or `live` from the dashboard (**Rulebooks**) or via the Engine API.
-
-Each version is immutable. Running threads stay pinned to the version they started with.
-
-## Team ownership
-
-Every rulebook is owned by one team:
-
-- Non-admins create and sync rulebooks in their own team and only see rulebooks owned by their team.
-- Admins create new rulebooks in the **Default** team unless they specify `--team <slug>` (team slug or ID):
-
-```sh
-threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --team payments
-```
-
-Threads started with a rulebook automatically include both the starting service's team and the rulebook's owning team.
-
-To move an existing rulebook to another team, an admin can open the rulebook in the dashboard and select **Move to team** (or call `PUT /v1/rulebooks/:name/team`). Moving a rulebook optionally reassigns existing threads following that rulebook to the destination team as well.
 
 ## When checks happen
 
-- **`before` rules** run before an external side effect when your code calls [`waitFor`](/core-concepts/execution-waits) or checks [`can`](/core-concepts/decisions).
-- **`on` rules** run as each step is recorded. Violating rules stay recorded as violations and emit notifications.
-- **Thread-event rules** (`on: "$thread.completed"`, `"$thread.cancelled"` or `"$thread.*"`) run when the thread is completed or cancelled.
+| Primitive | Runs when | Actions |
+| --- | --- | --- |
+| `before` | Your code calls [`waitFor`](/core-concepts/execution-waits) or [`can`](/core-concepts/decisions) | `deny(msg)` blocks the step; `violate(...)` records a violation |
+| `on` (step) | A matching step lands on the thread | `violate(msg, opts?)`, `closeThread(reason?, { status? })` |
+| `after` | A delay (`100ms`–`7d`) elapses from thread start or a step while active | `violate(msg, opts?)`, `closeThread(reason?, { status? })` |
+| `on` (`$thread.*`) | Thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)` |
+| `maxDuration` | Thread stays active longer than `100ms`–`7d` | Engine records a timeout violation and auto-closes the thread to `"closed"` |
+
+## Versioning & team ownership
+
+- **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote to `testing` or `live` in **Rulebooks**, via API, or with `--publish`). Active threads stay pinned to their starting version.
+- **Shared rulebooks:** Pass `{ imports: ["payments", "fraud@3"] }` to `rulebook(...)` to reuse rules across processes.
+- **Team scope:** Non-admins sync into their own team; admins default to **Default** unless passing `--team <slug>`.
+- **Moving teams:** Threads inherit both the starting service's team and the rulebook's team. Admins can reassign a rulebook via **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
 
 ## Next
 
-- [Rule reference](/core-concepts/contract-rules): full `@threadify/rules` API reference.
-- [Use a contract](/core-concepts/working-with-contracts): run a thread against a rulebook.
+- [Rule reference](/core-concepts/contract-rules): complete `@threadify/rules` API and sandbox rules.
+- [Use a contract](/core-concepts/working-with-contracts): start a thread against a published rulebook.

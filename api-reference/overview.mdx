@@ -1,69 +1,53 @@
 ---
 title: GraphQL API
-description: Introspect the Engine GraphQL schema or inspect the full GraphQL specification.
+description: Quick reference for the Engine GraphQL endpoint, top-level queries, introspection, and limits.
 ---
 
-Every Threadify Engine serves a GraphQL API for reading threads, steps,
-validation results, rulebooks, entity profiles, and integrity checks. The SDKs'
-read methods, the [CLI](/cli), and the [MCP server](/core-concepts/mcp-integration)
-all use this endpoint.
+Every Engine serves a GraphQL API at `POST /graphql` (authenticated via `X-API-Key`) used by the SDK read methods, [CLI](/cli), and [MCP server](/core-concepts/mcp-integration).
 
-```text
-POST https://threadify.example.com/graphql
-X-API-Key: YOUR_ENGINE_API_KEY
-```
-
-```bash
+<CodeGroup>
+```bash Query (curl)
 curl https://threadify.example.com/graphql \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"query":"{ thread(id: \"THREAD_ID\") { id status contractName } }"}'
+  -d '{"query":"{ thread(id: \"THREAD_ID\") { id status contractName hashChainVerified } }"}'
 ```
-
-The API reads stored history, which can be a few seconds behind live activity.
-To decide whether an action may run, use the SDK's
-[`waitFor`](/core-concepts/execution-waits), not a query.
-
-## Schema specification & introspection
-
-The complete GraphQL schema is published in the Engine repository:
-
-- **GraphQL schema spec:** [threadify-go/internal/graphql/schema.graphql](https://github.com/ThreadifyDev/engine/blob/main/threadify-go/internal/graphql/schema.graphql)
-
-Every running Engine also serves full **GraphQL introspection** on `/graphql`
-(plus an interactive playground at `/graphql/playground`, and the
-`graphql://schema` resource on the [MCP server](/core-concepts/mcp-integration)),
-so tools like GraphiQL, Apollo Sandbox, and AI assistants can inspect every
-query, input type, and field live:
-
-```bash
+```bash Introspect schema (curl)
 curl https://threadify.example.com/graphql \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"{ __schema { queryType { fields { name description } } } }"}'
 ```
-
-Or query via the CLI:
-
-```sh
+```sh Query (CLI)
 threadify graphql --file query.graphql --variables '{"id":"THREAD_ID"}'
 ```
+</CodeGroup>
 
-## Main query groups
+- **Full schema:** [threadify-go/internal/graphql/schema.graphql](https://github.com/ThreadifyDev/engine/blob/main/threadify-go/internal/graphql/schema.graphql)
+- **Live exploration:** Interactive playground at `/graphql/playground`, full introspection on `/graphql`, and `graphql://schema` via [MCP](/core-concepts/mcp-integration).
 
-| Area | Top-level queries | Related guide |
+<Note>
+GraphQL reads archived history, which can trail live writes by a few seconds. To gate actions in real time, use SDK [`waitFor`](/core-concepts/execution-waits), not a GraphQL query.
+</Note>
+
+## Top-level queries
+
+| Area | Queries | Guide |
 | --- | --- | --- |
 | Threads & chains | `thread`, `threads`, `threadsByContract`, `threadsByRef`, `threadChain` | [Find threads](/core-concepts/data-retrieval/getting-threads) |
 | Steps & validation | `stepHistory`, `validationResults`, `contractViolations` | [Read steps](/core-concepts/data-retrieval/querying-steps) |
-| Rulebooks & decisions | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookTest`, `can`, `should`, `next` | [Ask what's allowed](/core-concepts/decisions) |
-| Entity profiles | `entityProfile`, `entityProfilesByType`, `entityProfileHistory`, `entityProfileTypes`, `profileDefinitions`, `profileDefinition`, `profileVersions`, `profileTest`, `profilesSdk` | [Query entity profiles](/entity-profiles/queries) |
+| Rulebooks & decisions | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookResults`, `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `rulesSdk`, `contractGraph`, `can`, `should`, `next` | [Decisions](/core-concepts/decisions) |
+| Entity profiles | `entityProfile`, `entityProfilesByType`, `entityProfileHistory`, `entityProfileTypes`, `profileDefinitions`, `profileDefinition`, `profileVersions`, `profileTest`, `profilesSdk` | [Query profiles](/entity-profiles/queries) |
 | Integrity & actors | `verifyThreadIntegrity`, `verifyStepIntegrity`, `resolveActors` | [Integrity verification](/things-to-know/hash-chain) |
+| Teams & workspace | `teams`, `team`, `engineSettings`, `aiSettings`, `ingestionRules`, `browserActionMappings`, `engineUsers`, `serviceAccounts`, `apiKeys`, `roles`, `billingPlan`, `agentStatus` | [Roles and access](/things-to-know/access-levels) |
 
 ## Limits
 
-- A query can cost at most 1,000 points. Each field costs one point, and fields
-  inside a list cost one point per item. Fetch thread lists first, then fetch
-  individual threads' steps if a nested list query exceeds the cost budget.
-- List queries return at most 100 items (1,000 for `stepHistory`). Use `limit`
-  and `offset` to paginate.
-- Requests count toward your [plan's limits](/plans-and-limits).
+| Limit | Value | Notes |
+| --- | --- | --- |
+| Query complexity | 1,000 points max | 1 point per field, multiplied by list sizes; query thread lists and steps separately if exceeded |
+| List pagination (`threads`, `steps`, `validationResults`) | 100 items max | Paginate with `limit` and `offset` |
+| `rulebooks` / `profileDefinitions` | 200 items max | Default `limit: 50` |
+| `stepHistory` | 1,000 items max | Default `limit: 100` |
+| `threadChain` | Depth 10 max | Default `maxDepth: 3` |
+| Throughput & bandwidth | Plan-based | Counts toward your [plan limits](/plans-and-limits) |

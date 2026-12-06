@@ -29,12 +29,8 @@
         "self-hosting",
         "authentication",
         {
-          "group": "Install & connect",
+          "group": "Integrations & tools",
           "pages": [
-            "core-concepts/installation/javascript",
-            "core-concepts/installation/go",
-            "core-concepts/installation/python",
-            "core-concepts/connecting",
             "core-concepts/browser",
             "opentelemetry",
             "core-concepts/mcp-integration",
@@ -152,12 +148,28 @@
       "destination": "/quickstart"
     },
     {
+      "source": "/core-concepts/installation/javascript",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/core-concepts/installation/go",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/core-concepts/installation/python",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/core-concepts/connecting",
+      "destination": "/core-concepts/threads#connect-to-your-engine"
+    },
+    {
       "source": "/core-concepts/notifications",
       "destination": "/core-concepts/notifications/subscribing"
     },
     {
       "source": "/core-concepts/notifications/connecting",
-      "destination": "/core-concepts/connecting"
+      "destination": "/core-concepts/threads#connect-to-your-engine"
     },
     {
       "source": "/core-concepts/references",

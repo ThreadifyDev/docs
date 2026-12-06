@@ -3,8 +3,7 @@ title: Record failures
 description: Report steps that failed or errored, and record retries.
 ---
 
-Report a failure as a step outcome rather than skipping the step. That way the
-dashboard, your contract and your entity profile metrics all see it.
+Report failed operations as step outcomes instead of skipping them so the dashboard, contracts, and entity profiles stay accurate.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -43,28 +42,13 @@ except Exception as error:
 ```
 </CodeGroup>
 
-Use `failed` when the operation ran and didn't succeed, such as a declined card.
-Use `error` when something went wrong unexpectedly, such as an exception or a
-timeout. Both accept a message string or an object of details.
-
-| Operation | JavaScript | Go | Python |
-| --- | --- | --- | --- |
-| Report failed step | `await step.failed(msgOrData, opts?)` | `step.Failed(ctx, msgOrData, opts?)` | `await step.failed(msg_or_data, wait_for=...)` |
-| Report step error | `await step.error(msgOrData, opts?)` | `step.Error(ctx, msgOrData, opts?)` | `await step.error(msg_or_data, wait_for=...)` |
+| Outcome | JavaScript | Go | Python | Use when |
+| --- | --- | --- | --- | --- |
+| Failed | `await step.failed(msgOrData, opts?)` | `step.Failed(ctx, msgOrData, opts?)` | `await step.failed(msg_or_data, wait_for=...)` | Operation ran and failed (e.g., declined card) |
+| Error | `await step.error(msgOrData, opts?)` | `step.Error(ctx, msgOrData, opts?)` | `await step.error(msg_or_data, wait_for=...)` | Unexpected exception or timeout |
 
 ## Retries
 
-Each attempt is its own report:
-
-- If you use [`waitFor`](/core-concepts/execution-waits), each grant covers one
-  attempt, so request a new grant before retrying.
-- Otherwise, give each attempt its own
-  [idempotency key](/core-concepts/idempotency), such as `payment:ORD-1:attempt-2`.
-  Reusing the same key makes the retry look like a duplicate.
-
-If your contract has a `before` rule requiring a fresh approval for each
-attempt, a retry needs a new approval even after a failed attempt.
-
-A failure isn't automatically a contract violation, and a contract can allow
-retries. See
-[Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing).
+- **With [`waitFor`](/core-concepts/execution-waits):** Each grant covers one attempt—request a new grant (and fresh `before` approval if your contract requires one) before retrying.
+- **Without `waitFor`:** Assign a unique [idempotency key](/core-concepts/idempotency) per attempt (e.g., `payment:ORD-1:attempt-2`) so retries aren't dropped as duplicates.
+- **Contract impact:** A failed step isn't automatically a violation—see [Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing).

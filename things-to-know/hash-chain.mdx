@@ -1,36 +1,99 @@
 ---
 title: Integrity verification
-description: Check that a thread's recorded history hasn't been changed.
+description: Cryptographically verify thread history using SHA3-256 hash chains and hybrid post-quantum Ed25519 + ML-DSA-65 seals.
 ---
 
-Threadify signs each recorded event and links it to the one before, forming a
-chain. If any stored event is changed, removed or reordered, verification fails
-at that point.
+Threadify protects every surviving thread with a two-layer cryptographic ledger:
+
+1. **Unkeyed SHA3-256 step hash chain (`sha3-256`):** Each recorded step hashes its predecessor hash, thread ID, step UUID, step name, status, actor, actor service, canonical JSON `contentHash`, and UTC timestamp using unambiguous length-prefixed framing (`threadify.ledger.step.v1`). Because it is unkeyed, anyone can recompute it without a shared secret.
+2. **Hybrid Post-Quantum thread seal (`ed25519+mldsa65`):** The Engine signs each thread's tip (`threadId`, `lastHash`, `eventCount`, `status`, `sealedAt`, `keyId`, domain `threadify.ledger.seal.v1`) with both **Ed25519** and **ML-DSA-65 (NIST FIPS 204)**. Both signatures must pass — stopping even a rogue database admin from rewriting rows and recomputing the SHA3-256 chain.
 
 ## Verify a thread
 
-```sh
+<CodeGroup>
+```sh CLI
 threadify threads verify --id THREAD_ID
 ```
+```graphql GraphQL (full status)
+query VerifyThread($id: String!) {
+  verifyThreadIntegrity(threadId: $id) {
+    verified
+    signatureVerified
+    algorithm
+    keyId
+    totalEvents
+    sealedAt
+    seal
+    brokenAt
+    error
+  }
+}
+```
+```graphql GraphQL (list / single step)
+query CheckListAndStep($id: String!, $step: String!, $key: String!) {
+  threads(limit: 20) {
+    threads { id lastHash hashChainVerified }
+  }
+  verifyStepIntegrity(threadId: $id, stepName: $step, idempotencyKey: $key) {
+    verified hash prevHash error
+  }
+}
+```
+</CodeGroup>
 
-The command prints the result and exits with a non-zero status if verification
-fails. To verify from code, use the
-[GraphQL API](/api-reference/overview) (`verifyThreadIntegrity` and `verifyStepIntegrity`).
+The CLI exits non-zero if verification fails. `Thread.hashChainVerified` is lazy-loaded only when selected.
 
-## What a passing check means
+| `HashChainStatus` field | Meaning |
+| --- | --- |
+| `verified` | `true` only if every step hash, content hash, thread status, and both seal signatures pass |
+| `signatureVerified` | `true` if both Ed25519 and ML-DSA-65 signatures verify against `keyId` |
+| `algorithm` | Combined suite: `sha3-256+ed25519+mldsa65` |
+| `keyId` | Signing key identifier (`tk_...`) that sealed the thread |
+| `totalEvents` | Number of `step_recorded` events covered by the chain and seal |
+| `sealedAt` / `seal` | RFC3339Nano UTC seal timestamp and self-contained JSON seal object |
+| `brokenAt` / `error` | First failing event ID and diagnostic reason when `verified` is `false` |
 
-It means the history is exactly what Threadify received. It doesn't mean the run
-was correct: an intact chain can contain a failed step or a contract violation.
-And it can't prove that something your systems did but never reported didn't
-happen. Use [contracts](/core-concepts/creating-contracts) to check behaviour,
-and the chain to trust the record.
+## Public keys & offline verification
 
-## Keep your signing secrets
+Every Engine publishes its active and retired public keys without authentication at `GET /.well-known/threadify-keys.json` (`Cache-Control: public, max-age=300`):
 
-The chain is signed with the hash-chain secret in your Engine config. Keep every
-version you've used. If you rotate to a new secret, history signed with the old
-one can only be verified while the old secret is still configured. See
-[Keep your data](/self-hosting#keep-your-data).
+```bash
+curl https://threadify.example.com/.well-known/threadify-keys.json
+```
 
-Very recent events may not be included until they've been saved, which usually
-takes a few seconds.
+```json
+{
+  "keys": [
+    {
+      "kid": "tk_a1b2c3d4e5f60708",
+      "alg": "ed25519+mldsa65",
+      "ed25519": "<base64url>",
+      "mldsa65": "<base64url>",
+      "status": "active",
+      "createdAt": "2026-01-15T10:00:00Z"
+    }
+  ]
+}
+```
+
+To verify a thread completely offline using only exported data and the public key document:
+
+1. Recompute each step's `contentHash` (`threadify.ledger.content.v1` over canonical JSON) and `StepHash` (`threadify.ledger.step.v1`) from genesis to tip.
+2. Confirm the final hash, event count, and thread status match `seal.payload`.
+3. Look up `seal.keyId` in `/.well-known/threadify-keys.json` and verify **both** `ed25519Sig` and `mldsa65Sig` over the length-prefixed `seal.payload` (`threadify.ledger.seal.v1`).
+
+## Signing key management
+
+No manual signing secret is required. On first startup, the Engine automatically generates an `ed25519+mldsa65` keypair and stores it in PostgreSQL's `signing_keys` table.
+
+- **Optional encryption at rest:** Set `THREADIFY_SIGNING_MASTER_KEY` (or `security.signing_master_key` in `config.yaml`, e.g., `openssl rand -hex 32`) to wrap the 64-byte private seed bundle with **AES-256-GCM**. If enabled, retain this key across restarts so the Engine can decrypt its active signing key.
+- **Key rotation:** Rotating a signing key marks the old key `retired`, clears its `private_seed`, and retains its public key permanently so historical thread seals remain verifiable.
+
+## Deletion vs. immutability
+
+- **Whole-thread deletion is supported:** Authorized operators (`thread_cleaner`, `thread_manager`, or `admin`) and retention policies can still delete entire threads via `POST /v1/threads/delete` or `threadify threads delete`.
+- **Surviving threads are immutable:** Modifying, reordering, or deleting any step, context payload, or thread status inside a surviving thread immediately fails verification.
+
+<Note>
+Integrity verification proves the stored history matches what Threadify received — not that the run passed contract rules or that unreported side effects didn't happen. Very recent events may take a few seconds to archive before appearing in the chain.
+</Note>

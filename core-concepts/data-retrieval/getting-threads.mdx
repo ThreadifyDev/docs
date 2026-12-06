@@ -3,14 +3,11 @@ title: Find threads
 description: Look up recorded threads by ID or by reference.
 ---
 
-These calls read a thread's stored history. They return a read-only copy you
-can inspect; to add steps, use
-[`connection.thread(key)`](/core-concepts/threads) or
-[join the thread](/core-concepts/thread-collaboration/joining-threads).
-
-New activity can take a few seconds to appear.
+These calls return read-only copies of a thread's stored history (new activity takes a few seconds to appear). To add steps, use [`connection.thread(key)`](/core-concepts/threads) or [join the thread](/core-concepts/thread-collaboration/joining-threads).
 
 ## By ID
+
+Pass the thread ID (`thread.id` in JS, `thread.ThreadID` in Go, `thread.thread_id` in Python):
 
 <CodeGroup>
 ```javascript JavaScript
@@ -30,76 +27,66 @@ print(archived.status, archived.contract_name)
 ```
 </CodeGroup>
 
-To read back a thread you're working on, pass its ID: `thread.id` in JavaScript,
-`thread.ThreadID` in Go, `thread.thread_id` in Python.
-
 ## By reference
 
-Pass exactly one reference key and value:
+Pass a single key/value reference pair. Because multiple threads can share a reference, `getThreadsByRef` returns a list (empty if nothing matches):
 
 <CodeGroup>
 ```javascript JavaScript
 const threads = await connection.getThreadsByRef({ order_id: 'ORD-1001' });
 
-// With filters and pagination
 const completed = await connection.getThreadsByRef(
   { order_id: 'ORD-1001' },
   { status: 'completed', limit: 10, offset: 0 },
 );
 
-// Just the first match, or null
+// First match, or null
 const first = await connection.getThreadByRef({ order_id: 'ORD-1001' });
 ```
 ```go Go
 threads, err := conn.GetThreadsByRef(ctx, map[string]string{"order_id": "ORD-1001"})
 
-// With filters and pagination
 completed, err := conn.GetThreadsByRef(ctx,
     map[string]string{"order_id": "ORD-1001"},
     threadify.RefQuery{Status: "completed", Limit: 10},
 )
 
-// Just the first match, or nil
+// First match, or nil
 first, err := conn.GetThreadByRef(ctx, map[string]string{"order_id": "ORD-1001"})
 ```
 ```python Python
 threads = await connection.get_threads_by_ref({"order_id": "ORD-1001"})
 
-# With filters and pagination
 completed = await connection.get_threads_by_ref(
     {"order_id": "ORD-1001"}, status="completed", limit=10,
 )
 
-# Just the first match, or None
+# First match, or None
 first = await connection.get_thread_by_ref({"order_id": "ORD-1001"})
 ```
 </CodeGroup>
 
-The result is a list, empty if nothing matches. Many threads can share a
-reference, so expect more than one.
-
-## SDK methods & filters across languages
+## SDK methods & filters
 
 | Operation / Filter | JavaScript | Go | Python | Meaning |
 | --- | --- | --- | --- | --- |
 | Get by ID | `conn.getThread(id)` | `conn.GetThread(ctx, id)` | `await conn.get_thread(id)` | Fetch one recorded thread |
-| List by reference | `conn.getThreadsByRef(ref, opts?)` | `conn.GetThreadsByRef(ctx, ref, query...)` | `await conn.get_threads_by_ref(ref, **filters)` | Fetch matching threads |
-| First match by reference | `conn.getThreadByRef(ref)` | `conn.GetThreadByRef(ctx, ref)` | `await conn.get_thread_by_ref(ref)` | First matching thread, or null/nil/None |
-| Status filter | `status` | `RefQuery.Status` | `status` | `active`, `completed` or `cancelled` |
-| Time range filters | `startedAfter`, `startedBefore` | `StartedAfter`, `StartedBefore` | `started_after`, `started_before` | ISO 8601 timestamps |
-| Pagination | `limit`, `offset` | `Limit`, `Offset` | `limit`, `offset` | Page size (default 50, max 100) and skip count |
+| List by ref | `conn.getThreadsByRef(ref, opts?)` | `conn.GetThreadsByRef(ctx, ref, query...)` | `await conn.get_threads_by_ref(ref, **filters)` | Fetch matching threads |
+| First match | `conn.getThreadByRef(ref)` | `conn.GetThreadByRef(ctx, ref)` | `await conn.get_thread_by_ref(ref)` | First matching thread, or null/nil/None |
+| Status | `status` | `RefQuery.Status` | `status` | `active`, `completed`, `failed`, or `cancelled` |
+| Time range | `startedAfter`, `startedBefore` | `StartedAfter`, `StartedBefore` | `started_after`, `started_before` | ISO 8601 timestamps |
+| Pagination | `limit`, `offset` | `Limit`, `Offset` | `limit`, `offset` | Page size (default 50, max 100) and offset |
 
-## What you get back
+## Returned fields
 
 | JavaScript | Go (`ArchivedThread`) | Python (`ArchivedThread`) | Meaning |
 | --- | --- | --- | --- |
 | `id` | `ID` | `id` | Thread ID |
-| `status` | `Status` | `status` | `active`, `completed` or `cancelled` |
-| `contractName`, `contractVersion` | `ContractName`, `ContractVersion` | `contract_name`, `contract_version` | The contract, if any |
-| `refs` | `Refs` | `refs` | The thread's references |
+| `status` | `Status` | `status` | `active`, `completed`, `failed`, or `cancelled` |
+| `contractName`, `contractVersion` | `ContractName`, `ContractVersion` | `contract_name`, `contract_version` | Contract name and version, if any |
+| `refs` | `Refs` | `refs` | Attached external references |
 | `startedAt`, `completedAt` | `StartedAt`, `CompletedAt` | `started_at`, `completed_at` | ISO 8601 timestamps |
-| `ownerId` | `OwnerID` | `owner_id` | The user or service that created it |
+| `ownerId` | `OwnerID` | `owner_id` | Creating user or service account |
 | `error` | `Error` | `error` | Error message, if the thread failed |
 
-From here you can read its [steps](/core-concepts/data-retrieval/querying-steps)
-and [validation results](/core-concepts/data-retrieval/validation-results).
+From an archived thread, inspect its [steps](/core-concepts/data-retrieval/querying-steps) or [validation results](/core-concepts/data-retrieval/validation-results).

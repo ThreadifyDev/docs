@@ -3,6 +3,8 @@ title: Unsubscribe
 description: Stop receiving an event.
 ---
 
+Remove handlers for a specific event (and optional step) so the Engine stops delivering it:
+
 <CodeGroup>
 ```javascript JavaScript
 connection.unsubscribe('step.success', 'order_placed');
@@ -18,7 +20,5 @@ connection.unsubscribe("thread.completed")
 ```
 </CodeGroup>
 
-This removes your handlers for that event and step, and the Engine stops sending
-it. Calling it again, or for something you never subscribed to, does nothing.
-
-Closing the connection removes all subscriptions.
+- Calling `unsubscribe` repeatedly or for an inactive subscription is a safe no-op.
+- Closing the connection clears all active subscriptions.

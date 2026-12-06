@@ -3,14 +3,14 @@ title: Read steps
 description: Read a recorded thread's steps, each step's attempts, and its sub-steps.
 ---
 
-Start from a recorded thread (see [Find threads](/core-concepts/data-retrieval/getting-threads)):
+Query steps from an archived thread (see [Find threads](/core-concepts/data-retrieval/getting-threads)). Filter by `stepName`, `idempotencyKey`, or `status` (`success`, `failed`, or `error`):
 
 <CodeGroup>
 ```javascript JavaScript
 const archived = await connection.getThread(threadId);
 
-const steps = await archived.steps();                                 // all steps
-const payments = await archived.steps('payment_processed');           // one step name
+const steps = await archived.steps();
+const payments = await archived.steps('payment_processed');
 const failed = await archived.steps('payment_processed', { status: 'failed' });
 ```
 ```go Go
@@ -19,7 +19,7 @@ if err != nil {
     return err
 }
 
-// Steps(ctx, stepName, idempotencyKey, status); "" means any
+// Steps(ctx, stepName, idempotencyKey, status); "" matches any
 steps, err := archived.Steps(ctx, "", "", "")
 payments, err := archived.Steps(ctx, "payment_processed", "", "")
 failed, err := archived.Steps(ctx, "payment_processed", "", "failed")
@@ -33,23 +33,19 @@ failed = await archived.steps(step_name="payment_processed", status="failed")
 ```
 </CodeGroup>
 
-`status` is `success`, `failed` or `error`.
-
-Each step has:
-
 | JavaScript | Go (`ArchivedStep`) | Python (`ArchivedStep`) | Meaning |
 | --- | --- | --- | --- |
-| `stepName` | `StepName` | `step_name` | The step's name |
-| `status` | `Status` | `status` | Its latest outcome |
-| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | The key the report was recorded under |
-| `retryCount` | `RetryCount` | `retry_count` | How many times it was retried |
+| `stepName` | `StepName` | `step_name` | Step name |
+| `status` | `Status` | `status` | Latest outcome (`success`, `failed`, `error`) |
+| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | Idempotency key for this step instance |
+| `retryCount` | `RetryCount` | `retry_count` | Retry count |
 | `firstSeenAt`, `lastUpdatedAt` | `FirstSeenAt`, `LastUpdatedAt` | `first_seen_at`, `last_updated_at` | ISO 8601 timestamps |
-| `previousStep` | `PreviousStep` | `previous_step` | The step recorded before it |
-| `verified` | `Verified` | `verified` | Whether its [integrity check](/things-to-know/hash-chain) passed |
+| `previousStep` | `PreviousStep` | `previous_step` | Previous step recorded on the thread |
+| `verified` | `Verified` | `verified` | [Hash-chain integrity](/things-to-know/hash-chain) check result |
 
-## Every attempt at a step
+## Attempt history
 
-A step's history lists each report, including retries:
+Read every report for a step—including retries—with optional `limit` (default 100, max 1000), `offset`, `startAt`, `endAt`, `activityType`, and `actor` filters:
 
 <CodeGroup>
 ```javascript JavaScript
@@ -66,17 +62,7 @@ history = await steps[0].history(HistoryQueryOptions(limit=100))
 ```
 </CodeGroup>
 
-| Field | Meaning |
-| --- | --- |
-| `attempt` | Attempt number |
-| `status` | Outcome of that attempt |
-| `timestamp` | When it was recorded |
-| `duration` | How long it took, in milliseconds |
-| `context` | The context sent with it, as JSON |
-| `error` | Error message, if it failed |
-| `actor`, `actorService` | Who reported it |
-
-You can also filter history by `startAt`, `endAt`, `activityType` and `actor`.
+Each attempt returns `attempt`, `status`, `timestamp`, `duration` (ms), `context` (JSON string), and `error`. Direct [GraphQL](/api-reference/overview) `StepHistory` queries also expose `actor`, `actorService`, `startedAt`, `finishedAt`, `hash`, and `prevHash`.
 
 ## Sub-steps
 
@@ -92,12 +78,12 @@ sub_steps = await steps[0].sub_steps()
 ```
 </CodeGroup>
 
-Each sub-step has a `name`, `status`, `payload` and `recordedAt`.
+Each sub-step returns `id`, `threadId`, `stepId`, `name`, `status`, `payload`, and `recordedAt`.
 
-## SDK methods across languages
+## SDK methods
 
 | Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
 | Read steps | `await archived.steps(name?, opts?)` | `archived.Steps(ctx, name, idempotencyKey, status)` | `await archived.steps(step_name=..., status=...)` |
-| Read attempt history | `await step.history(opts?)` | `step.History(ctx, &threadify.HistoryQueryOptions{...})` | `await step.history(HistoryQueryOptions(...))` |
+| Read attempts | `await step.history(opts?)` | `step.History(ctx, &threadify.HistoryQueryOptions{...})` | `await step.history(HistoryQueryOptions(...))` |
 | Read sub-steps | `await step.subSteps()` | `step.SubSteps(ctx)` | `await step.sub_steps()` |

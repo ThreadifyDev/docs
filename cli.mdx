@@ -1,268 +1,135 @@
 ---
 title: CLI
-description: Manage contracts, entity profiles, threads and trace rules from your terminal.
+description: Install, authenticate, and manage rulebooks, entity profiles, threads, and Engine settings with the Threadify CLI.
 ---
 
-`threadify` manages your Engine from a terminal or a CI job. It reads and
-changes resources. To record steps, use an [SDK](/quickstart) or
-[OpenTelemetry](/opentelemetry).
+`threadify` is the standalone CLI for managing a Threadify Engine from your terminal or CI.
 
 ## Install
 
-Download the [Threadify CLI v0.1.0 release](https://github.com/ThreadifyDev/cli/releases/tag/v0.1.0)
-for your platform:
-
-| Platform | Archive |
-| --- | --- |
-| Apple Silicon macOS | [tar.gz](https://github.com/ThreadifyDev/cli/releases/download/v0.1.0/threadify-cli_0.1.0_darwin_arm64.tar.gz) |
-| x86-64 Linux | [tar.gz](https://github.com/ThreadifyDev/cli/releases/download/v0.1.0/threadify-cli_0.1.0_linux_amd64.tar.gz) |
-| x86-64 Windows | [zip](https://github.com/ThreadifyDev/cli/releases/download/v0.1.0/threadify-cli_0.1.0_windows_amd64.zip) |
-
-Check the archive against [CLI checksums](https://github.com/ThreadifyDev/cli/releases/download/v0.1.0/checksums.txt),
-extract it, and put `threadify` (`threadify.exe` on Windows) on your `PATH`.
-The CLI is installed separately from the Engine.
-
-## Sign in
-
 ```sh
-threadify login --api-url https://threadify.example.com
+curl -fsSL https://raw.githubusercontent.com/ThreadifyDev/cli/main/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Supports macOS (Apple Silicon), Linux (`amd64`), and Windows (`amd64` / Git Bash). Pass `--version vX.Y.Z` or `--bin-dir DIR` to customize, or download archives directly from [GitHub Releases](https://github.com/ThreadifyDev/cli/releases/latest).
+
+## Authenticate
+
+<CodeGroup>
+
+```sh Interactive (browser)
+threadify login --url https://threadify.example.com
 threadify whoami
 ```
 
-`login` opens your browser. Sign in to the dashboard and choose
-**Approve CLI login**. On a remote machine, add `--no-browser` to print the
-approval link instead.
-
-- The approval link is valid for five minutes.
-- The CLI login lasts 30 days. Changing your role, suspending you, or revoking
-  the key the login came from ends it sooner.
-- `threadify logout` revokes the login. It doesn't revoke API keys you
-  configured yourself.
-
-Browser login needs the Engine's
-[`server.browser_origin`](/self-hosting#put-it-behind-https) to be set correctly.
-
-## Use an API key (CI and scripts)
-
-```sh
-threadify config set api-url https://threadify.example.com
-export THREADIFY_API_KEY='your-service-account-key'
-threadify contracts list
+```sh CI / non-interactive (API key)
+printf '%s' "$THREADIFY_API_KEY" | threadify login --url https://threadify.example.com --api-key-stdin
+threadify whoami
 ```
 
-To save a key in the CLI config without putting it on the command line, pipe it in:
-
-```sh
-printf '%s' "$THREADIFY_API_KEY" | threadify config set --api-key-stdin
+```sh Ambient env vars (no saved config)
+export THREADIFY_API_URL=https://threadify.example.com
+export THREADIFY_API_KEY='td_...'
+threadify whoami
 ```
 
-`threadify config show` prints the config with the key hidden. Prompts are
-off when `--no-input` is passed or `CI=true` is set.
+</CodeGroup>
 
-### Where settings come from
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `threadify login` | `--url URL`, `--no-browser`, `--api-key KEY`, `--api-key-stdin`, `--no-input` | Browser approval expires in 5m; saved CLI session lasts 30d. |
+| `threadify whoami` | — | Prints authenticated identity, company, team, and roles. |
+| `threadify logout` | — | Revokes saved managed CLI login (leaves manual API keys intact). |
+| `threadify config set` | `api-url URL`, `--api-key-stdin` | Saves URL/key to `cli.yaml` (`0600`). Changing URL clears saved key. |
+| `threadify config get` | `api-url` | Prints saved Engine URL. |
+| `threadify config show` | — | Prints active config with key redacted. |
 
-| Setting | Order (first wins) |
-| --- | --- |
-| Engine URL | `--api-url`, `THREADIFY_API_URL`, `THREADIFY_ENGINE_URL`, saved config |
-| API key | `--key`, saved login or key for that Engine, `THREADIFY_API_KEY` |
-| Config file | `THREADIFY_CLI_CONFIG`, otherwise `~/.config/threadify/cli.yaml` |
+## Global Flags & Environment
 
-Changing the saved Engine URL clears the saved credential.
+| Setting | Flags | Environment | Precedence |
+| --- | --- | --- | --- |
+| Engine URL | `--url`, `--api-url`, `--engine-url` | `THREADIFY_API_URL`, `THREADIFY_ENGINE_URL` | Flag → env → `cli.yaml` |
+| API key | `--key` | `THREADIFY_API_KEY` | Flag → saved login/key for URL → env |
+| Config path | — | `THREADIFY_CLI_CONFIG` | Env → `$XDG_CONFIG_HOME/threadify/cli.yaml` → `~/.config/threadify/cli.yaml` |
+| Timeout | `--timeout 30s` | — | Default `30s` |
+| Non-interactive | `--no-input` | `CI=true` | Disables prompts |
+| Input / Output | `--file -`, `--json` | — | `--file -` reads stdin. Errors print to stderr and exit non-zero. |
 
-### Output
+## Rulebooks (`threadify rule`)
 
-Commands print JSON to stdout and errors to stderr, and exit non-zero on
-failure. The default timeout is 30 seconds; change it with `--timeout 1m`. Use
-`--file -` to read input from stdin.
+Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild` (no Node.js required) and auto-installs `.threadify/rules.d.ts`.
 
-Writes aren't retried automatically. If a write times out, check whether it
-happened before you run it again.
-
-## Rulebooks (Contracts)
-
-Create an empty local foundation without connecting to an Engine:
-
-```sh
-threadify rule init refund_review
-```
-
-This creates `threadify/rulebooks/refund_review.rulebook.ts` and never overwrites
-an existing file. Use `--dir PATH` for a different directory or `--json` for
-structured output. Open the file and copy the example check into the rules array,
-then uncomment and adapt it, or write your own check;
-the Engine requires at least one rule or import before upload.
-
-After signing in, backtest, diff, and upload your rulebook:
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify rule init <name>` | `--dir threadify/rulebooks`, `--json` | Scaffolds `<name>.rulebook.ts` locally (offline; never overwrites). |
+| `threadify rule setup` | `--dir .` | Refreshes `.threadify/rules.d.ts` and `tsconfig.json`. |
+| `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
+| `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
+| `threadify rule test <file>` | `--contract`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--json` | Backtests rulebook against historical threads. |
+| `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
 
 ```sh
-threadify rule test ./threadify/rulebooks/refund_review.rulebook.ts --since 7d --fail-on new-violations>0
-threadify rule diff ./threadify/rulebooks/refund_review.rulebook.ts
-threadify rule sync                       # every rulebook in threadify/rulebooks
-threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
-threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --team payments
-threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts --publish
-threadify rule pull refund_review
-threadify contracts list --search refund --limit 25
-threadify contracts get --id CONTRACT_ID [--version 1]
-threadify contracts versions --id CONTRACT_ID
-threadify contracts delete --id CONTRACT_ID --yes
+# Typical CI pipeline (requires `ci_deployer` or admin role for --publish)
+printf '%s' "$THREADIFY_API_KEY" | threadify login --url "$THREADIFY_API_URL" --api-key-stdin
+threadify rule test ./threadify/rulebooks/orders.rulebook.ts --since 7d --fail-on new-violations>0
+threadify rule sync ./threadify/rulebooks --publish --yes
 ```
 
-Rule commands automatically install missing TypeScript editor files in
-`.threadify/` and reuse existing files. Offline `init` still creates the
-scaffold; a later connected rule command retries the download. Use
-`threadify rule setup` only when you want to refresh the types explicitly.
+<Note>
+  For read/delete operations on stored rulebooks by ID, use `threadify contracts list [--search] [--limit] [--offset]`, `contracts get --id ID [--version N]`, `contracts versions --id ID`, and `contracts delete --id ID --yes`.
+</Note>
 
-`rule sync` compiles your TypeScript rulebook and uploads a new **draft**
-version by default. Pass `--publish` to promote it straight to **live**, or
-review and publish it from **Rulebooks** in the dashboard.
+## Entity Profiles (`threadify profile` & `threadify profiles`)
 
-When creating a new rulebook, non-admins sync into their own team and admins
-default to the **Default** team. Admins can pass `--team <slug>` (team slug or
-ID; use `threadify teams list` to see slugs) to assign the new rulebook to a
-specific team.
+Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto-installs `.threadify/profiles.d.ts`.
 
-Give `rule sync` a folder (or nothing, for `threadify/rulebooks`) to sync every
-`.rulebook.ts` in it. It first shows what would change, then asks once:
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify profile init <slug>` | `--dir threadify/profiles`, `--json` | Scaffolds `<slug>.profile.ts` locally (offline). |
+| `threadify profile setup` | `--dir .`, `--json` | Refreshes `.threadify/profiles.d.ts` and `tsconfig.json`. |
+| `threadify profile pull [slug]` | `--version N`, `--dir`, `--force`, `--json` | Pulls profile definition(s) from the Engine. |
+| `threadify profile diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file or two remote versions. |
+| `threadify profile test <file>` | `--ref VALUE`, `--range 7d\|30d\|90d`, `--limit 5`, `--show-sql`, `--json` | Tests metrics and compiled SQL against live data. |
+| `threadify profile sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed profile definition(s). |
+| `threadify profile publish <slug>` | `--version N`, `--json` | Promotes a draft version to `live`. |
+| `threadify profiles create` | `--type-id ID`, `--ref-value VAL`, `--name NAME` | Creates or renames a runtime profile instance. |
+| `threadify profiles list` | `--type NAME`, `--search`, `--limit`, `--offset` | Lists profile instances for a profile type. |
+| `threadify profiles get` | `--id ID` or `--type NAME --ref-value VAL` | Fetches a single profile and its metrics. |
+| `threadify profiles history` | `--id ID`, `--limit`, `--offset` | Lists threads linked to a profile. |
 
-```text
-3 rulebooks in threadify/rulebooks:
-  payments      v4 → v5 (draft)  changed
-  checkout      new → v1 (draft) new
-  refund_review v2 (live)        unchanged
-Sync 2 rulebooks? [y/N]:
-```
+## Threads (`threadify threads`)
 
-Only changed rulebooks get a new version, and a rulebook is synced before any
-rulebook in the folder that imports it. Add `--y` to skip the question, for
-example in CI. If a rulebook changed on the Engine since you last synced it,
-nothing is synced until you `rule pull` and merge, or pass `--force`.
-See [Write a rulebook](/core-concepts/creating-contracts), including how to draft
-code in the browser.
-
-## Entity profiles
-
-Manage TypeScript entity profile definitions (`@threadify/profiles`) directly
-from your repository:
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify threads resolve` | `--thread-key KEY`, `--label`, `--contract`, `--role`, `--refs JSON`, `--tags JSON` | Creates or resumes a thread by application key. |
+| `threadify threads get` | `--id ID` | Returns thread details and steps. |
+| `threadify threads list` | `--status`, `--limit 50`, `--offset 0` | Lists threads (`active`, `completed`, `closed`, `failed`, `cancelled`). |
+| `threadify threads find` | `--ref-value VAL`, `--ref-key KEY`, `--limit`, `--offset` | Finds all threads matching an external ref. |
+| `threadify threads add-refs` | `--id ID`, `--refs JSON` | Attaches external key/value refs to a thread. |
+| `threadify threads close` | `--id ID`, `--status completed\|cancelled`, `--reason TEXT` | Ends an active thread. |
+| `threadify threads verify` | `--id ID` | Verifies SHA3-256 chain + hybrid PQ (`Ed25519 + ML-DSA-65`) seal; exits non-zero on failure. |
+| `threadify threads delete` | `--id ID ...` or filters or `--all`; `--include-running`, `--dry-run`, `--yes` | Hard-deletes matching threads. Filters: `--contract`, `--version`, `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`, `--after`, `--completed-before`, `--completed-after`, `--team`. |
 
 ```sh
-threadify profile init customers
-threadify profile test ./threadify/profiles/customers.profile.ts --range 30d --limit 5 --show-sql
-threadify profile diff ./threadify/profiles/customers.profile.ts
-threadify profile sync ./threadify/profiles/customers.profile.ts
-threadify profile sync ./threadify/profiles/customers.profile.ts --team growth
-threadify profile sync ./threadify/profiles/customers.profile.ts --publish
-threadify profile publish customers --version 1
-threadify profile sync ./threadify/profiles --yes
-threadify profile pull customers
-```
-
-Profile commands automatically install missing TypeScript editor types in
-`.threadify/profiles.d.ts` and an isolated `threadify/profiles/tsconfig.json`.
-`profile sync` compiles TypeScript locally and uploads a **draft** version by
-default; pass `--publish` or run `profile publish <slug> --version N` to promote
-a version to **live**.
-
-Manage explicit runtime entity profiles with `threadify profiles`:
-
-```sh
-threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'
-threadify profiles list --type Customers
-threadify profiles get --type Customers --ref-value CUST-001
-threadify profiles get --id PROFILE_ID
-threadify profiles history --id PROFILE_ID
-```
-
-Running `profiles create` again with the same type and reference updates the
-name. See [Entity profiles](/entity-profiles/overview) and
-[Define a profile](/entity-profiles/defining-profiles).
-
-## Threads
-
-```sh
-threadify threads resolve --thread-key order:ORD-1001 --label 'Order ORD-1001' \
-  --contract checkout --role worker \
-  --refs '{"order_id":"ORD-1001","customer_id":"CUST-001"}' --tags '["checkout"]'
-threadify threads get --id THREAD_ID
-threadify threads list --status active --limit 25
-threadify threads find --ref-key order_id --ref-value ORD-1001
-threadify threads add-refs --id THREAD_ID --refs '{"ticket_id":"T-123"}'
-threadify threads close --id THREAD_ID --status completed
 threadify threads verify --id THREAD_ID
-threadify threads delete --id THREAD_ID --yes
 threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --dry-run
+threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --yes
 ```
 
-- `resolve` creates or resumes a thread by its key, like
-  [`connection.thread()`](/core-concepts/threads). `--contract` and `--role` are
-  only needed for a new contracted thread.
-- `find` returns every thread with that reference.
-- `close` needs `--status completed` or `--status cancelled`.
-- `verify` checks the thread's [integrity](/things-to-know/hash-chain) and exits
-  non-zero if it fails.
-- `delete` removes threads by `--id`, filters (`--contract`, `--version`,
-  `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`,
-  `--after`, `--completed-before`, `--completed-after`, `--team`), or `--all`.
-  Use `--dry-run` to preview, `--include-running` to include active threads, and
-  `--yes` to skip confirmation.
+## Workspace, Ingestion, AI, GraphQL & Skills
 
-## Teams
+| Command | Flags | Purpose |
+| --- | --- | --- |
+| `threadify teams list` | `--include-deleted`, `--json` | Lists team IDs, slugs, and status for `--team` flags. |
+| `threadify ingestion-rules get` | — | Prints OTLP span keep/drop rules as JSON. |
+| `threadify ingestion-rules set` | `--file rules.json` | Updates OTLP ingestion rules (`--file -` for stdin). |
+| `threadify ingestion-rules preview` | `--file preview.yaml` | Tests span rules without saving. |
+| `threadify ai status` | `--json` | Shows Engine AI gateway configuration status. |
+| `threadify ai set` | `--enabled`, `--base-url`, `--model`, `--api-key-stdin`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Configures the Engine's AI assistant provider. |
+| `threadify ai test` | `--base-url`, `--model`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Tests connectivity to the AI provider. |
+| `threadify ai reset` | `--json` | Clears Engine AI gateway configuration. |
+| `threadify graphql` | `--file query.graphql`, `--variables JSON` | Runs an arbitrary GraphQL query/mutation. |
+| `threadify skills install` | `--agent claude\|codex\|copilot\|cursor\|all`, `--project`, `--user`, `--force` | Installs bundled coding-agent skills (offline; user scope by default). |
 
-List workspace teams (name, slug, default flag, and status):
-
-```sh
-threadify teams list
-threadify teams list --include-deleted --json   # admins: include deleted teams as JSON
-```
-
-Use a team's `slug` (or `id`) with admin flags such as
-`threadify rule sync <file> --team <slug>` and
-`threadify profile sync <file> --team <slug>`. Non-admin users and service accounts
-only see threads, rulebooks, and entity profiles belonging to their own team.
-See [Roles and access](/things-to-know/access-levels#teams).
-
-## Trace ingestion rules
-
-```sh
-threadify ingestion-rules get > rules.json
-threadify ingestion-rules set --file rules.json
-threadify ingestion-rules preview --file preview.yaml
-```
-
-See [Drop spans you don't need](/opentelemetry#at-the-engine).
-
-## AI gateway
-
-Configure the Engine's [AI assistant](/personal-ai-gateway) provider from the
-CLI:
-
-```sh
-threadify ai status
-threadify ai set --enabled true --base-url https://models.example.com/v1 --model llama3.1 --api-key-stdin
-threadify ai test
-threadify ai reset
-```
-
-## GraphQL
-
-```sh
-threadify graphql --file query.graphql --variables '{"id":"THREAD_ID"}'
-```
-
-See the [GraphQL API](/api-reference/overview).
-
-## Skills for coding agents
-
-The CLI includes instructions that help coding agents write TypeScript
-rulebooks (`@threadify/rules`), entity profiles (`@threadify/profiles`), and
-investigate threads. Install them for your agent:
-
-```sh
-threadify skills install --agent claude    # or codex, cursor, copilot, all
-```
-
-They're installed for your user by default; add `--project` to install them in
-the current repository. Skills you've edited are kept unless you pass `--force`.
-Installing skills doesn't need an Engine or a key.
-
-Run `threadify help` for the full command list.
+Run `threadify help` or `threadify <group> --help` for inline usage.

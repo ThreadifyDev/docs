@@ -1,47 +1,84 @@
 ---
 title: MCP
-description: Let an AI assistant investigate threads, violations and entity profiles on your Engine.
+description: Connect an AI assistant to your Engine's built-in MCP server to investigate threads, violations, and entity profiles.
 ---
 
-Your Engine has a built-in MCP server. Connect an assistant such as Claude,
-Cursor or your own agent to ask questions like "why did this refund fail?" or
-"which customers had approval violations this week?"
+Every Threadify Engine exposes a built-in stateless Streamable HTTP MCP server at `POST /mcp`. Connect Claude Code, Cursor, Codex, or any MCP client to inspect threads, contract violations, and entity health.
 
-## Connect
+## Endpoint & authentication
 
 | Setting | Value |
 | --- | --- |
-| Transport | Streamable HTTP |
-| URL | `https://threadify.example.com/mcp` |
+| Transport | Streamable HTTP (stateless) |
+| Endpoint | `POST https://threadify.example.com/mcp` |
 | API key auth | `X-API-Key: YOUR_ENGINE_API_KEY` |
 | OAuth / Bearer auth | `Authorization: Bearer <token>` (metadata at `/.well-known/oauth-protected-resource/mcp`) |
 
-Use your Engine's address from **Settings → Engine**. The assistant sees what
-the credential can see, so for a shared assistant use a
-[service account](/authentication#create-an-api-key) with read-only access.
+Use a read-only [service account API key](/authentication#create-an-api-key) for shared assistants. Every MCP call runs with the caller's RBAC permissions and team scope.
+
+## Client configuration
+
+<CodeGroup>
+```sh Claude Code
+claude mcp add --transport http threadify https://threadify.example.com/mcp \
+  --header "X-API-Key: ${THREADIFY_API_KEY}"
+```
+
+```json Cursor (.cursor/mcp.json)
+{
+  "mcpServers": {
+    "threadify": {
+      "url": "https://threadify.example.com/mcp",
+      "headers": {
+        "X-API-Key": "${env:THREADIFY_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+```toml Codex (~/.codex/config.toml)
+[mcp_servers.threadify]
+url = "https://threadify.example.com/mcp"
+http_headers = { "X-API-Key" = "${THREADIFY_API_KEY}" }
+```
+
+```json Generic MCP JSON
+{
+  "mcpServers": {
+    "threadify": {
+      "type": "http",
+      "url": "https://threadify.example.com/mcp",
+      "headers": {
+        "X-API-Key": "YOUR_ENGINE_API_KEY"
+      }
+    }
+  }
+}
+```
+</CodeGroup>
 
 ## Tools
 
-| Tool | Inputs | What it does |
+All five tools execute authenticated GraphQL queries against your Engine:
+
+| Tool | Parameters | Returns | Required permissions |
+| --- | --- | --- | --- |
+| `search_threads` | `contractName`, `status` (`ACTIVE` \| `COMPLETED` \| `FAILED`), `actor`, `tags`, `startedAfter`, `completedBefore`, `limit` (default `50`, max `100`) | Matching threads (`id`, `status`, `contractName`, `contractVersion`, `startedAt`, `completedAt`, `error`) and `totalCount` | Thread read access (team-scoped) |
+| `get_thread` | `id` (required, UUID) | Thread metadata, `refs`, `steps` (with `history`, `actor`, `actorService`, `latestContext`), and `notifications` (validations & violations) | Thread read access on that thread |
+| `get_contract_violations` | `contractName`, `refKey`, `refValue`, `severity` (`critical` \| `warning` \| `info`), `startedAfter`, `startedBefore`, `limit` (default `50`, max `100`) | Violation records (`threadId`, `stepName`, `source`, `notificationType`, `severity`, `message`, `details`, `timestamp`) | Thread read access (team-scoped) |
+| `get_entity_profile` | `refKey` (required), `type` (required), `range` (`7d` \| `30d` \| `90d`, default `7d`) | Entity profile, delivery health `metrics` (`deliveryHealthScore`, `validationViolations`, `averageDeliveryTimeMs`), and `computedMetrics` | `entity_profile_type.read` |
+| `query` | `query` (required), `variables` | Raw JSON result of any [GraphQL](/api-reference/overview) query | Enforced per GraphQL resolver |
+
+## Resources & prompts
+
+| Kind | Identifier | Purpose |
 | --- | --- | --- |
-| `search_threads` | `contractName`, `status` (`ACTIVE`/`COMPLETED`/`FAILED`), `actor`, `tags`, `startedAfter`, `completedBefore`, `limit` | Find threads by contract, actor, status, tags or date |
-| `get_thread` | `id` | Fetch one thread's steps, history, actors and validation results |
-| `get_contract_violations` | `contractName`, `refKey`, `refValue`, `severity`, `startedAfter`, `startedBefore`, `limit` | List violations across threads, by contract, reference or severity |
-| `get_entity_profile` | `refKey` (required), `type` (required), `range` (`7d`/`30d`/`90d`) | Fetch an entity's profile, metrics and health |
-| `query` | `query` (required), `variables` | Run any [GraphQL](/api-reference/overview) query, for anything the other tools don't cover |
+| Resource | `graphql://schema` (`graphql_schema`) | Full Threadify GraphQL schema (`application/graphql`) for crafting `query` calls |
+| Prompt | `investigate_thread` | Calls `get_thread` and explains the failing step, actors, and root cause |
+| Prompt | `analyse_entity_delivery` | Calls `get_entity_profile` and summarizes delivery health, top errors, and trends |
+| Prompt | `identify_delivery_failures` | Calls `search_threads` for `FAILED` threads to surface recurring failure patterns |
 
-The `graphql://schema` resource gives the assistant the full schema. Three
-prompts are included: `investigate_thread`, `analyse_entity_delivery` and
-`identify_delivery_failures`. Your MCP client shows each tool's inputs.
-
-## If it finds nothing
-
-Check that the URL points to the Engine that receives your data, that the key
-can read threads, and that the assistant isn't filtering by the wrong contract,
-status or dates. Very recent activity can take a few seconds to appear.
-
-## Investigating vs. enforcing
-
-MCP lets an assistant read history. It doesn't stop anything. If an agent's own
-tool should only run when a contract allows it, call
-[`waitFor`](/core-concepts/execution-waits) inside that tool.
+<Note>
+MCP is read-only investigation—it never blocks execution. To gate an agent's tool call against a contract before it runs, call [`waitFor`](/core-concepts/execution-waits) inside the tool.
+</Note>

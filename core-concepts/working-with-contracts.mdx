@@ -3,17 +3,13 @@ title: Use a contract
 description: Start a thread on a contract version and check each step as you report it.
 ---
 
-These examples use the `refund_review` contract from
-[Write a contract](/core-concepts/creating-contracts). Publish it first. The
-connection reports as the `processor` role, which the contract makes the owner
-of both steps.
+Publish a rulebook such as `refund_review` from [Write a rulebook](/core-concepts/creating-contracts), then attach it when creating a thread.
 
 <CodeGroup>
 ```javascript JavaScript
 const thread = await connection.thread('refund:RF-123', {
   label: 'Refund RF-123',
   contract: 'refund_review',
-  role: 'processor',
 });
 
 await thread.step('approval')
@@ -28,7 +24,6 @@ await thread.step('refund')
 thread, err := conn.Thread(ctx, "refund:RF-123", threadify.ThreadOptions{
     Label:    "Refund RF-123",
     Contract: "refund_review",
-    Role:     "processor",
 })
 if err != nil {
     return err
@@ -52,7 +47,6 @@ if err != nil {
 thread = await connection.thread("refund:RF-123", {
     "label": "Refund RF-123",
     "contract": "refund_review",
-    "role": "processor",
 })
 
 await thread.step("approval").add_context({"reference": "PAY-123"}).success(
@@ -65,31 +59,21 @@ await thread.step("refund").add_context({
 ```
 </CodeGroup>
 
-Because `refund` is the terminal step, the thread completes when it passes.
-
-`waitFor: true` makes each call wait until Threadify has checked the step, and
-fails if the step broke the contract. Without it, the call returns as soon as
-the step is recorded. See
-[Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing).
-
-This example records a refund after it happened. To stop a refund the contract
-doesn't allow yet, [ask for permission first](/core-concepts/execution-waits).
+- **`waitFor: true`** waits for rule evaluation and rejects if a rule is violated. Without it, the call returns as soon as the step is stored ([Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing)).
+- **Ending the thread:** A contracted thread ends when a rule calls `closeThread(...)`, `maxDuration` elapses, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
+- **Preventing side effects:** Recording checks work after the fact; call [`waitFor`](/core-concepts/execution-waits) before taking irreversible actions.
 
 ## Choose a version
 
-`refund_review` uses the latest published version when the thread is created.
-Use `refund_review:2` to choose one. A thread keeps its version for its whole
-life, even after you publish a newer one.
+| `contract` value | Behavior |
+| --- | --- |
+| `'refund_review'` | Pins to the latest `live` version when the thread is created. |
+| `'refund_review:2'` | Pins to version `2` explicitly. |
+| Omitted on resume | Reuses the thread's stored rulebook version automatically. |
 
-When you resume the thread later, leave `contract` out. The stored version is
-used automatically. Passing a different contract or version is rejected.
+Active threads keep their pinned version even after newer versions are published. Passing a different contract or version when resuming a thread is rejected.
 
 ## When a step breaks the contract
 
-- With `waitFor: true`, the call fails with the violation attached.
-- Otherwise the step is recorded and marked as violated. Find it in the
-  dashboard, through [validation results](/core-concepts/data-retrieval/validation-results),
-  or by [subscribing](/core-concepts/notifications/subscribing) to `rule.violated`.
-
-Threadify won't stop your code from continuing. If the next action matters,
-check the result before you take it.
+- **With `waitFor: true`:** The SDK call throws with the violation attached.
+- **Without `waitFor: true`:** The step is stored and flagged—inspect it in the dashboard, query [validation results](/core-concepts/data-retrieval/validation-results), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated`.

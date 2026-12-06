@@ -3,26 +3,19 @@ title: Check before acting
 description: Ask the contract for permission before an action, or wait for a step's check after reporting it.
 ---
 
-By default, Threadify checks a step just after you report it, and your code
-carries on without waiting. When an action has consequences you can't undo,
-such as a refund, a payment or an agent's tool call, use a wait.
+Use execution waits when irreversible actions (payments, refunds, agent tool calls) need contract checks before or immediately after running.
 
-There are two kinds:
-
-| Wait | Use it to |
+| Wait | Purpose |
 | --- | --- |
-| `waitFor(step)` | Get permission **before** doing the work |
-| `success(..., { waitFor: true })` | Get the contract's verdict **after** reporting the work |
+| `waitFor(step)` | Reserve a single-attempt **grant** before doing the work |
+| `success(..., { waitFor: true })` | Block until the contract's verdict returns after reporting the work |
 
 ## Before the action
 
 <CodeGroup>
 ```javascript JavaScript
 const grant = await thread.waitFor('refund', { timeout: 10000 });
-
-// Only reached if the contract allows a refund now.
 const receipt = await issueRefund();
-
 await thread.step('refund').addContext(receipt).success();
 ```
 ```go Go
@@ -32,37 +25,24 @@ if err != nil {
 }
 _ = grant
 
-// Only reached if the contract allows a refund now.
 receipt, err := issueRefund()
 if err != nil {
     return err
 }
-
 _, err = thread.Step("refund").AddContext(receipt).Success(ctx)
 ```
 ```python Python
 from threadify import WaitOptions
 
 grant = await thread.wait_for("refund", WaitOptions(timeout=10))
-
-# Only reached if the contract allows a refund now.
 receipt = await issue_refund()
-
 await thread.step("refund").add_context(receipt).success()
 ```
 </CodeGroup>
 
-`waitFor` checks your role, the step's prerequisites, the allowed order and the
-thread's state. If everything is satisfied, it gives you a **grant**: permission
-for one attempt at that step. If a prerequisite is still missing, it waits for
-it until the timeout.
-
-**If `waitFor` throws or times out, don't do the work.**
-
-The next report of that step on the same thread object is linked to the grant
-automatically. A grant only covers the order and the parties. It can't check
-data you haven't sent yet, so content rules are still checked when you report
-the step.
+- Evaluates `before` rules, role, and prerequisites—waiting up to `timeout` if prerequisites are not yet satisfied.
+- **If `waitFor` throws or times out, do not run the side effect.**
+- The next report of that step on the same thread handle attaches to the grant automatically; `on` payload rules still run when the step is reported.
 
 ## After reporting the outcome
 
@@ -71,7 +51,6 @@ the step.
 const result = await thread.step('refund')
   .addContext({ reference: 'PAY-123', amount: 42, currency: 'GBP', receipt: 'RF-12345678' })
   .success('Refund recorded', { waitFor: true, timeout: 10000 });
-
 console.log(result.stepId, result.validation.decision); // "passed"
 ```
 ```go Go
@@ -87,21 +66,16 @@ fmt.Println(result.StepID, result.Validation.Decision) // "passed"
 result = await thread.step("refund").add_context({
     "reference": "PAY-123", "amount": 42, "currency": "GBP", "receipt": "RF-12345678",
 }).success("Refund recorded", wait_for=True, timeout=10)
-
 print(result.step_id, result.validation.decision)  # "passed"
 ```
 </CodeGroup>
 
-This works with `.failed()` too. The step is sent once, and the call returns
-when Threadify has checked it. If it broke the contract, the call throws with the
-violation attached.
-
-This tells you whether the work was allowed. It can't undo the work. For that,
-ask before acting.
+- Works with `.failed()` too; throws with the violation attached if any rule fails.
+- Reports the verdict only—use `waitFor(step)` before acting to prevent disallowed side effects.
 
 ## Fresh approval for every attempt
 
-Sometimes every attempt needs its own approval. Compare step timestamps in a `before` rule:
+Compare step timestamps in a `before` rule so each attempt requires its own approval:
 
 ```ts
 import { rulebook, buildRule } from "@threadify/rules";
@@ -122,65 +96,39 @@ export default rulebook("repeatable_refund", [
 ]);
 ```
 
-Each grant uses up the approval, whether the refund then succeeds, fails or is
-abandoned. Two callers can't share one approval. A repeatable step can't be the
-terminal step, so the contract finishes with a separate `finished` step.
+Each grant consumes the approval—even if the step fails or the grant is cancelled—so two callers cannot share one approval.
 
 ## Recovery
 
-**You decided not to act.** Release the grant:
+| Failure case | Recovery call | Notes |
+| --- | --- | --- |
+| Decided not to act | `await grant.cancel()` | Releases the grant (does not refund a consumed approval). |
+| Lost permission response | `await thread.waitFor('refund', { invocationId })` | Reuses the same grant instead of requesting a new one. Persist your own `invocationId` before calling if crashes are possible. |
+| Validation wait timed out | `await thread.waitForValidation('refund', error.stepId, { timeout: 30000 })` | Resumes waiting on the recorded `error.stepId` without duplicate reporting. |
 
-```javascript
-await grant.cancel();
-```
-
-This doesn't give back an approval the grant used up.
-
-**A permission response was lost** (for example, the network dropped). Ask again
-with the same invocation ID instead of requesting a new grant:
-
-```javascript
-const grant = await thread.waitFor('refund', { invocationId: savedInvocationId });
-```
-
-The ID is on the error. If your process might crash between asking and acting,
-choose the ID yourself, save it first, and pass it on the first request too.
-
-**A validation wait timed out after the step was recorded.** The error carries
-the `stepId`. Wait again without reporting the step twice:
-
-```javascript
-await thread.waitForValidation('refund', error.stepId, { timeout: 30000 });
-```
-
-Grants don't expire on their own. If a process crashes holding one, recover it
-with its invocation ID and either use it or cancel it.
-
-Threadify makes sure each attempt is recorded once. It can't make the action
-itself safe to repeat, so use your payment provider's or tool's own idempotency
-key as well.
+<Warning>
+  Grants do not expire automatically—after a crash, recover by `invocationId` and either use or cancel the grant. Always pass your downstream provider's idempotency key too; Threadify deduplicates step records, not external side effects.
+</Warning>
 
 ## SDK methods across languages
 
 | Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
-| Request permission | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{Timeout: 10 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=10))` |
-| Recover permission by invocation ID | `await thread.waitFor(name, { invocationId })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{InvocationID: id})` | `await thread.wait_for(name, WaitOptions(invocation_id=id))` |
-| Verdict after reporting | `.success(msg, { waitFor: true, timeout })` | `.Success(ctx, msg, threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})` | `await .success(msg, wait_for=True, timeout=10)` |
-| Resume a verdict | `await thread.waitForValidation(name, stepId, { timeout })` | `thread.WaitForValidation(ctx, name, stepID, &threadify.WaitOptions{Timeout: 30 * time.Second})` | `await thread.wait_for_validation(name, step_id, WaitOptions(timeout=30))` |
-| Release a grant | `await grant.cancel()` | `grant.Cancel(ctx)` | `await grant.cancel()` |
+| Request grant | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{Timeout: 10 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=10))` |
+| Recover grant | `await thread.waitFor(name, { invocationId })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{InvocationID: id})` | `await thread.wait_for(name, WaitOptions(invocation_id=id))` |
+| Verdict on report | `.success(msg, { waitFor: true, timeout })` | `.Success(ctx, msg, threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})` | `await .success(msg, wait_for=True, timeout=10)` |
+| Resume verdict | `await thread.waitForValidation(name, stepId, { timeout })` | `thread.WaitForValidation(ctx, name, stepID, &threadify.WaitOptions{Timeout: 30 * time.Second})` | `await thread.wait_for_validation(name, step_id, WaitOptions(timeout=30))` |
+| Release grant | `await grant.cancel()` | `grant.Cancel(ctx)` | `await grant.cancel()` |
 | Timeout unit | milliseconds | `time.Duration` | seconds |
 
-In Go, cancelling the `ctx` cancels the wait. In Python, cancel the task.
+Cancel an in-flight wait in Go by cancelling `ctx`, or in Python by cancelling the task.
 
 ## With OpenTelemetry
 
-If an operation is already traced, get the grant with the SDK, then put these
-attributes on the operation's span instead of reporting a separate step:
+Obtain the grant via the SDK first, then attach these attributes to your traced span instead of reporting a separate step (see [OpenTelemetry](/opentelemetry)):
 
 - `threadify.thread_id`
 - `threadify.step_name`
 - `threadify.invocation_id`
 
-Exporting spans on its own can't stop anything; the span is only sent after the
-operation has run. See [OpenTelemetry](/opentelemetry).
+Exporting spans alone cannot gate execution because spans arrive after the operation finishes.

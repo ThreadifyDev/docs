@@ -3,12 +3,11 @@ title: Linked threads
 description: Link related threads, such as a parent order and its shipments, and read them as a chain.
 ---
 
-Keep each thread focused on one run, and link threads that belong together, for
-example an order and the shipment threads it starts.
+Keep each thread scoped to one run and link related threads—such as an order and the shipment threads it spawns.
 
 ## Link a thread
 
-Call `linkThread` on the child, passing the parent's ID:
+Call `linkThread` on the child thread with the parent's ID and an optional relationship label (defaults to `"parent"`; any short label like `"followup"` or `"related"` works):
 
 <CodeGroup>
 ```javascript JavaScript
@@ -28,12 +27,9 @@ await shipment.link_thread(order.thread_id, "parent")
 ```
 </CodeGroup>
 
-The second argument names the relationship. It defaults to `parent`; any short
-label such as `followup` or `related` works.
-
 ## Read a chain
 
-Start from any thread and get it plus everything linked below it:
+Start from any root thread to fetch it and its linked descendants:
 
 <CodeGroup>
 ```javascript JavaScript
@@ -55,16 +51,13 @@ for t in chain:
 ```
 </CodeGroup>
 
-- The result starts with the thread you passed, followed by linked threads,
-  nearest first.
-- The second argument is how many levels to follow. The default is 3.
-- Chains only go downward, from parent to children.
-- Loops are detected and followed only once.
-- New links can take a few seconds to appear.
+- Returns the root thread first, followed by linked children nearest-first.
+- `maxDepth` accepts `1`–`10` (defaults to `3`).
+- Traversal goes downward only (parent → children), cycles are visited once, and new links appear within a few seconds.
 
-## SDK methods across languages
+## SDK methods
 
 | Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
-| Link a child thread | `await child.linkThread(parentId, rel?)` | `child.LinkThread(ctx, parentID, rel)` | `await child.link_thread(parent_id, rel)` |
-| Read a linked chain | `await conn.getThreadChain(rootId, maxDepth?)` | `conn.GetThreadChain(ctx, rootID, maxDepth)` | `await conn.get_thread_chain(root_id, max_depth=3)` |
+| Link child thread | `await child.linkThread(parentId, rel?)` | `child.LinkThread(ctx, parentID, rel)` | `await child.link_thread(parent_id, rel)` |
+| Read thread chain | `await conn.getThreadChain(rootId, maxDepth?)` | `conn.GetThreadChain(ctx, rootID, maxDepth)` | `await conn.get_thread_chain(root_id, max_depth=3)` |

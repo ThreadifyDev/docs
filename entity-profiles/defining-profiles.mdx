@@ -1,37 +1,18 @@
 ---
 title: Define a profile
-description: Author versioned TypeScript entity profiles with @threadify/profiles, backtest them on historical threads, and publish them with the CLI.
+description: Author versioned TypeScript entity profiles with @threadify/profiles, backtest on historical threads, and publish with the CLI.
 ---
 
-Entity profile types are managed as versioned TypeScript code in your repository
-under `threadify/profiles/<slug>.profile.ts`, using `@threadify/profiles`.
+Store profile types as TypeScript files under `threadify/profiles/<slug>.profile.ts` using `@threadify/profiles`. The [CLI](/cli) compiles files locally with an embedded bundler (no Node.js required) and auto-installs `.threadify/profiles.d.ts` and `threadify/profiles/tsconfig.json` when connected.
 
-Just like [code rulebooks](/core-concepts/creating-contracts), `@threadify/profiles`
-ships inside your Engine rather than on npm. The [CLI](/cli) downloads editor
-types automatically, compiles `.profile.ts` files locally with an embedded
-bundler (no Node.js required), and uploads them to the Engine.
-
-## Scaffold a profile
-
-From your repository root:
+## Scaffold & sign in
 
 ```sh
 threadify profile init customers
+threadify login --url https://threadify.example.com
 ```
 
-This creates `threadify/profiles/customers.profile.ts` locally (even offline)
-and never overwrites an existing file. Sign in before testing or syncing:
-
-```sh
-threadify login --api-url https://threadify.example.com
-```
-
-Connected profile commands automatically download `.threadify/profiles.d.ts` and
-create an isolated `threadify/profiles/tsconfig.json` (plus
-`.threadify/profiles.tsconfig.json`) so your editor resolves
-`@threadify/profiles` without clashing with `@threadify/sdk` or
-`@threadify/rules`. Run `threadify profile setup` only if you want to refresh
-editor types explicitly.
+`profile init` works offline and never overwrites an existing file. Run `threadify profile setup` only to refresh editor types manually.
 
 ## Example `.profile.ts`
 
@@ -76,98 +57,46 @@ export default profile("customers", {
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `slug` (1st arg) | Yes | Lowercase identifier (`[a-z0-9_-]+`), e.g. `"customers"` |
-| `name` | Yes | Display name shown in the dashboard (1–255 characters) |
-| `description` | No | Summary of the entity (at most 500 characters) |
-| `refs` | Yes | 1–5 unique thread reference keys that identify the entity (prefer durable external IDs over mutable values like emails) |
-| `metrics` | No | Map of stable metric keys to [query metrics](/entity-profiles/metrics-and-views) |
+| `slug` (1st arg) | Yes | Lowercase identifier (`[a-z0-9_-]+`, max 100 chars), e.g. `"customers"` |
+| `name` | Yes | Display name shown in the dashboard (1–255 chars) |
+| `description` | No | Summary of the entity (max 500 chars) |
+| `refs` | Yes | 1–5 unique thread reference keys (prefer durable IDs over mutable values like emails) |
+| `metrics` | No | Map of metric keys to [query or template metrics](/entity-profiles/metrics-and-views) |
 | `overview` | No | Dashboard layout built with [`view(...)`](/entity-profiles/metrics-and-views#overview-layouts) |
 
-Only `@threadify/profiles` may be imported inside `.profile.ts`; importing
-`@threadify/sdk` or `@threadify/rules` is rejected at compile time.
+<Note>
+  Only `@threadify/profiles` may be imported inside `.profile.ts`. Compilation runs in a deterministic sandbox—imports like `@threadify/sdk` or `@threadify/rules`, `Date.now()`, and `Math.random()` are rejected.
+</Note>
 
-## Backtest before publishing
+## CLI workflow
 
-Run your unsynced `.profile.ts` read-only against historical threads in your
-Engine to inspect how many entities match, how many new profiles would be
-created, compiled SQL and `EXPLAIN` checks, and live-vs-candidate metric values:
-
-```sh
-threadify profile test threadify/profiles/customers.profile.ts \
-  --range 30d \
-  --limit 5 \
-  --show-sql
-```
-
-Pass `--ref CUST-001` to inspect a specific entity value, or `--json` for
-machine-readable output. Nothing is saved by `profile test`.
-
-## Diff changes
-
-Compare your local `.profile.ts` against the Engine's live or latest version (or
-compare two stored versions):
+| Command | Key flags | What it does |
+| --- | --- | --- |
+| `threadify profile init <slug>` | `--dir`, `--json` | Scaffolds `<slug>.profile.ts` locally (offline). |
+| `threadify profile setup` | `--dir`, `--json` | Refreshes `.threadify/profiles.d.ts` and `tsconfig.json`. |
+| `threadify profile test <file>` | `--ref VAL`, `--range 7d\|30d\|90d`, `--limit 5`, `--show-sql`, `--json` | Read-only backtest: validates SQL with `EXPLAIN`, counts matched/net-new profiles, and compares live vs. candidate metric values (up to 100 entities). |
+| `threadify profile diff [file \| slug@1 slug@2]` | `--against N`, `--json` | Diffs a local file against live/version `N`, or compares two remote versions. |
+| `threadify profile sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--json` | Compiles and uploads changed `.profile.ts` file(s) as `draft` (or `live` with `--publish`). |
+| `threadify profile publish <slug>` | `--version N`, `--json` | Atomically promotes a draft version to `live`. |
+| `threadify profile pull [slug]` | `--version N`, `--dir`, `--force`, `--json` | Downloads definitions into `threadify/profiles/` and updates `.threadify/profiles.lock.json`. |
 
 ```sh
+# Backtest against historical threads (read-only)
+threadify profile test threadify/profiles/customers.profile.ts --ref CUST-001 --range 30d --show-sql
+
+# Compare local edits or stored versions
 threadify profile diff threadify/profiles/customers.profile.ts
-threadify profile diff threadify/profiles/customers.profile.ts --against 2
 threadify profile diff customers@1 customers@2
-```
 
-## Sync (draft) and publish (live)
-
-`threadify profile sync` compiles TypeScript locally and creates a **draft**
-version by default. Draft versions are invisible to the archiver until promoted
-to **live**.
-
-```sh
-# Upload as a draft version (safe default)
+# Upload a draft, then promote to live (or pass --publish)
 threadify profile sync threadify/profiles/customers.profile.ts
-
-# Promote a draft version to live
 threadify profile publish customers --version 1
 
-# Or sync and promote straight to live in one step
-threadify profile sync threadify/profiles/customers.profile.ts --publish
-```
-
-Promoting a version atomically updates the live profile type, its custom
-metrics, and its Overview layout in one transaction.
-
-### Assign a team (admins)
-
-When creating a new profile definition, non-admins always sync into their own
-team, and admins default to `Default`. Admins can target another team by slug:
-
-```sh
-threadify profile sync threadify/profiles/customers.profile.ts --team growth
-```
-
-### Sync a folder
-
-Give `profile sync` a folder (or omit the path to use `threadify/profiles`) to
-compile and sync every `.profile.ts` file under it. The CLI previews every new,
-changed, and unchanged profile and asks once before uploading (pass `--yes` in
-CI):
-
-```sh
+# Sync an entire folder in CI, or pull remote definitions
 threadify profile sync threadify/profiles --yes
+threadify profile pull customers
 ```
 
-If a profile changed on the Engine since your last sync (tracked in
-`.threadify/profiles.lock.json`), `profile sync` stops with a conflict until you
-pull and merge — or pass `--force`.
-
-## Pull remote definitions
-
-Download existing profile definitions from your Engine into `threadify/profiles/`
-and update `.threadify/profiles.lock.json`:
-
-```sh
-threadify profile pull                         # Pull all definitions
-threadify profile pull customers               # Pull one slug
-threadify profile pull customers --version 2   # Pull a specific version
-```
-
-For legacy profile types created before code profiles, `profile pull`
-synthesizes a valid starter `.profile.ts` file so you can bring them under
-version control.
+- **Atomic promotion:** Publishing a version updates the profile type's `refs`, `metrics`, and `overview` in one transaction.
+- **Conflict protection:** `profile sync` checks `.threadify/profiles.lock.json` and stops if the Engine changed since your last sync—run `profile pull` to merge, or pass `--force`.
+- **Teams & legacy profiles:** Non-admins sync into their own team; admins default to `Default` or pass `--team <slug>`. For legacy profile types, `profile pull` synthesizes a starter `.profile.ts`.
