@@ -27,7 +27,7 @@ threadify graphql --file query.graphql --variables '{"id":"THREAD_ID"}'
 - **Live exploration:** Interactive playground at `/graphql/playground`, full introspection on `/graphql`, and `graphql://schema` via [MCP](/core-concepts/mcp-integration).
 
 <Note>
-GraphQL reads archived history, which can trail live writes by a few seconds. To gate actions in real time, use SDK [`waitFor`](/core-concepts/execution-waits), not a GraphQL query.
+GraphQL reads archived history, which can trail live writes by a few seconds. To gate actions in real time, use SDK [`can` and `waitFor`](/core-concepts/execution-waits), not a GraphQL query.
 </Note>
 
 ## Top-level queries
@@ -36,7 +36,7 @@ GraphQL reads archived history, which can trail live writes by a few seconds. To
 | --- | --- | --- |
 | Threads & chains | `thread`, `threads`, `threadsByContract`, `threadsByRef`, `threadChain` | [Find threads](/core-concepts/data-retrieval/getting-threads) |
 | Steps & validation | `stepHistory`, `validationResults`, `contractViolations` | [Read steps](/core-concepts/data-retrieval/querying-steps) |
-| Rulebooks & decisions | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookResults`, `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `rulesSdk`, `contractGraph`, `can`, `should`, `next` | [Decisions](/core-concepts/decisions) |
+| Rulebooks | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookResults`, `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `rulesSdk`, `contractGraph` | [Creating contracts](/core-concepts/creating-contracts) |
 | Entity profiles | `entityProfile`, `entityProfilesByType`, `entityProfileHistory`, `entityProfileTypes`, `profileDefinitions`, `profileDefinition`, `profileVersions`, `profileTest`, `profilesSdk` | [Query profiles](/entity-profiles/queries) |
 | Integrity & actors | `verifyThreadIntegrity`, `verifyStepIntegrity`, `resolveActors` | [Integrity verification](/things-to-know/hash-chain) |
 | Teams & workspace | `teams`, `team`, `engineSettings`, `aiSettings`, `ingestionRules`, `browserActionMappings`, `engineUsers`, `serviceAccounts`, `apiKeys`, `roles`, `billingPlan`, `agentStatus` | [Roles and access](/things-to-know/access-levels) |

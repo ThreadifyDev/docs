@@ -49,6 +49,6 @@ except Exception as error:
 
 ## Retries
 
-- **With [`waitFor`](/core-concepts/execution-waits):** Each grant covers one attempt—request a new grant (and fresh `before` approval if your contract requires one) before retrying.
-- **Without `waitFor`:** Assign a unique [idempotency key](/core-concepts/idempotency) per attempt (e.g., `payment:ORD-1:attempt-2`) so retries aren't dropped as duplicates.
+- **With [`can`](/core-concepts/execution-waits):** Each reservation covers one attempt—call `can` again (and record a new approval if your `before` rules require one) before retrying.
+- **Without `can`:** Assign a unique [idempotency key](/core-concepts/idempotency) per attempt (e.g., `payment:ORD-1:attempt-2`) so retries aren't dropped as duplicates.
 - **Contract impact:** A failed step isn't automatically a violation—see [Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing).

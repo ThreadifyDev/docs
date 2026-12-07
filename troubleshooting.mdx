@@ -29,8 +29,8 @@ description: Fixes for the problems people hit most often.
 A wait timeout never grants permission — do not execute the gated action.
 </Warning>
 
-- **Post-step validation wait:** If the error includes a `stepId`, call `waitForValidation` with it instead of re-reporting the step.
-- **Pre-action permission wait:** Retry with the same `invocationId` so you don't claim a second grant. See [Recovery](/core-concepts/execution-waits#recovery).
+- **Post-step validation wait:** If the error includes a `stepId`, call `waitFor(step, { stepId })` with it instead of re-reporting the step.
+- **`can` before an action:** Retry with the same `invocationId` so you don't reserve the step twice. See [Recovery](/core-concepts/execution-waits#recovery).
 
 ## Check Engine / CLI version
 

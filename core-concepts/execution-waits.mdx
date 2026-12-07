@@ -1,25 +1,31 @@
 ---
 title: Check before acting
-description: Ask the contract for permission before an action, or wait for a step's check after reporting it.
+description: Ask the rulebook whether a step may run next with can, or wait until a step has happened and been judged correct with waitFor.
 ---
 
-Use execution waits when irreversible actions (payments, refunds, agent tool calls) need contract checks before or immediately after running.
+Two calls coordinate work around a thread. `can` looks forward and `waitFor` looks back.
 
-| Wait | Purpose |
-| --- | --- |
-| `waitFor(step)` | Reserve a single-attempt **grant** before doing the work |
-| `success(..., { waitFor: true })` | Block until the contract's verdict returns after reporting the work |
+| Call | Answers | Use it for |
+| --- | --- | --- |
+| `can(step, { context })` | May this step run next? | Irreversible actions (payments, refunds, agent tool calls). Runs your `before` rules and **reserves** the step for this caller. |
+| `waitFor(step)` | Has this step happened, and was it judged correct? | Waiting on another service's work, such as continuing only once `funds_settled` passed. |
+| `success(..., { waitFor: true })` | Was the step I just reported judged correct? | Getting the verdict on your own report straight away. |
 
-## Before the action
+A step is **correct** when it succeeded and every rule on it passed.
+
+## Before the action: `can`
 
 <CodeGroup>
 ```javascript JavaScript
-const grant = await thread.waitFor('refund', { timeout: 10000 });
+const grant = await thread.can('refund', { context: { amount: 42 }, timeout: 10000 });
 const receipt = await issueRefund();
 await thread.step('refund').addContext(receipt).success();
 ```
 ```go Go
-grant, err := thread.WaitFor(ctx, "refund", &threadify.WaitOptions{Timeout: 10 * time.Second})
+grant, err := thread.Can(ctx, "refund", &threadify.CanOptions{
+    Context: map[string]any{"amount": 42},
+    Timeout: 10 * time.Second,
+})
 if err != nil {
     return err
 }
@@ -34,15 +40,40 @@ _, err = thread.Step("refund").AddContext(receipt).Success(ctx)
 ```python Python
 from threadify import WaitOptions
 
-grant = await thread.wait_for("refund", WaitOptions(timeout=10))
+grant = await thread.can("refund", WaitOptions(timeout=10), context={"amount": 42})
 receipt = await issue_refund()
 await thread.step("refund").add_context(receipt).success()
 ```
 </CodeGroup>
 
-- Evaluates `before` rules, role, and prerequisites—waiting up to `timeout` if prerequisites are not yet satisfied.
-- **If `waitFor` throws or times out, do not run the side effect.**
-- The next report of that step on the same thread handle attaches to the grant automatically; `on` payload rules still run when the step is reported.
+- Runs the rulebook's `before` rules with `context`, the data the step will be reported with, so a rule can judge the amount.
+- **If `can` throws or times out, do not run the side effect.** A `deny(...)` in a `before` rule comes back as `THREADIFY_PERMISSION_DENIED`.
+- On "allowed", the step is reserved for this invocation. Another caller's `can` for the same step waits until you report it or call `grant.cancel()`, so two callers can't act on the same "yes".
+- The next report of that step on the same thread handle uses up the reservation automatically. `on` rules still judge the step when it's reported.
+
+## Wait for what happened: `waitFor`
+
+<CodeGroup>
+```javascript JavaScript
+const result = await thread.waitFor('funds_settled', { timeout: 30000 });
+console.log(result.stepId); // the event that passed
+```
+```go Go
+result, err := thread.WaitFor(ctx, "funds_settled", &threadify.WaitForOptions{Timeout: 30 * time.Second})
+if err != nil {
+    return err
+}
+fmt.Println(result.StepID) // the event that passed
+```
+```python Python
+result = await thread.wait_for("funds_settled", WaitOptions(timeout=30))
+print(result.step_id)  # the event that passed
+```
+</CodeGroup>
+
+- Looks at the latest report of the step on the thread, from any service. If it's already there and correct, `waitFor` returns at once; if it hasn't happened yet, it waits.
+- Throws `THREADIFY_VALIDATION_VIOLATED` when a rule failed, `THREADIFY_STEP_FAILED` when the step was reported as failed, and `THREADIFY_VALIDATION_UNAVAILABLE` when it couldn't be judged. The error carries the `stepId` it looked at.
+- Pass `stepId` to wait on one exact event instead of the latest report.
 
 ## After reporting the outcome
 
@@ -71,11 +102,11 @@ print(result.step_id, result.validation.decision)  # "passed"
 </CodeGroup>
 
 - Works with `.failed()` too; throws with the violation attached if any rule fails.
-- Reports the verdict only—use `waitFor(step)` before acting to prevent disallowed side effects.
+- Reports the verdict only. Use `can` before acting to prevent a disallowed side effect.
 
-## Fresh approval for every attempt
+## Each attempt needs its own approval
 
-Compare step timestamps in a `before` rule so each attempt requires its own approval:
+An approval is an ordinary step. To require a new one for every refund, compare timestamps in a `before` rule:
 
 ```ts
 import { rulebook, buildRule } from "@threadify/rules";
@@ -96,36 +127,37 @@ export default rulebook("repeatable_refund", [
 ]);
 ```
 
-Each grant consumes the approval—even if the step fails or the grant is cancelled—so two callers cannot share one approval.
+Two callers can't share one approval: the first `can` reserves the refund, the second waits, and once the first refund is reported the rule sees the approval is older than it and denies.
 
 ## Recovery
 
 | Failure case | Recovery call | Notes |
 | --- | --- | --- |
-| Decided not to act | `await grant.cancel()` | Releases the grant (does not refund a consumed approval). |
-| Lost permission response | `await thread.waitFor('refund', { invocationId })` | Reuses the same grant instead of requesting a new one. Persist your own `invocationId` before calling if crashes are possible. |
-| Validation wait timed out | `await thread.waitForValidation('refund', error.stepId, { timeout: 30000 })` | Resumes waiting on the recorded `error.stepId` without duplicate reporting. |
+| Decided not to act | `await grant.cancel()` | Releases the reservation. |
+| Lost `can` response | `await thread.can('refund', { invocationId })` | Gets the same reservation back instead of asking for a new one. Persist your own `invocationId` before calling if crashes are possible. |
+| Report wait timed out | `await thread.waitFor('refund', { stepId: error.stepId, timeout: 30000 })` | Waits on the recorded event without reporting it again. |
 
 <Warning>
-  Grants do not expire automatically—after a crash, recover by `invocationId` and either use or cancel the grant. Always pass your downstream provider's idempotency key too; Threadify deduplicates step records, not external side effects.
+  Reservations don't expire automatically. After a crash, recover by `invocationId` and either use or cancel it. Always pass your downstream provider's idempotency key too; Threadify deduplicates step records, not external side effects.
 </Warning>
 
 ## SDK methods across languages
 
 | Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
-| Request grant | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{Timeout: 10 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=10))` |
-| Recover grant | `await thread.waitFor(name, { invocationId })` | `thread.WaitFor(ctx, name, &threadify.WaitOptions{InvocationID: id})` | `await thread.wait_for(name, WaitOptions(invocation_id=id))` |
+| Ask before acting | `await thread.can(name, { context, timeout })` | `thread.Can(ctx, name, &threadify.CanOptions{Context: c, Timeout: 10 * time.Second})` | `await thread.can(name, WaitOptions(timeout=10), context=c)` |
+| Recover a reservation | `await thread.can(name, { invocationId })` | `thread.Can(ctx, name, &threadify.CanOptions{InvocationID: id})` | `await thread.can(name, WaitOptions(invocation_id=id))` |
+| Release a reservation | `await grant.cancel()` | `grant.Cancel(ctx)` | `await grant.cancel()` |
+| Wait for a step | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitForOptions{Timeout: 30 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=30))` |
+| Wait for one event | `await thread.waitFor(name, { stepId })` | `thread.WaitFor(ctx, name, &threadify.WaitForOptions{StepID: id})` | `await thread.wait_for(name, step_id=id)` |
 | Verdict on report | `.success(msg, { waitFor: true, timeout })` | `.Success(ctx, msg, threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})` | `await .success(msg, wait_for=True, timeout=10)` |
-| Resume verdict | `await thread.waitForValidation(name, stepId, { timeout })` | `thread.WaitForValidation(ctx, name, stepID, &threadify.WaitOptions{Timeout: 30 * time.Second})` | `await thread.wait_for_validation(name, step_id, WaitOptions(timeout=30))` |
-| Release grant | `await grant.cancel()` | `grant.Cancel(ctx)` | `await grant.cancel()` |
 | Timeout unit | milliseconds | `time.Duration` | seconds |
 
 Cancel an in-flight wait in Go by cancelling `ctx`, or in Python by cancelling the task.
 
 ## With OpenTelemetry
 
-Obtain the grant via the SDK first, then attach these attributes to your traced span instead of reporting a separate step (see [OpenTelemetry](/opentelemetry)):
+Get the reservation with `can` first, then attach these attributes to your traced span instead of reporting a separate step (see [OpenTelemetry](/opentelemetry)):
 
 - `threadify.thread_id`
 - `threadify.step_name`

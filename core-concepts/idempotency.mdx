@@ -52,5 +52,5 @@ Never reuse an explicit key for a different operation—the second report will b
 
 ## Grants & side effects
 
-- **Permission grants:** Steps reported after [`waitFor`](/core-concepts/execution-waits) bind to their grant, so each permitted attempt records separately even with identical name and context.
+- **Reservations:** Steps reported after [`can`](/core-concepts/execution-waits) bind to their reservation, so each permitted attempt records separately even with identical name and context.
 - **External side effects:** Threadify idempotency prevents duplicate step records, not duplicate business actions—still pass provider idempotency keys (e.g., to payment APIs).

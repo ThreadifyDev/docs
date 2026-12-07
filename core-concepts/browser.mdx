@@ -27,7 +27,7 @@ const res = await fetch(`${engineUrl}/v1/browser-tokens`, {
   },
   body: JSON.stringify({
     origin: 'https://app.example.com',
-    actions: ['startThread', 'recordThreadEvent', 'recordBrowserAction', 'waitFor'],
+    actions: ['startThread', 'recordThreadEvent', 'recordBrowserAction', 'can', 'waitFor'],
     thread_keys: [`order:${orderId}`],
     thread_ids: [],
     ttl_seconds: 300,
@@ -55,7 +55,7 @@ await thread.step('order_placed').addContext({ orderId }).success();
 | Grant field | Constraint |
 | --- | --- |
 | `origin` | Required. Must match the Engine origin or `THREADIFY_BROWSER_ORIGINS`. |
-| `actions` | Allowlist: `startThread`, `recordThreadEvent`, `recordBrowserAction`, `waitFor`, `addRefs`, `closeThread`, `threadEnd`. |
+| `actions` | Allowlist: `startThread`, `recordThreadEvent`, `recordBrowserAction`, `can`, `waitFor`, `addRefs`, `closeThread`, `threadEnd`. |
 | `thread_keys` | Up to `32` keys allowed to create or resume (required when `actions` includes `startThread`). |
 | `thread_ids` | Up to `32` existing thread IDs the grant may write to. |
 | `ttl_seconds` | `1` to `300` seconds. The SDK automatically renews before expiry via `getAccessToken`. |
@@ -93,7 +93,7 @@ capture.stop();
 
 ```javascript Manual action capture
 const res = await thread.captureAction('shipping_quote_requested', { quoteId: 'q42' });
-// res.classification: 'mapped_step' | 'mapping_rejected' | 'free_form' | 'step_candidate' | 'substep'
+// res.classification: 'mapped_step' | 'mapping_rejected' | 'free_form' | 'substep'
 ```
 </CodeGroup>
 

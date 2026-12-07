@@ -73,7 +73,7 @@ Threadify reads these resource or span attributes; all other attributes are stor
 | `threadify.tags` | String or string array of thread tags |
 | `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
 | `threadify.context.<key>` | Sets explicit step context (e.g. `threadify.context.amount`) |
-| `threadify.invocation_id` | Links the span to a [`waitFor` permission grant](/core-concepts/execution-waits#with-opentelemetry) |
+| `threadify.invocation_id` | Links the span to a [`can` reservation](/core-concepts/execution-waits#with-opentelemetry) |
 | `threadify.run.complete` | Set to `true` on the final span to complete a multi-trace keyed run |
 
 ```javascript
@@ -164,5 +164,5 @@ threadify ingestion-rules preview --file preview.yaml
 - **Headers & billing:** `X-Threadify-Filtered-Spans` reports dropped spans per request; saves return `409` on `revision` conflict. Dropped spans still count toward [input bandwidth](/plans-and-limits), and filters never redact span attributes—strip secrets in your instrumentation or Collector.
 
 <Note>
-Spans arrive after execution and cannot block an action. To gate an operation before it runs, request permission with [`waitFor`](/core-concepts/execution-waits) and attach `threadify.invocation_id` to the span.
+Spans arrive after execution and cannot block an action. To gate an operation before it runs, ask with [`can`](/core-concepts/execution-waits) and attach `threadify.invocation_id` to the span.
 </Note>

@@ -47,7 +47,6 @@ Severities are `critical`, `major`, `minor`, `warning`, and `info`.
 | --- | --- |
 | `invalid_transition` | Step is not allowed after the previous step |
 | `missing_dependency` | Prerequisite step has not succeeded |
-| `fresh_dependency_required` | Step required a new approval for this attempt |
 | `retry_limit_exceeded` | Step exceeded its retry limit |
 | `step_timeout_exceeded` | Step or inter-step gap exceeded its timeout |
 | `max_duration_exceeded` | Total thread duration exceeded its limit |
@@ -55,5 +54,5 @@ Severities are `critical`, `major`, `minor`, `warning`, and `info`.
 | `thread_already_terminal` | Step arrived after the thread ended |
 
 <Note>
-  Rulebook `before` checks calling `deny(...)` block execution before recording (via [`waitFor`](/core-concepts/execution-waits)). `on` and thread-event checks calling `violate(...)` appear here and emit `rule.violated` notifications—see [When checks happen](/core-concepts/creating-contracts#when-checks-happen) and [Subscribing to notifications](/core-concepts/notifications/subscribing).
+  Rulebook `before` checks calling `deny(...)` block execution before recording (via [`can`](/core-concepts/execution-waits)). `on` and thread-event checks calling `violate(...)` appear here and emit `rule.violated` notifications—see [When checks happen](/core-concepts/creating-contracts#when-checks-happen) and [Subscribing to notifications](/core-concepts/notifications/subscribing).
 </Note>

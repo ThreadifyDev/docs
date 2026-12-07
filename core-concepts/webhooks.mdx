@@ -1,0 +1,111 @@
+---
+title: Inbound webhooks
+description: Author provider-agnostic TypeScript webhook handlers (@threadify/webhooks) that route external events onto Threadify threads.
+---
+
+Inbound webhook handlers are small, synchronous TypeScript files under `threadify/webhooks/*.webhook.ts` using `@threadify/webhooks`. They translate external provider webhook deliveries (from [Fused](/connectors#fused) today, and additional providers like Nango in the future) into structured Threadify thread steps.
+
+Inbound webhooks **never trigger workflows directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-contracts) decide whether to record violations, close threads, or call `ctx.triggerWorkflow(...)`.
+
+## Design rules
+
+- **Server-side filtering only (no client-side dropping):** `on` must list one or more exact `<service>.<event>` paths (wildcards like `*` are rejected). Connected providers filter deliveries server-side to your subscribed events, and `handle(event)` **must** return a step contribution (returning `null` or `undefined` throws).
+- **One handler, multiple related events:** Pass an array in `on` to handle related lifecycle events in one place with automatic TypeScript narrowing on `event.name` and `event.body`.
+- **Shaped context only:** Return explicit `context` fields instead of dumping raw provider payloads onto the ledger. Reserved ref prefixes (`threadify.` and `linkedThread:`) are rejected in `refs`.
+
+## Authoring a webhook handler
+
+```ts
+import { webhook } from "@threadify/webhooks";
+
+export default webhook("stripe-charges", {
+  description: "Route Stripe charge events onto order threads",
+  on: ["stripe.charge.disputed", "stripe.charge.succeeded"],
+  handle(event) {
+    if (event.name === "stripe.charge.disputed") {
+      return {
+        thread: {
+          ref: "order_id",
+          value: String(event.body.metadata?.order_id ?? ""),
+        },
+        step: "charge_disputed",
+        status: "failed",
+        context: {
+          chargeId: event.body.id,
+          amount: event.body.amount,
+        },
+        refs: {
+          stripe_charge_id: String(event.body.id ?? ""),
+        },
+      };
+    }
+
+    return {
+      thread: {
+        ref: "order_id",
+        value: String(event.body.metadata?.order_id ?? ""),
+      },
+      step: "charge_succeeded",
+      status: "success",
+      context: {
+        chargeId: event.body.id,
+        currency: event.body.currency,
+      },
+    };
+  },
+});
+```
+
+## Thread resolution
+
+The optional `thread` field returned by `handle(event)` controls which thread receives the step:
+
+| `thread` shape | Behavior |
+| --- | --- |
+| `{ ref: "order_id", value: "ord_123", rulebook?, label? }` | Joins the latest **active** thread in the team where ref `order_id == "ord_123"` (regardless of its rulebook). If no active thread matches yet, starts a new **general** thread (or a thread governed by `rulebook` when specified). |
+| `{ key: "ord_123", rulebook?, label? }` | Joins or starts by `threadify.thread_key` (matching SDK `thread(key)` and OTel correlation). |
+| Omitted (or empty `value`) | Starts a new thread per delivery (optionally governed by `rulebook` and `label`). |
+
+## Editor autocomplete (`webhook-events.d.ts`)
+
+Running `threadify webhook init` installs `.threadify/webhooks.d.ts` and pulls `.threadify/types/webhook-events.d.ts` from `GET /v1/webhooks/types`.
+
+- The Engine merges webhook catalogs across all connected providers for your team into the provider-agnostic `WebhookEvents` interface.
+- When connected to a Fused App exporting OpenAPI 3.1 `webhooks`, `event.body` gets full typed properties and discriminated-union narrowing inside `if (event.name === "...")` branches.
+
+## Dry-run testing & deployment
+
+`threadify webhook test` compiles your `.webhook.ts` locally, executes it inside the Engine's QuickJS sandbox against a sample JSON payload, and runs a **read-only active-thread lookup** so you can see whether the event would join an existing thread or start a new one without mutating any data:
+
+```sh
+threadify webhook init stripe-charges
+
+threadify webhook test threadify/webhooks/stripe-charges.webhook.ts \
+  --event stripe.charge.disputed \
+  --payload '{"id":"ch_1","amount":4200,"metadata":{"order_id":"ord_42"}}'
+
+# Example output:
+# Webhook "stripe-charges" (stripe.charge.disputed) -> step "charge_disputed" [failed] (0ms)
+#   Thread match: order_id = ord_42
+#   Dry-run lookup: would join existing thread th_live_42 (rulebook: order_flow, label: Order #42)
+#   Stored context: {"amount":"4200","chargeId":"ch_1"}
+
+threadify webhook sync threadify/webhooks/stripe-charges.webhook.ts --publish
+threadify webhook list
+```
+
+### CLI commands
+
+| Command | Purpose |
+| --- | --- |
+| `threadify webhook init [name]` | Scaffolds `threadify/webhooks/<name>.webhook.ts` and refreshes `.threadify/webhooks.d.ts` + `.threadify/types/webhook-events.d.ts`. |
+| `threadify webhook test <file>` | Dry-runs `handle(event)` with `--event <service.event>` and `--payload <json-or-@file>` (`--team` optional) and reports dry-run thread resolution. |
+| `threadify webhook diff [file \| a@1 a@2]` | Diffs local source against remote versions. |
+| `threadify webhook sync [file \| folder]` | Compiles via embedded `esbuild` and uploads a `draft` version (`--publish` promotes `live`). |
+| `threadify webhook publish <name> --version N` | Promotes a draft version to `live`. |
+| `threadify webhook pull [name]` | Downloads remote handlers locally. |
+| `threadify webhook list` | Lists synced handlers, statuses, subscribed events, and declared steps. |
+
+## Operations & emergency pause
+
+View all synced `@threadify/webhooks` handlers across providers in **Connectors → Webhooks** (`/u/connectors?tab=webhooks`). Administrators can pause or resume any live handler in one click without redeploying code.

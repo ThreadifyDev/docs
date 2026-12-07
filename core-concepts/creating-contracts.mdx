@@ -26,7 +26,7 @@ threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
 ```
 
 <Note>
-  Connected rule commands automatically install `.threadify/rules.d.ts` for editor autocomplete (run `threadify rule setup` to refresh manually). You can also draft in the dashboard (**Rulebooks → Write code** or **Generate from threads**), then copy the file to git and sync via CLI—browser drafts are not saved to the Engine.
+  Connected rule commands automatically install `.threadify/rules.d.ts` and `.threadify/types/rulebook-workflows.d.ts` for editor autocomplete (run `threadify rule setup` to refresh manually). You can also draft in the dashboard (**Rulebooks → Write code** or **Generate from threads**, which mines finished threads into compiled, backtested start/order/owner/detail/completion and `after` timing rules), then copy or save the draft.
 </Note>
 
 ## Example
@@ -109,10 +109,11 @@ export default rulebook(
 
 | Primitive | Runs when | Actions |
 | --- | --- | --- |
-| `before` | Your code calls [`waitFor`](/core-concepts/execution-waits) or [`can`](/core-concepts/decisions) | `deny(msg)` blocks the step; `violate(...)` records a violation |
-| `on` (step) | A matching step lands on the thread | `violate(msg, opts?)`, `closeThread(reason?, { status? })` |
-| `after` | A delay (`100ms`–`7d`) elapses from thread start or a step while active | `violate(msg, opts?)`, `closeThread(reason?, { status? })` |
-| `on` (`$thread.*`) | Thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)` |
+| `before` | Your code calls [`can`](/core-concepts/execution-waits) | `deny(msg)` blocks the step; `violate(...)` records a violation |
+| `on` (step) | A matching step lands on the thread | `violate(msg, opts?)`, `closeThread(reason?, { status? })`, `triggerWorkflow(name, input?)` |
+| `after` | A delay (`100ms`–`7d`) elapses from thread start or a step while active | `violate(msg, opts?)`, `closeThread(reason?, { status? })`, `triggerWorkflow(name, input?)` |
+| `on` (`$thread.*`) | Thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerWorkflow(name, input?)` |
+| `on` (`$workflow.*`) | A triggered [hosted workflow](/core-concepts/hosted-workflows) finishes (`"$workflow.completed"`, `"$workflow.failed"`, `"$workflow.*"`) | `violate(msg, opts?)`, `triggerWorkflow(name, input?)` |
 | `maxDuration` | Thread stays active longer than `100ms`–`7d` | Engine records a timeout violation and auto-closes the thread to `"closed"` |
 
 ## Versioning & team ownership

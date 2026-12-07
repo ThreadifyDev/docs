@@ -9,7 +9,7 @@ description: Threads, steps, contracts and waits, and how they fit together.
 | [Step](/core-concepts/tracking-workflows) | One action recorded in that run, with its outcome and context |
 | [Contract](/core-concepts/creating-contracts) | The rulebook a run is validated against |
 | [Execution wait](/core-concepts/execution-waits) | Asking permission before a step, or awaiting validation after |
-| [Decisions](/core-concepts/decisions) | Read-only check of what the contract allows next |
+| [Check before acting](/core-concepts/execution-waits) | `can` asks whether a step may run next; `waitFor` waits until a step happened and was judged correct |
 | [Reference](/core-concepts/external-references) | Business ID (e.g., `customer_id`) attached to a thread |
 | [Entity profile](/entity-profiles/overview) | Cross-thread history and health metrics for one customer, agent, or partner |
 | [Notification](/core-concepts/notifications/subscribing) | Live execution or validation event your code can react to |

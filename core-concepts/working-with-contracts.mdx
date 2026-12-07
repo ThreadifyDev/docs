@@ -61,7 +61,7 @@ await thread.step("refund").add_context({
 
 - **`waitFor: true`** waits for rule evaluation and rejects if a rule is violated. Without it, the call returns as soon as the step is stored ([Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing)).
 - **Ending the thread:** A contracted thread ends when a rule calls `closeThread(...)`, `maxDuration` elapses, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
-- **Preventing side effects:** Recording checks work after the fact; call [`waitFor`](/core-concepts/execution-waits) before taking irreversible actions.
+- **Preventing side effects:** Recording checks work after the fact; call [`can`](/core-concepts/execution-waits) before taking irreversible actions.
 
 ## Choose a version
 

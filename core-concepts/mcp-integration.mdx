@@ -80,5 +80,5 @@ All five tools execute authenticated GraphQL queries against your Engine:
 | Prompt | `identify_delivery_failures` | Calls `search_threads` for `FAILED` threads to surface recurring failure patterns |
 
 <Note>
-MCP is read-only investigation—it never blocks execution. To gate an agent's tool call against a contract before it runs, call [`waitFor`](/core-concepts/execution-waits) inside the tool.
+MCP is read-only investigation—it never blocks execution. To gate an agent's tool call against a contract before it runs, call [`can`](/core-concepts/execution-waits) inside the tool.
 </Note>

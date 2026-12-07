@@ -59,8 +59,8 @@ export default rulebook(
 
 | Option | Type | When it runs |
 | --- | --- | --- |
-| `on` | `OnTrigger \| OnTrigger[]` | When a listed step lands, or on a [thread event](#thread-events). |
-| `before` | `string \| string[]` | Before a listed step executes (`waitFor` / `can`). Step names only. |
+| `on` | `OnTrigger \| OnTrigger[]` | When a listed step lands, on a [thread event](#thread-events), or on a [workflow event](#workflow-events). |
+| `before` | `string \| string[]` | Before a listed step executes, when your code calls `can`. Step names only. |
 | `after` | `Duration \| { step?, status?, wait }` | After `wait` (`100ms`–`7d` using `ms`, `s`, `m`, `h`, `d`) from thread start, or after `step` lands with `status` (default `"success"`, `"*"` for any) while the thread is still active. |
 
 ### Thread events
@@ -75,19 +75,31 @@ Use `$`-prefixed thread events in `on` to validate final thread state:
 | `"$thread.*"` | The thread ended in any terminal status (inspect `thread.status`). |
 
 - Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["send_receipt", "$thread.completed"]`.
-- Rules judge but do not call external systems; [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` or `$thread.*` from the SDK to react.
+- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerWorkflow(...)` to launch a [hosted workflow](/core-concepts/hosted-workflows), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
+
+### Workflow events
+
+When a [hosted workflow](/core-concepts/hosted-workflows) started by `ctx.triggerWorkflow(...)` finishes for good (after any retries), use `$workflow.*` events in `on` to inspect `ctx.workflow`:
+
+| Event | When it runs |
+| --- | --- |
+| `"$workflow.completed"` | Every step in the workflow succeeded. |
+| `"$workflow.failed"` | The workflow failed after its final automatic retry. |
+| `"$workflow.*"` | Either terminal outcome (check `ctx.workflow.status`). |
 
 ## CheckContext
 
 | Member | Type / Signature | Details |
 | --- | --- | --- |
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
-| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*` and thread-start `after`. |
-| `trigger` | `"step" \| "before" \| "thread_end" \| "after"` | Trigger kind (`"thread_end"` for `$thread.*`). |
+| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$workflow.*`, and thread-start `after`. |
+| `trigger` | `"step" \| "before" \| "thread_end" \| "after" \| "workflow"` | Trigger kind (`"thread_end"` for `$thread.*`, `"workflow"` for `$workflow.*`). |
+| `workflow` | `WorkflowOutcome \| null` | Finished run details (`name`, `runId`, `version`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`) for `$workflow.*` rules; `null` otherwise. |
 | `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
 | `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
-| `deny(msg)` | `(string) => void` | Blocks execution (`waitFor` rejects). **`before` rules only.** |
-| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before` and `$thread.*`). Combinable with `violate()`. |
+| `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects). **`before` rules only.** |
+| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before`, `$thread.*`, and `$workflow.*`). Combinable with `violate()`. |
+| `triggerWorkflow(name, input?)` | `<W extends KnownWorkflowName>(W, WorkflowInputFor<W>?) => void` | Triggers a [hosted workflow](/core-concepts/hosted-workflows) asynchronously (non-blocking) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$workflow.*` rules; disallowed in `before` rules. `threadify rule setup` generates `.threadify/types/rulebook-workflows.d.ts` for workflow name autocomplete. |
 
 ## Thread & Step API
 
