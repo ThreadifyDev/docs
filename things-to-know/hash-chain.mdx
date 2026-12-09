@@ -5,7 +5,7 @@ description: Cryptographically verify thread history using SHA3-256 hash chains 
 
 Threadify protects every surviving thread with a two-layer cryptographic ledger:
 
-1. **Unkeyed SHA3-256 step hash chain (`sha3-256`):** Each recorded step hashes its predecessor hash, thread ID, step UUID, step name, status, actor, actor service, canonical JSON `contentHash`, and UTC timestamp using unambiguous length-prefixed framing (`threadify.ledger.step.v1`). Because it is unkeyed, anyone can recompute it without a shared secret.
+1. **Unkeyed SHA3-256 ledger hash chain (`sha3-256`):** Each recorded step (`step_recorded`, domain `threadify.ledger.step.v1`) and each rule violation (`validation_result`) or step denial (`step_denied`, domain `threadify.ledger.activity.v1`) hashes its predecessor hash, thread ID, event/step identifiers, status, actor, actor service, canonical JSON `contentHash`, and UTC microsecond timestamp using unambiguous length-prefixed framing. Because it is unkeyed, anyone can recompute it without a shared secret.
 2. **Hybrid Post-Quantum thread seal (`ed25519+mldsa65`):** The Engine signs each thread's tip (`threadId`, `lastHash`, `eventCount`, `status`, `sealedAt`, `keyId`, domain `threadify.ledger.seal.v1`) with both **Ed25519** and **ML-DSA-65 (NIST FIPS 204)**. Both signatures must pass — stopping even a rogue database admin from rewriting rows and recomputing the SHA3-256 chain.
 
 ## Verify a thread
@@ -45,11 +45,11 @@ The CLI exits non-zero if verification fails. `Thread.hashChainVerified` is lazy
 
 | `HashChainStatus` field | Meaning |
 | --- | --- |
-| `verified` | `true` only if every step hash, content hash, thread status, and both seal signatures pass |
+| `verified` | `true` only if every step, violation, and denial hash, content hash, thread status, and both seal signatures pass |
 | `signatureVerified` | `true` if both Ed25519 and ML-DSA-65 signatures verify against `keyId` |
 | `algorithm` | Combined suite: `sha3-256+ed25519+mldsa65` |
 | `keyId` | Signing key identifier (`tk_...`) that sealed the thread |
-| `totalEvents` | Number of `step_recorded` events covered by the chain and seal |
+| `totalEvents` | Number of chained ledger events (`step_recorded`, `validation_result`, `step_denied`) covered by the chain and seal |
 | `sealedAt` / `seal` | RFC3339Nano UTC seal timestamp and self-contained JSON seal object |
 | `brokenAt` / `error` | First failing event ID and diagnostic reason when `verified` is `false` |
 
@@ -78,7 +78,7 @@ curl https://threadify.example.com/.well-known/threadify-keys.json
 
 To verify a thread completely offline using only exported data and the public key document:
 
-1. Recompute each step's `contentHash` (`threadify.ledger.content.v1` over canonical JSON) and `StepHash` (`threadify.ledger.step.v1`) from genesis to tip.
+1. Recompute each event's `contentHash` (`threadify.ledger.content.v1` over canonical JSON) and hash (`threadify.ledger.step.v1` for `step_recorded`, `threadify.ledger.activity.v1` for `validation_result` and `step_denied`) from genesis to tip.
 2. Confirm the final hash, event count, and thread status match `seal.payload`.
 3. Look up `seal.keyId` in `/.well-known/threadify-keys.json` and verify **both** `ed25519Sig` and `mldsa65Sig` over the length-prefixed `seal.payload` (`threadify.ledger.seal.v1`).
 
@@ -92,7 +92,7 @@ No manual signing secret is required. On first startup, the Engine automatically
 ## Deletion vs. immutability
 
 - **Whole-thread deletion is supported:** Authorized operators (`thread_cleaner`, `thread_manager`, or `admin`) and retention policies can still delete entire threads via `POST /v1/threads/delete` or `threadify threads delete`.
-- **Surviving threads are immutable:** Modifying, reordering, or deleting any step, context payload, or thread status inside a surviving thread immediately fails verification.
+- **Surviving threads are immutable:** Modifying, reordering, or deleting any step, violation, denial, payload, or thread status inside a surviving thread immediately fails verification.
 
 <Note>
 Integrity verification proves the stored history matches what Threadify received — not that the run passed contract rules or that unreported side effects didn't happen. Very recent events may take a few seconds to archive before appearing in the chain.

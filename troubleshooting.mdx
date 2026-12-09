@@ -9,7 +9,7 @@ description: Fixes for the problems people hit most often.
 | --- | --- |
 | `429 Too Many Requests` | Hit a [plan limit](/plans-and-limits) (or a reverse proxy rate limit). If the dashboard also returns `429`, monthly bandwidth is exhausted; signed-in dashboard users bypass RPS limits. |
 | OTLP `401 Unauthorized` | Send an Engine API key in `X-API-Key` — your license key will not authenticate API requests. |
-| OTLP `415 Unsupported Media Type` | OTLP ingestion accepts HTTP protobuf only (`Content-Type: application/x-protobuf`). Put an OpenTelemetry Collector in front for gRPC or JSON exporters. |
+| OTLP `415 Unsupported Media Type` | `threadify-otel` accepts OTLP/HTTP protobuf (`Content-Type: application/x-protobuf` on `:4318/v1/traces`) and OTLP/gRPC (`:4317`). JSON is not accepted. |
 | OTLP `200` but spans missing | A `200` response can include partial-success rejections; inspect the OTLP response body and Engine logs. |
 | No threads in dashboard / AI | Verify you're targeting the right Engine, the API key is active with `thread.read`, no filters (team, time, contract, actor) hide results, and wait a few seconds for archival. |
 | One run split into many threads | Set a shared `threadify.thread_key` (or `workflow.run_id`) on every span in the run. Already-split threads stay split. See [Choose the thread identity](/opentelemetry#choose-the-thread-identity). |

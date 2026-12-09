@@ -1,227 +1,212 @@
 ---
 title: OpenTelemetry
-description: Export OpenTelemetry spans to Threadify and control how traces map to threads and steps.
+description: Run the standalone threadify-otel collector binary to filter OpenTelemetry spans locally and forward workflow steps to your Threadify Engine.
 ---
 
-Export existing OpenTelemetry spans directly to your Engine. Each captured span becomes a step, and correlated spans form one thread. For `/v1/traces`, nothing is captured until your team ticks it in **Connectors → OpenTelemetry** or marks it in code (see [Choose what's captured](#choose-whats-captured)). Report each operation once (either as a span or as an SDK step, not both).
+OpenTelemetry ingestion runs as a lightweight, standalone add-on binary (`threadify-otel`) rather than inside the core Threadify Engine. Run `threadify-otel` next to your services or downstream of an OpenTelemetry Collector to receive OTLP/gRPC and OTLP/HTTP traces, strip noise and PII locally using a version-controlled YAML policy, and forward only selected workflow steps to your Threadify Engine over its standard WebSocket API.
 
-## Setup
+Report each operation once (either as a span through `threadify-otel` or as a direct SDK step, not both).
 
-Send OTLP/HTTP protobuf directly to `/v1/traces`, or attach the SDK's span exporter to reuse your existing [Engine connection](/core-concepts/threads#connect-to-your-engine):
+## Install & quick start
+
+Install `threadify-otel` directly through the Threadify CLI (or download the standalone binary from the [threadify-cli releases](https://github.com/ThreadifyDev/cli/releases)):
+
+```sh
+# 1. Install the standalone threadify-otel binary
+threadify otel install
+
+# 2. Generate a starter threadify-otel.yaml config
+threadify otel init
+
+# 3. Start receiving OTLP/gRPC (:4317) and OTLP/HTTP (:4318)
+threadify otel start --config threadify-otel.yaml
+```
+
+You can also invoke `threadify-otel` directly without the CLI:
+
+```sh
+threadify-otel init
+threadify-otel validate --config threadify-otel.yaml
+threadify-otel start --config threadify-otel.yaml
+```
+
+### Credentials
+
+`threadify-otel` resolves Engine credentials in this order:
+
+1. CLI flags (`--engine-url`, `--api-key`)
+2. Environment variables (`THREADIFY_ENGINE_URL`, `THREADIFY_API_KEY`)
+3. `engine:` block in `threadify-otel.yaml`
+4. Your existing Threadify CLI config (`~/.config/threadify/cli.yaml` from `threadify login` or `threadify config set`)
+
+The API key only needs standard `thread.write` permission.
+
+## Point your app or OTel Collector at `threadify-otel`
+
+`threadify-otel` accepts both **OTLP/gRPC** (`:4317`) and **OTLP/HTTP protobuf** (`:4318/v1/traces`, optional `gzip`):
 
 <CodeGroup>
 ```sh OTLP/HTTP (env vars)
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT='https://threadify.example.com/v1/traces'
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'
 export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL='http/protobuf'
-export OTEL_EXPORTER_OTLP_TRACES_HEADERS="X-API-Key=$THREADIFY_API_KEY"
 ```
 
-```javascript JavaScript SDK
-import { Threadify } from '@threadify/sdk';
-import { trace } from '@opentelemetry/api';
-import { BasicTracerProvider, BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
-
-const conn = await Threadify.connect('https://threadify.example.com', process.env.THREADIFY_API_KEY, 'payment-service');
-const exporter = conn.createSpanExporter({
-  refs: { 'customer.id': 'customer_id' }, // or ['customer_id']
-});
-
-trace.setGlobalTracerProvider(new BasicTracerProvider({
-  spanProcessors: [new BatchSpanProcessor(exporter)],
-}));
+```sh OTLP/gRPC (env vars)
+export OTEL_EXPORTER_OTLP_ENDPOINT='http://127.0.0.1:4317'
+export OTEL_EXPORTER_OTLP_PROTOCOL='grpc'
 ```
 
-```go Go SDK
-import threadifyotel "github.com/ThreadifyDev/go-sdk/otel"
+```yaml OpenTelemetry Collector
+exporters:
+  otlp/threadify:
+    endpoint: 127.0.0.1:4317
+    tls:
+      insecure: true
 
-// go get github.com/ThreadifyDev/go-sdk/otel
-exporter := threadifyotel.NewSpanExporter(conn, threadifyotel.SpanExporterOptions{
-	RefsMap: map[string]string{"customer.id": "customer_id"}, // or Refs: []string{"customer_id"}
-})
-```
-
-```python Python SDK
-# pip install 'threadify-sdk[otel]'
-exporter = connection.create_span_exporter(options={
-    "refs": {"customer.id": "customer_id"},  # or ["customer_id"]
-})
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/threadify]
 ```
 </CodeGroup>
 
-| Endpoint setting | Value |
-| --- | --- |
-| URL & protocol | `POST /v1/traces` — OTLP/HTTP protobuf (`application/x-protobuf`), optional `gzip` |
-| Authentication | `X-API-Key` header (requires `thread.write` permission) |
-| Limits | `64 MiB` and `10,000` spans per request; JSON and gRPC are not accepted (bridge gRPC via an OTel Collector) |
+## YAML configuration (`threadify-otel.yaml`)
 
-Flush and shut down your `TracerProvider` before closing the Threadify SDK connection on exit.
+`threadify-otel` is **default-deny**: nothing is forwarded to Threadify until you either list it under `capture` or explicitly mark the span in code. Dropped spans are counted in memory (attribute **names** only, never values) so you can discover operations before capturing them.
+
+```yaml
+engine:
+  url: https://threadify.example.com
+  api_key_env: THREADIFY_API_KEY
+  service_name: otel-bridge
+
+listen:
+  grpc: 127.0.0.1:4317
+  http: 127.0.0.1:4318
+  admin: 127.0.0.1:4319
+
+policy:
+  default: drop
+  use_workflow_run_id: true
+  strip_attributes:
+    - http.request.header.authorization
+    - http.request.header.cookie
+    - user.email
+    - db.statement
+
+capture:
+  - service: checkout-service
+    operation: "POST /refunds"
+    step_name: issue_refund
+    thread_key_attribute: order.id
+    contract: refund_review
+  - service: billing-service
+    operation: "charge_card"
+    step_name: charge_card
+    thread_key_attribute: order.id
+
+advanced:
+  include: []
+  exclude:
+    - "GET /healthz"
+    - "internal.*"
+```
+
+Send `SIGHUP` to a running `threadify-otel` process to hot-reload `threadify-otel.yaml` without dropping connections.
+
+### Inspecting discovered operations
+
+While `threadify-otel` is running, inspect its loopback admin API (`127.0.0.1:4319`) via the CLI:
+
+```sh
+# Check health, Engine WebSocket status, and span counters
+threadify otel status
+
+# List operations observed in the last 24h (with seen attribute names and capture status)
+threadify otel operations
+threadify otel operations --json
+```
+
+HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` header reporting how many spans in the request were dropped locally.
 
 ## Span attributes
 
-Threadify reads these resource or span attributes; all other attributes are stored as step context (with `threadify.context.*` taking precedence):
+`threadify-otel` reads these resource or span attributes; all remaining attributes (after `strip_attributes`) are forwarded as step context, with `threadify.context.*` taking precedence:
 
 | Attribute | Purpose |
 | --- | --- |
 | `threadify.thread_token` | Signed invitation token to join another team's or partner's thread |
 | `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`) |
 | `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped); on the span itself it also marks the span |
-| `threadify.contract` | Contract to enforce (`name` or `name:version`) on thread start |
-| `threadify.step_name` | Step name for the span; on the span itself it also [marks the span](#mark-spans-in-code) so it's captured without ticking |
+| `threadify.contract` | Rulebook/contract to enforce (`name` or `name:version`) on thread start |
+| `threadify.step_name` | Step name for the span; on the span itself it also marks the span so it is captured without a `capture:` rule |
 | `threadify.label` | Human-readable thread label (defaults to root span name) |
 | `threadify.role` | Contract role reporting the step |
 | `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
 | `threadify.tags` | String or string array of thread tags |
 | `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
 | `threadify.context.<key>` | Sets explicit step context (e.g. `threadify.context.amount`) |
-| `threadify.invocation_id` | Links the span to a [`can` reservation](/core-concepts/execution-waits#with-opentelemetry) |
+| `threadify.invocation_id` | Links the span to a [`can` reservation](/core-concepts/execution-waits) |
 | `threadify.run.complete` | Set to `true` on the final span to complete a multi-trace keyed run |
 
-```javascript
+### Mark spans in code
+
+Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span. Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.contract` marks the span for capture even without a matching `capture:` row in `threadify-otel.yaml` (unless explicitly excluded by a `ticked: false` rule).
+
+<CodeGroup>
+```javascript JavaScript
 span.setAttributes({
-  'threadify.thread_key': 'refund:RF-123',
-  'threadify.contract': 'refund_review',
-  'threadify.step_name': 'refund',
-  'threadify.ref.customer_id': 'CUST-001',
+  'threadify.step_name': 'issue_refund',
+  'threadify.thread_key': `order:${orderId}`,
+  'threadify.ref.customer_id': customerId,
   'threadify.context.amount': 42,
 });
 ```
 
+```go Go
+span.SetAttributes(
+	attribute.String("threadify.step_name", "issue_refund"),
+	attribute.String("threadify.thread_key", "order:"+orderID),
+	attribute.String("threadify.ref.customer_id", customerID),
+	attribute.Int("threadify.context.amount", 42),
+)
+```
+
+```python Python
+span.set_attributes({
+    "threadify.step_name": "issue_refund",
+    "threadify.thread_key": f"order:{order_id}",
+    "threadify.ref.customer_id": customer_id,
+    "threadify.context.amount": 42,
+})
+```
+</CodeGroup>
+
 | OpenTelemetry | Threadify |
 | --- | --- |
 | Correlated trace / run | Thread |
-| Span | Step (named after the row's step name, `threadify.step_name`, or the operation shown in the list) |
+| Span | Step (named after the rule's `step_name`, `threadify.step_name`, or normalized operation) |
 | Span event | [Sub-step](/core-concepts/sub-steps) |
 | Status `OK` or `UNSET` | `success` |
 | Status `ERROR` | `failed` |
 
-## Choose the thread identity
+## Thread identity & completion
 
 Spans are correlated into a thread using the first matching identifier:
 
-1. `threadify.thread_token` — redeems an [invitation token](/core-concepts/thread-collaboration/joining-threads) and attaches the trace (conflicts with a mismatched `threadify.thread_id`).
+1. `threadify.thread_token` — redeems an [invitation token](/core-concepts/thread-collaboration/joining-threads).
 2. `threadify.thread_id` — appends to an existing thread in your team (other teams fail with `invite_required`).
-3. `threadify.thread_key` — team-scoped key following [SDK thread key rules](/core-concepts/threads#thread-key-rules); interoperates with SDK calls using the same key.
-4. `workflow.run_id` — team-scoped fallback for workflow engines.
-5. The ticked row's **thread key attribute** — for example `order.id = ORD-123` becomes the thread key `order:ORD-123`, so spans with the same value share a thread across traces and services.
-6. Span `trace_id` — team-scoped default (the **Default** team retains legacy unscoped derivation).
+3. `threadify.thread_key` — team-scoped key following [SDK thread key rules](/core-concepts/threads#thread-key-rules); interoperates with SDK `connection.thread(key)` calls using the same key.
+4. `workflow.run_id` — team-scoped fallback when `policy.use_workflow_run_id` is `true` (default).
+5. The matching `capture:` rule's `thread_key_attribute` (for example `order.id = ORD-123` becomes `order:ORD-123`).
+6. Span `trace_id` — default fallback (`trace:<trace_id>`).
 
-Once any span in a trace resolves to a key, the whole trace is bound to that thread, so other spans in the trace follow it even without the attribute. A trace that carries several different keys (a batch job over many orders, say) isn't guessed: spans with their own key go to their own thread, and spans without one stay on a thread for the trace.
-
-<Tip>
-To tie traces into one thread, the same business identifier has to be an attribute on at least one span of every relevant trace. Otherwise mark it in code with `threadify.thread_key`, or accept one thread per trace.
-</Tip>
-
-Set `threadify.contract` on the first span (or start via [`connection.thread(key, { contract })`](/core-concepts/threads#contracted-sessions)); a conflicting contract rejects the trace. To ignore `workflow.run_id` and keep one thread per trace:
-
-<CodeGroup>
-```text OTLP Endpoint
-POST https://threadify.example.com/v1/traces?use_workflow_run_id=false
-```
-
-```javascript JavaScript
-conn.createSpanExporter({ useWorkflowRunId: false });
-```
-
-```go Go
-v := false
-threadifyotel.NewSpanExporter(conn, threadifyotel.SpanExporterOptions{UseWorkflowRunID: &v})
-```
-
-```python Python
-connection.create_span_exporter(options={"useWorkflowRunId": False})
-```
-</CodeGroup>
-
-## Completing a run
-
-- **Single-trace, contract-free threads:** Auto-complete when the root span is exported.
+- **Single-trace, contract-free threads:** Auto-complete when the root span arrives.
 - **Multi-trace keyed runs:** Stay open until a span sets `threadify.run.complete: true`.
 - **Contracted or explicit-ID/token threads:** Never auto-complete on root export; contracted threads finish when their terminal step passes.
-- **Terminal threads:** Reject further spans—only emit `threadify.run.complete: true` after all child spans have exported.
-
-## Choose what's captured
-
-Each team picks what `/v1/traces` turns into threads in **Connectors → OpenTelemetry**. The list shows every operation your collector sends, by service, with counts from the last 24 hours:
-
-- **Nothing is captured until it's ticked.** A new team starts with an empty selection; unticked spans create no thread and no step.
-- **One row per service and operation.** The operation is the span's `http.route` (with its method) or its name, with IDs replaced by `:id` (`GET /orders/123` → `GET /orders/:id`). The same name from two services is two rows, so you can capture one and not the other.
-- **Step name:** a ticked row records the operation shown, unless you rename it. A step name set in code is kept unless the row renames it.
-- **Thread key attribute:** pick an attribute such as `order.id` from the dropdown, which shows the attribute names seen on that operation and how often. See [Choose the thread identity](#choose-the-thread-identity).
-- **Rulebook links:** each row shows the rulebooks that use its step, and the page warns when a rulebook references a step nothing produces.
-- **Preview:** before saving, the page shows *up to* how many threads a day the selection would create. It's an upper bound: thread keys and traces that hit several ticked rows make it fewer.
-- **Advanced:** exact, trailing `*` or `regex:<expr>` patterns for unmarked operations without a row. Most teams don't need them.
-
-For unticked spans the Engine keeps only counts and attribute **names**, never attribute values. Spans still count toward [input bandwidth](/plans-and-limits); strip secrets in your instrumentation or Collector. `X-Threadify-Filtered-Spans` reports how many spans each request dropped.
-
-The SDK span exporters keep their own `filters` option (exact names or a trailing `*`), applied before export:
-
-<CodeGroup>
-```javascript JavaScript
-conn.createSpanExporter({ filters: ['healthcheck', 'internal.*'] });
-```
-
-```go Go
-threadifyotel.NewSpanExporter(conn, threadifyotel.SpanExporterOptions{
-	Filters: []string{"healthcheck", "internal.*"},
-})
-```
-
-```python Python
-connection.create_span_exporter(options={"filters": ["healthcheck", "internal.*"]})
-```
-</CodeGroup>
-
-### Mark spans in code
-
-A span that carries `threadify.step_name` or `threadify.thread_key` on the span itself was marked on purpose: it's captured without ticking and shows in the list as **marked in code**, where you can still untick it. A span-level `threadify.thread_id`, `threadify.thread_token` or `threadify.contract` counts too. Resource-level `threadify.*` attributes apply to every span of a service and never mark spans on their own. Team scope always comes from the API key that sends the spans, never from attributes.
-
-<CodeGroup>
-```javascript JavaScript
-import { mark } from '@threadify/sdk';
-
-mark(span, 'issue_refund', { threadKey: `order:${orderId}`, context: { amount: 42 } });
-```
-
-```go Go
-import threadifyotel "github.com/ThreadifyDev/go-sdk/otel"
-
-if err := threadifyotel.Mark(span, "issue_refund", threadifyotel.MarkOptions{
-	ThreadKey: "order:" + orderID,
-	Context:   map[string]any{"amount": 42},
-}); err != nil {
-	return err
-}
-```
-
-```python Python
-from threadify import mark
-
-mark(span, "issue_refund", thread_key=f"order:{order_id}", context={"amount": 42})
-```
-</CodeGroup>
-
-`mark` sets `threadify.step_name`, and optionally `threadify.thread_key` (at most `1024` bytes) and `threadify.context.<key>`. An empty step name or thread key is an error.
-
-### From the CLI
-
-Reads use the same GraphQL query as the dashboard; saves send the `revision` you read and return `409` if someone saved in between.
-
-```sh
-threadify otel-operations get --team payments > operations.json
-# Edit "ticked", "step_name" or "thread_key_attribute" on the operations you want
-threadify otel-operations preview --file operations.json --team payments
-threadify otel-operations set --file operations.json --team payments
-```
-
-`set` and `preview` accept the `get` output as is (operations you changed, and existing rows, are saved), or a hand-written file with `revision`, `rows` and `advanced`:
-
-```yaml
-revision: "..."
-rows:
-  - { service: payments, operation: POST /refunds, ticked: true, step_name: issue_refund, thread_key_attribute: order.id }
-advanced: { include: [], exclude: [] }
-```
 
 <Note>
-Spans arrive after execution and cannot block an action. To gate an operation before it runs, ask with [`can`](/core-concepts/execution-waits) and attach `threadify.invocation_id` to the span.
+Spans arrive after execution and cannot block an action. To gate an operation before it runs, use [`can`](/core-concepts/execution-waits) from a Threadify SDK and attach `threadify.invocation_id` to the span.
 </Note>

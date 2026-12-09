@@ -21,11 +21,11 @@ pip install threadify-sdk
 ```
 </CodeGroup>
 
-| SDK | Requirements | Optional OpenTelemetry exporter |
+| SDK | Requirements | OpenTelemetry |
 | --- | --- | --- |
-| **JavaScript / TypeScript** | ESM, CommonJS & types included (`@threadify/sdk/browser` for [browsers](/core-concepts/browser)) | Built-in OTLP (`/v1/traces`) |
-| **Go** | Go 1.25+ (`context.Context` on calls; `time.Duration` timeouts) | `go get github.com/ThreadifyDev/go-sdk/otel` |
-| **Python** | Python 3.10+ (`asyncio`; snake_case methods; timeouts in seconds) | `pip install 'threadify-sdk[otel]'` |
+| **JavaScript / TypeScript** | ESM, CommonJS & types included (`@threadify/sdk/browser` for [browsers](/core-concepts/browser)) | Use standalone [`threadify-otel`](/opentelemetry) (`threadify otel install`) |
+| **Go** | Go 1.25+ (`context.Context` on calls; `time.Duration` timeouts) | Use standalone [`threadify-otel`](/opentelemetry) (`threadify otel install`) |
+| **Python** | Python 3.10+ (`asyncio`; snake_case methods; timeouts in seconds) | Use standalone [`threadify-otel`](/opentelemetry) (`threadify otel install`) |
 
 ## 2. Connect
 

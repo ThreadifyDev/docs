@@ -154,9 +154,12 @@ threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --yes
 | Command | Flags | Purpose |
 | --- | --- | --- |
 | `threadify teams list` | `--include-deleted`, `--json` | Lists team IDs, slugs, and status for `--team` flags. |
-| `threadify otel-operations get` | `--team` | Prints your team's OpenTelemetry operations list as JSON, with its `revision`. |
-| `threadify otel-operations set` | `--file operations.json`, `--team` | Saves ticked rows (`--file -` for stdin). Accepts the edited `get` output or `revision` + `rows` + `advanced`; `409` if someone saved in between. |
-| `threadify otel-operations preview` | `--file operations.json`, `--team` | Shows up to how many threads a day a selection would create, without saving. |
+| `threadify otel install` | `--version`, `--dir` | Downloads and verifies the standalone `threadify-otel` collector binary. |
+| `threadify otel init` | `--config`, `--force` | Writes a starter `threadify-otel.yaml` policy file. |
+| `threadify otel validate` | `--config` | Validates `threadify-otel.yaml` without starting the receiver. |
+| `threadify otel start` | `--config`, `--engine-url`, `--api-key` | Starts the local `threadify-otel` OTLP/gRPC & OTLP/HTTP bridge. |
+| `threadify otel operations` | `--admin`, `--json` | Lists operations observed by a running `threadify-otel` instance (last 24h). |
+| `threadify otel status` | `--admin`, `--json` | Prints health, Engine WebSocket status, and span counters from a running `threadify-otel` instance. |
 | `threadify ai status` | `--json` | Shows Engine AI gateway configuration status. |
 | `threadify ai set` | `--enabled`, `--base-url`, `--model`, `--api-key-stdin`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Configures the Engine's AI assistant provider. |
 | `threadify ai test` | `--base-url`, `--model`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Tests connectivity to the AI provider. |
