@@ -90,7 +90,7 @@ All step triggers (`on` for non-`$` step names, `before`, and `after.step`) supp
 
 | Option | Type | When it runs |
 | --- | --- | --- |
-| `on` | `OnTrigger \| OnTrigger[]` | When a matching step lands (exact name or glob), on a [thread event](#thread-events), or on a [workflow event](#workflow-events). |
+| `on` | `OnTrigger \| OnTrigger[]` | When a matching step lands (exact name or glob), on a [thread event](#thread-events), or on a [job event](#job-events). |
 | `before` | `string \| string[]` | Before a matching step executes, when your code calls `can`. Step names or glob patterns only (no `$` events). |
 | `after` | `Duration \| { step?, status?, wait }` | After `wait` (`100ms`–`7d` using `ms`, `s`, `m`, `h`, `d`) from thread start, or after a matching `step` (name, array, or glob) lands with `status` (default `"success"`, `"*"` for any) while the thread is still active. |
 
@@ -107,17 +107,17 @@ Use `$`-prefixed thread events in `on` to react to thread lifecycle transitions:
 | `"$thread.*"` | The thread ended in any terminal status (`trigger === "thread_end"`, inspect `thread.status`). Does **not** fire on start. |
 
 - Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["send_receipt", "$thread.completed"]`.
-- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerWorkflow(...)` to launch a [hosted workflow](/core-concepts/hosted-workflows), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
+- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerJob(...)` to launch a [hosted job](/core-concepts/hosted-jobs), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
 
-### Workflow events
+### Job events
 
-When a [hosted workflow](/core-concepts/hosted-workflows) started by `ctx.triggerWorkflow(...)` finishes for good (after any retries), use `$workflow.*` events in `on` to inspect `ctx.workflow`:
+When a [hosted job](/core-concepts/hosted-jobs) started by `ctx.triggerJob(...)` finishes for good (after any retries), use `$job.*` events in `on` to inspect `ctx.job`:
 
 | Event | When it runs |
 | --- | --- |
-| `"$workflow.completed"` | Every step in the workflow succeeded. |
-| `"$workflow.failed"` | The workflow failed after its final automatic retry. |
-| `"$workflow.*"` | Either terminal outcome (check `ctx.workflow.status`). |
+| `"$job.completed"` | Every step in the job succeeded. |
+| `"$job.failed"` | The job failed after its final automatic retry. |
+| `"$job.*"` | Either terminal outcome (check `ctx.job.status`). |
 
 ## Step scope & enums
 
@@ -140,15 +140,15 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | Member | Type / Signature | Details |
 | --- | --- | --- |
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
-| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$workflow.*`, and thread-start `after`. |
-| `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "workflow"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"workflow"` for `$workflow.*`). |
-| `workflow` | `WorkflowOutcome \| null` | Finished run details (`name`, `runId`, `version`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`) for `$workflow.*` rules; `null` otherwise. |
+| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
+| `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
+| `job` | `JobOutcome \| null` | Finished run details (`name`, `runId`, `version`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`) for `$job.*` rules; `null` otherwise. |
 | `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
 | `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
 | `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects) and records a coalesced denial on the thread. **`before` rules only.** |
-| `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Declares what the next step should be (`mode`: `threadify.GUIDED` default or `threadify.STRICT`). Cleared automatically when a matching step succeeds; re-running the same rule replaces its prior expectation. Allowed in `on` (step, `$thread.started`, `$workflow.*`), `after`, and `before` rules; disallowed in terminal `$thread.*` rules. |
-| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before`, `$thread.*`, and `$workflow.*`). Combinable with `violate()`. |
-| `triggerWorkflow(name, input?)` | `<W extends KnownWorkflowName>(W, WorkflowInputFor<W>?) => void` | Triggers a [hosted workflow](/core-concepts/hosted-workflows) asynchronously (non-blocking) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$workflow.*` rules; disallowed in `before` rules. A shared rule's `triggerWorkflow` call for the owning team's workflow is skipped on an importer's thread because the owning team isn't on the thread. `threadify rule setup` generates `.threadify/types/rulebook-workflows.d.ts` for workflow name autocomplete. |
+| `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Declares what the next step should be (`mode`: `threadify.GUIDED` default or `threadify.STRICT`). Cleared automatically when a matching step succeeds; re-running the same rule replaces its prior expectation. Allowed in `on` (step, `$thread.started`, `$job.*`), `after`, and `before` rules; disallowed in terminal `$thread.*` rules. |
+| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before`, `$thread.*`, and `$job.*`). Combinable with `violate()`. |
+| `triggerJob(name, input?)` | `<W extends KnownJobName>(W, JobInputFor<W>?) => void` | Triggers a [hosted job](/core-concepts/hosted-jobs) asynchronously (non-blocking) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$job.*` rules; disallowed in `before` rules. A shared rule's `triggerJob` call for the owning team's job is skipped on an importer's thread because the owning team isn't on the thread. `threadify rule setup` generates `.threadify/types/rulebook-jobs.d.ts` for job name autocomplete. |
 
 ## Thread & Step API
 

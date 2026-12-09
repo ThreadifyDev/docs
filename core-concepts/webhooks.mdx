@@ -5,7 +5,7 @@ description: Author provider-agnostic TypeScript webhook handlers (@threadify/we
 
 Inbound webhook handlers are small, synchronous TypeScript files under `threadify/webhooks/*.webhook.ts` using `@threadify/webhooks`. They translate external provider webhook deliveries (from [Fused](/connectors#fused) today, and additional providers like Nango in the future) into structured Threadify thread steps.
 
-Inbound webhooks **never trigger workflows directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-contracts) decide whether to record violations, close threads, or call `ctx.triggerWorkflow(...)`.
+Inbound webhooks **never trigger jobs directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-contracts) decide whether to record violations, close threads, or call `ctx.triggerJob(...)`.
 
 ## Design rules
 

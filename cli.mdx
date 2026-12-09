@@ -63,7 +63,7 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
 | `threadify rule init <name>` | `--dir threadify/rulebooks`, `--json` | Scaffolds `<name>.rulebook.ts` locally (offline; never overwrites). |
-| `threadify rule setup` | `--dir .` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-workflows.d.ts`, and `tsconfig.json`. |
+| `threadify rule setup` | `--dir .` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, and `tsconfig.json`. |
 | `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
 | `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
 | `threadify rule test <file>` | `--contract`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads and warns on deprecated imports. |
@@ -101,20 +101,20 @@ Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto
 | `threadify profiles get` | `--id ID` or `--type NAME --ref-value VAL` | Fetches a single profile and its metrics. |
 | `threadify profiles history` | `--id ID`, `--limit`, `--offset` | Lists threads linked to a profile. |
 
-## Hosted Workflows (`threadify workflow`)
+## Hosted Jobs (`threadify job`)
 
-Compiles TypeScript workflows (`@threadify/workflows`) locally via embedded `esbuild` and installs `.threadify/workflows.d.ts` plus `.threadify/types/fused-operations.d.ts` (when a [Fused App](/connectors#fused) is connected) and refreshes `.threadify/types/rulebook-workflows.d.ts`.
+Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and installs `.threadify/jobs.d.ts` plus `.threadify/types/fused-operations.d.ts` (when a [Fused App](/connectors#fused) is connected) and refreshes `.threadify/types/rulebook-jobs.d.ts`.
 
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
-| `threadify workflow init [name]` | `--dir threadify/workflows`, `--team <slug>`, `--json` | Scaffolds `<name>.workflow.ts` and installs workflow + Fused operation types. Omit `<name>` to refresh types in-place. |
-| `threadify workflow pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads workflow definition(s) from the Engine. |
-| `threadify workflow diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against remote version, or two remote versions. |
-| `threadify workflow test <file>` | `--thread-id`, `--event`, `--step`, `--contract`, `--payload JSON`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file>`, `--live-fused`, `--json` | Dry-runs the workflow in QuickJS; simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
-| `threadify workflow sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.workflow.ts` file(s) (`draft` unless `--publish`). |
-| `threadify workflow publish <name>` | `--version N`, `--json` | Promotes an existing draft workflow version to `live`. |
-| `threadify workflow runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists workflow runs and checkpointed step outcomes. |
-| `threadify workflow graph` | `--contract <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerWorkflow` → workflow → step edges and warnings. |
+| `threadify job init [name]` | `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` and installs job + Fused operation types. Omit `<name>` to refresh types in-place. |
+| `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |
+| `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against remote version, or two remote versions. |
+| `threadify job test <file>` | `--thread-id`, `--event`, `--step`, `--contract`, `--payload JSON`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file>`, `--live-fused`, `--json` | Dry-runs the job in QuickJS; simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
+| `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
+| `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft job version to `live`. |
+| `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
+| `threadify job graph` | `--contract <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerJob` → job → step edges and warnings. |
 
 ## Inbound Webhooks (`threadify webhook`)
 

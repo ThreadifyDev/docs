@@ -62,7 +62,7 @@
     {
       "group": "React to workflows",
       "pages": [
-        "core-concepts/hosted-workflows",
+        "core-concepts/hosted-jobs",
         "core-concepts/execution-waits",
         "core-concepts/notifications/subscribing",
         "core-concepts/notifications/handling",
@@ -129,6 +129,10 @@
     "maintainOrder": true
   },
   "redirects": [
+    {
+      "source": "/core-concepts/hosted-workflows",
+      "destination": "/core-concepts/hosted-jobs"
+    },
     {
       "source": "/core-concepts/access-levels",
       "destination": "/things-to-know/access-levels"

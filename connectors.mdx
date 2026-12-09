@@ -16,7 +16,7 @@ description: Connect OpenTelemetry, web apps, external providers (Fused), and in
 
 Connecting a **Fused Engine App** (`/u/connectors/providers/fused`) unlocks both:
 
-1. **Outbound workflow calls (`ctx.fused`)**: Invoke any operation exposed by your Fused App from [hosted workflows](/core-concepts/hosted-workflows) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
+1. **Outbound job calls (`ctx.fused`)**: Invoke any operation exposed by your Fused App from [hosted jobs](/core-concepts/hosted-jobs) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
 2. **Inbound webhook streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress) straight into [`@threadify/webhooks`](/core-concepts/webhooks) handlers with typed `event.body` schemas from OpenAPI 3.1 `webhooks`.
 
 ### Connecting a Fused App
@@ -39,5 +39,5 @@ From the **Actions** menu on `/u/connectors/providers/fused`, administrators can
 
 When connected, Threadify caches the Fused App's OpenAPI 3.1 document and projects two TypeScript declaration files automatically via the CLI:
 
-- `.threadify/types/fused-operations.d.ts` (via `threadify workflow init`) — types `ctx.fused(operation, input)` calls in `@threadify/workflows`.
+- `.threadify/types/fused-operations.d.ts` (via `threadify job init`) — types `ctx.fused(operation, input)` calls in `@threadify/jobs`.
 - `.threadify/types/webhook-events.d.ts` (via `threadify webhook init` from `GET /v1/webhooks/types`) — projects OpenAPI 3.1 top-level `webhooks` (covering both explicit selections and `webhook_select_all: true`) into `@threadify/webhooks` `WebhookEvents` with typed `event.body` interfaces.
