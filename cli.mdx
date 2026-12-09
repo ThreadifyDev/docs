@@ -54,7 +54,7 @@ threadify whoami
 | Config path | — | `THREADIFY_CLI_CONFIG` | Env → `$XDG_CONFIG_HOME/threadify/cli.yaml` → `~/.config/threadify/cli.yaml` |
 | Timeout | `--timeout 30s` | — | Default `30s` |
 | Non-interactive | `--no-input` | `CI=true` | Disables prompts |
-| Input / Output | `--file -`, `--json` | — | `--file -` reads stdin. Errors print to stderr and exit non-zero. |
+| Input / Output | `--file -`, `--json`, `--verbose` | — | `--file -` reads stdin. Output is readable text; `--json` prints the full result as JSON for scripts (`graphql` always prints JSON). `--verbose` shows editor-setup details. Errors print to stderr and exit non-zero. |
 
 ## Rulebooks (`threadify rule`)
 
@@ -110,7 +110,7 @@ Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and 
 | `threadify job init [name]` | `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` and installs job + Fused operation types. Omit `<name>` to refresh types in-place. |
 | `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |
 | `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against remote version, or two remote versions. |
-| `threadify job test <file>` | `--thread-id`, `--event`, `--step`, `--contract`, `--payload JSON`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file>`, `--live-fused`, `--json` | Dry-runs the job in QuickJS; simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
+| `threadify job test <file>` | `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file-or-json>`, `--live-fused`, `--json` | Dry-runs the job in QuickJS; simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
 | `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
 | `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft job version to `live`. |
 | `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
