@@ -27,7 +27,7 @@ const res = await fetch(`${engineUrl}/v1/browser-tokens`, {
   },
   body: JSON.stringify({
     origin: 'https://app.example.com',
-    actions: ['startThread', 'recordThreadEvent', 'recordBrowserAction', 'can', 'waitFor'],
+    actions: ['startThread', 'recordThreadEvent', 'can', 'waitFor'],
     thread_keys: [`order:${orderId}`],
     thread_ids: [],
     ttl_seconds: 300,
@@ -55,66 +55,59 @@ await thread.step('order_placed').addContext({ orderId }).success();
 | Grant field | Constraint |
 | --- | --- |
 | `origin` | Required. Must match the Engine origin or `THREADIFY_BROWSER_ORIGINS`. |
-| `actions` | Allowlist: `startThread`, `recordThreadEvent`, `recordBrowserAction`, `can`, `waitFor`, `addRefs`, `closeThread`, `threadEnd`. |
+| `actions` | Allowlist: `startThread`, `recordThreadEvent`, `can`, `waitFor`, `addRefs`, `closeThread`, `threadEnd`. |
 | `thread_keys` | Up to `32` keys allowed to create or resume (required when `actions` includes `startThread`). |
 | `thread_ids` | Up to `32` existing thread IDs the grant may write to. |
 | `ttl_seconds` | `1` to `300` seconds. The SDK automatically renews before expiry via `getAccessToken`. |
 
 The Engine rejects `/v1/browser-tokens` requests that include a browser `Origin` header or use a human API key. Browser WebSockets require `https://` (`wss://`) outside loopback.
 
-## Auto-capture & action mappings
+## Recording steps
 
-Capture DOM `click`, `submit`, and `change` events inside explicit scopes, or record actions manually:
+Every browser step is declared in your code, the same way as the server SDKs. There's nothing to map in the dashboard, and the browser never records anything you didn't ask for.
 
 <CodeGroup>
-```javascript Scoped auto-capture
+```javascript JavaScript
+await thread.step('order_placed').addContext({ orderId }).success();
+```
+
+```html Marked elements
+<button data-threadify-step="order_placed" data-threadify-context-order-id="ORD-12345">
+  Place order
+</button>
+
+<form data-threadify-step="address_submitted">
+  <input name="postcode" data-threadify-context="postcode" />
+</form>
+```
+
+```javascript Auto capture for marked elements
 const capture = ThreadifyBrowser.autoCapture({ thread });
 
-const dispose = capture.scope(checkoutElement, {
-  include: ['#place-order', '#check-availability'],
-  steps: { '#place-order': 'order_placed' },
-});
+// Optional: record a component's marked elements on its own thread.
+const dispose = capture.scope(checkoutElement, { thread: checkoutThread });
 
 // On unmount / teardown
 dispose();
 capture.stop();
 ```
-
-```html Declarative HTML attributes
-<button
-  id="place-order"
-  data-threadify-step="order_placed"
-  data-threadify-context-order-id="ORD-12345"
->
-  Place order
-</button>
-<input name="postcode" data-threadify-context="postcode" />
-```
-
-```javascript Manual action capture
-const res = await thread.captureAction('shipping_quote_requested', { quoteId: 'q42' });
-// res.classification: 'mapped_step' | 'mapping_rejected' | 'free_form' | 'substep'
-```
 </CodeGroup>
 
-| Mechanism | Behavior |
+| Attribute | Behavior |
 | --- | --- |
-| `data-threadify-action="name"` | Overrides the default `eventType:id` action name. |
-| `data-threadify-step="step"` or `steps: { selector: 'step' }` | Records the mapped contract step via `thread.step(...)`; unmapped actions record as activity. |
-| `data-threadify-context-<name>` | Captures attribute values from the element or ancestors as context (`-` becomes `_`). |
-| `data-threadify-context="<name>"` | Opt-in form input capture on `submit` (`password` and `file` inputs are never read). |
-| Dashboard **Input config** | Admins can map `action=step` (or `a,b=step`) on a contract version without changing frontend code. |
+| `data-threadify-step="step"` | Records the step when the element is clicked, the form is submitted, or the field changes. Unmarked elements are ignored. |
+| `data-threadify-context-<name>` | Adds attribute values from the marked element or its ancestors as context (`-` becomes `_`). |
+| `data-threadify-context="<name>"` | Inside a marked form, adds that input's value on `submit` (`password` and `file` inputs are never read). |
 
 ## API reference
 
 | Method | Parameters | Notes |
 | --- | --- | --- |
 | `ThreadifyBrowser.connect(engineUrl, opts)` | `getAccessToken` (required), `graphqlUrl`, `serviceName`, `debug` | Connects over WSS and auto-renews grants before expiry. |
-| `ThreadifyBrowser.autoCapture(opts)` | `thread` (required), `root`, `events`, `steps`, `onRecorded`, `onError` | Opt-in DOM listener (`click`, `submit`, `change`). |
-| `capture.scope(el, opts)` | `include`, `thread`, `steps` | Scopes capture to a component root; returns a `dispose()` function. |
-| `capture.capture(name, ctx?, opts?)` | Action name, context map (`≤32` keys), options | Shorthand for `thread.captureAction(...)`. |
+| `thread.step(name)` | Step name | Same step builder as the server SDKs. |
+| `ThreadifyBrowser.autoCapture(opts)` | `thread` (required), `root`, `events`, `onRecorded`, `onError` | Listens for `click`, `submit`, and `change` on marked elements only. |
+| `capture.scope(el, opts)` | `thread` | Records a component's marked elements on its own thread; returns a `dispose()` function. |
 | `capture.stop()` | — | Removes all event listeners and clears scopes. |
-| `thread.captureAction(name, ctx?, opts?)` | Action name, context map, `{ eventType, path }` | Records UI evidence and returns `{ classification, mappedStep, stepId, message }`. |
 
 <Note>
 Browser grants cannot query GraphQL directly. To display archived history, pass a same-origin backend proxy as `graphqlUrl` that enforces user authorization. Capture persists across SPA route changes while the root stays mounted; on full page reloads, resume the same thread key.

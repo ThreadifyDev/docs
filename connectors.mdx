@@ -1,16 +1,16 @@
 ---
 title: Connectors & Fused
-description: Connect OpenTelemetry, Browser actions, external providers (Fused), and inbound webhooks from Workspace Connectors.
+description: Connect OpenTelemetry, web apps, external providers (Fused), and inbound webhooks from Workspace Connectors.
 ---
 
-**Connectors** (`/u/connectors`) is where external systems connect into Threadify. The page stays organized into four functional tabs regardless of how many external providers you connect:
+**Connectors** (`/u/connectors`) is where external systems connect into Threadify. The page stays organized into three functional tabs regardless of how many external providers you connect, plus a page for inbound webhooks:
 
 | Tab | Path | Purpose |
 | --- | --- | --- |
-| **OpenTelemetry** | `/u/connectors?tab=opentelemetry` | Configure OTLP/HTTP trace ingestion filters and correlation rules ([OpenTelemetry](/opentelemetry)). |
-| **Browser** | `/u/connectors?tab=browser` | Map user actions in web apps onto rulebook steps ([Browser SDK](/core-concepts/browser)). |
+| **OpenTelemetry** | `/u/connectors?tab=opentelemetry` | Your team's list of operations sent to `/v1/traces`: tick what becomes steps, rename steps, and pick a thread key attribute ([OpenTelemetry](/opentelemetry#choose-whats-captured)). |
+| **Browser** | `/u/connectors?tab=browser` | How to connect a web app. Browser steps are declared in your code ([Browser SDK](/core-concepts/browser)), so there is nothing to configure here. |
 | **Providers** | `/u/connectors?tab=providers` | Catalog of external integration intermediaries (such as **Fused**, with additional providers like Nango planned). Clicking a provider opens its dedicated details page (`/u/connectors/providers/:provider`). |
-| **Webhooks** | `/u/connectors?tab=webhooks` | Provider-agnostic view of all synced [`@threadify/webhooks`](/core-concepts/webhooks) handlers, connected event sources, available events, and emergency Pause/Resume controls. |
+| **Inbound webhooks** (page) | `/u/connectors/webhooks` | Provider-agnostic view of all synced [`@threadify/webhooks`](/core-concepts/webhooks) handlers, connected event sources, available events, and emergency Pause/Resume controls. |
 
 ## Fused
 

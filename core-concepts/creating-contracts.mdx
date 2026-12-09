@@ -16,6 +16,9 @@ Manage rulebooks from your repository with the [Threadify CLI](/cli):
 | `threadify rule diff [file]` | Diffs local code against the live or pinned Engine version. |
 | `threadify rule sync [file \| dir]` | Compiles and uploads a new immutable `draft` version (`--publish` goes `live`). |
 | `threadify rule pull [name]` | Downloads rulebooks from the Engine into your repository. |
+| `threadify rule share <name>` | Shares a rulebook with specific teams (`--teams`), every team (`--engine`, admin-only), or makes it `--private`. |
+| `threadify rule deprecate <name>` | Marks or clears a deprecation notice (`--message`, optional `--date YYYY-MM-DD`, or `--clear`). |
+| `threadify rule delete <name>` | Deletes a rulebook or `--version N` (refused while active importers exist). |
 
 ```sh
 threadify rule init refund_review
@@ -109,17 +112,21 @@ export default rulebook(
 
 | Primitive | Runs when | Actions |
 | --- | --- | --- |
-| `before` | Your code calls [`can`](/core-concepts/execution-waits) | `deny(msg)` blocks the step; `violate(...)` records a violation |
-| `on` (step) | A matching step lands on the thread | `violate(msg, opts?)`, `closeThread(reason?, { status? })`, `triggerWorkflow(name, input?)` |
-| `after` | A delay (`100ms`–`7d`) elapses from thread start or a step while active | `violate(msg, opts?)`, `closeThread(reason?, { status? })`, `triggerWorkflow(name, input?)` |
+| `before` | Your code calls [`can`](/core-concepts/execution-waits) (supports exact names and `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation |
+| `on` (`$thread.started`) | Thread is created | `next(steps, { mode?, reason? })` sets initial expected next step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` |
+| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerWorkflow(name, input?)` |
+| `after` | A delay (`100ms`–`7d`) elapses from thread start or a matching step while active | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerWorkflow(name, input?)` |
 | `on` (`$thread.*`) | Thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerWorkflow(name, input?)` |
-| `on` (`$workflow.*`) | A triggered [hosted workflow](/core-concepts/hosted-workflows) finishes (`"$workflow.completed"`, `"$workflow.failed"`, `"$workflow.*"`) | `violate(msg, opts?)`, `triggerWorkflow(name, input?)` |
+| `on` (`$workflow.*`) | A triggered [hosted workflow](/core-concepts/hosted-workflows) finishes (`"$workflow.completed"`, `"$workflow.failed"`, `"$workflow.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `triggerWorkflow(name, input?)` |
+| `steps` (`RulebookOptions`) | Before any step enters the thread or runs `can` | Restricts allowed steps (`threadify.ALL`, `threadify.DECLARED`, or glob list), drops noisy steps (`ignore` / `onUnknown: threadify.IGNORE` into capped `omittedSteps`), or rejects unlisted steps (`onUnknown: threadify.DENY`) |
 | `maxDuration` | Thread stays active longer than `100ms`–`7d` | Engine records a timeout violation and auto-closes the thread to `"closed"` |
 
-## Versioning & team ownership
+## Versioning, sharing & team ownership
 
 - **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote to `testing` or `live` in **Rulebooks**, via API, or with `--publish`). Active threads stay pinned to their starting version.
-- **Shared rulebooks:** Pass `{ imports: ["payments", "fraud@3"] }` to `rulebook(...)` to reuse rules across processes.
+- **Shared rulebooks:** Pass `{ imports: ["payments", "fraud@3"] }` to `rulebook(...)` to reuse rules across processes. Cross-team imports require the imported rulebook to be shared (`teams` or admin-only `engine`; default is `private`). Sharing grants read-only access for imports and backtesting only — it never grants thread visibility, never changes who acts, and shared-rule `ctx.triggerWorkflow` calls for owning-team workflows are skipped on importer threads.
+- **Deprecation & unsharing:** Owners (or admins) can deprecate a rulebook (`threadify rule deprecate` or in the dashboard) with a notice and optional date before unsharing. Unsharing (or narrowing sharing) blocks new threads and publishing for teams that lost access until they remove the import, while threads already running finish cleanly.
+- **Delete protection:** A rulebook (or version) cannot be deleted while any active importer (`live`, `testing`, or `draft`) still imports it (`409 rulebook_has_importers`); remove the imports first.
 - **Team scope:** Non-admins sync into their own team; admins default to **Default** unless passing `--team <slug>`.
 - **Moving teams:** Threads inherit both the starting service's team and the rulebook's team. Admins can reassign a rulebook via **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
 

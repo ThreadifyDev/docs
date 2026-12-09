@@ -66,8 +66,11 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | `threadify rule setup` | `--dir .` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-workflows.d.ts`, and `tsconfig.json`. |
 | `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
 | `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
-| `threadify rule test <file>` | `--contract`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--json` | Backtests rulebook against historical threads. |
-| `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
+| `threadify rule test <file>` | `--contract`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads and warns on deprecated imports. |
+| `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
+| `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports; previews active importers before narrowing/unsharing. |
+| `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--clear`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
+| `threadify rule delete <name>` | `--version N`, `--yes`, `--json` | Deletes a rulebook or version; refused with active importers list while imported. |
 
 ```sh
 # Typical CI pipeline (requires `ci_deployer` or admin role for --publish)
@@ -151,9 +154,9 @@ threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --yes
 | Command | Flags | Purpose |
 | --- | --- | --- |
 | `threadify teams list` | `--include-deleted`, `--json` | Lists team IDs, slugs, and status for `--team` flags. |
-| `threadify ingestion-rules get` | — | Prints OTLP span keep/drop rules as JSON. |
-| `threadify ingestion-rules set` | `--file rules.json` | Updates OTLP ingestion rules (`--file -` for stdin). |
-| `threadify ingestion-rules preview` | `--file preview.yaml` | Tests span rules without saving. |
+| `threadify otel-operations get` | `--team` | Prints your team's OpenTelemetry operations list as JSON, with its `revision`. |
+| `threadify otel-operations set` | `--file operations.json`, `--team` | Saves ticked rows (`--file -` for stdin). Accepts the edited `get` output or `revision` + `rows` + `advanced`; `409` if someone saved in between. |
+| `threadify otel-operations preview` | `--file operations.json`, `--team` | Shows up to how many threads a day a selection would create, without saving. |
 | `threadify ai status` | `--json` | Shows Engine AI gateway configuration status. |
 | `threadify ai set` | `--enabled`, `--base-url`, `--model`, `--api-key-stdin`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Configures the Engine's AI assistant provider. |
 | `threadify ai test` | `--base-url`, `--model`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Tests connectivity to the AI provider. |

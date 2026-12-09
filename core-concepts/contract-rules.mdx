@@ -7,28 +7,41 @@ Rulebooks are TypeScript files importing `@threadify/rules`, compiled locally by
 
 ## Rulebook & rule definitions
 
-Export a default `rulebook(name, rules, options?)` containing one or more rules from `buildRule(name, options)`, an `imports` entry, or `maxDuration`.
+Export a default `rulebook(name, rules, options?)` containing one or more rules from `buildRule(name, options)`, an `imports` entry, `maxDuration`, or a `steps` scope.
 
 | Function / Option | Type | Description |
 | --- | --- | --- |
 | `rulebook(name, rules, options?)` | `Rulebook` | Declares a rulebook with unique rule names. |
-| `options.imports` | `(string \| { name, version? })[]` | Up to 16 shared rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. |
+| `options.imports` | `(string \| { name, version? })[]` | Up to 16 rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. Cross-team imports require the imported rulebook to be shared with the importing rulebook's owning team (`teams` or `engine`). |
 | `options.maxDuration` | `Duration` (`100ms`–`7d`) | Max active thread lifetime (e.g. `"30m"`, `"24h"`, `"7d"`). When exceeded, the Engine records a timeout violation and auto-closes the thread with status `"closed"`. |
+| `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](#step-scope-enums). |
 | `buildRule(name, options)` | `Rule` | Defines a single check with at least one trigger (`on`, `before`, or `after`). |
 | `options.description` | `string` | Plain-English summary shown in the dashboard and violation details. |
 | `options.severity` | `"critical" \| "major" \| "minor" \| "warning" \| "info"` | Default violation severity (defaults to `"major"`). |
 | `options.check(ctx)` | `(ctx: CheckContext) => void` | Synchronous evaluation function. |
 
 ```ts
-import { rulebook, buildRule } from "@threadify/rules";
+import { rulebook, buildRule, threadify } from "@threadify/rules";
 
 export default rulebook(
   "payment_processing",
   [
+    buildRule("Initial step", {
+      on: "$thread.started",
+      check({ next }) {
+        next("identity_verified", {
+          mode: threadify.STRICT,
+          reason: "Identity must be verified first",
+        });
+      },
+    }),
     buildRule("Charge requires verified identity", {
       before: "charge",
-      check({ thread, deny }) {
-        if (!thread.succeeded("identity_verified")) deny("identity_verified must succeed first");
+      check({ thread, deny, next }) {
+        if (!thread.succeeded("identity_verified")) {
+          deny("identity_verified must succeed first");
+          next("identity_verified", { reason: "Verify identity before charging" });
+        }
       },
     }),
     buildRule("Positive charge amount", {
@@ -50,29 +63,48 @@ export default rulebook(
         }
       },
     }),
+    buildRule("Circuit breaker after 3 denials", {
+      before: "*",
+      check({ thread, deny }) {
+        if (thread.denialCount() >= 3) {
+          deny("Blocked after 3 denied attempts on this thread");
+        }
+      },
+    }),
   ],
-  { imports: ["fraud@3"], maxDuration: "24h" }
+  {
+    imports: ["fraud@3"],
+    maxDuration: "24h",
+    steps: {
+      allow: threadify.DECLARED,
+      ignore: ["llm.*", "debug.*"],
+      onUnknown: threadify.DENY,
+    },
+  }
 );
 ```
 
 ## Triggers
 
+All step triggers (`on` for non-`$` step names, `before`, and `after.step`) support exact names as well as `*` (zero or more characters) and `?` (one character) glob patterns such as `"mcp:stripe:*"` or `"*"`.
+
 | Option | Type | When it runs |
 | --- | --- | --- |
-| `on` | `OnTrigger \| OnTrigger[]` | When a listed step lands, on a [thread event](#thread-events), or on a [workflow event](#workflow-events). |
-| `before` | `string \| string[]` | Before a listed step executes, when your code calls `can`. Step names only. |
-| `after` | `Duration \| { step?, status?, wait }` | After `wait` (`100ms`–`7d` using `ms`, `s`, `m`, `h`, `d`) from thread start, or after `step` lands with `status` (default `"success"`, `"*"` for any) while the thread is still active. |
+| `on` | `OnTrigger \| OnTrigger[]` | When a matching step lands (exact name or glob), on a [thread event](#thread-events), or on a [workflow event](#workflow-events). |
+| `before` | `string \| string[]` | Before a matching step executes, when your code calls `can`. Step names or glob patterns only (no `$` events). |
+| `after` | `Duration \| { step?, status?, wait }` | After `wait` (`100ms`–`7d` using `ms`, `s`, `m`, `h`, `d`) from thread start, or after a matching `step` (name, array, or glob) lands with `status` (default `"success"`, `"*"` for any) while the thread is still active. |
 
 ### Thread events
 
-Use `$`-prefixed thread events in `on` to validate final thread state:
+Use `$`-prefixed thread events in `on` to react to thread lifecycle transitions:
 
 | Event | When it runs |
 | --- | --- |
-| `"$thread.completed"` | The thread was completed. |
-| `"$thread.cancelled"` | The thread was cancelled. |
-| `"$thread.closed"` | The thread was auto-closed (`maxDuration`) or closed by `closeThread()`. |
-| `"$thread.*"` | The thread ended in any terminal status (inspect `thread.status`). |
+| `"$thread.started"` | The thread was just created (`trigger === "thread_start"`). Ideal for inspecting `thread.refs` / `thread.tags` and setting initial `ctx.next(...)` steps. |
+| `"$thread.completed"` | The thread was completed (`trigger === "thread_end"`). |
+| `"$thread.cancelled"` | The thread was cancelled (`trigger === "thread_end"`). |
+| `"$thread.closed"` | The thread was auto-closed (`maxDuration`) or closed by `closeThread()` (`trigger === "thread_end"`). |
+| `"$thread.*"` | The thread ended in any terminal status (`trigger === "thread_end"`, inspect `thread.status`). Does **not** fire on start. |
 
 - Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["send_receipt", "$thread.completed"]`.
 - Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerWorkflow(...)` to launch a [hosted workflow](/core-concepts/hosted-workflows), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
@@ -87,19 +119,36 @@ When a [hosted workflow](/core-concepts/hosted-workflows) started by `ctx.trigge
 | `"$workflow.failed"` | The workflow failed after its final automatic retry. |
 | `"$workflow.*"` | Either terminal outcome (check `ctx.workflow.status`). |
 
+## Step scope & enums
+
+Import the frozen `threadify` enum namespace from `"@threadify/rules"` for rulebook step scoping and `ctx.next(...)` modes. Raw strings (such as `"declared"`, `"deny"`, or `"strict"`) are rejected at compile/evaluation time to prevent typos.
+
+| Enum constant | Used in | Meaning |
+| --- | --- | --- |
+| `threadify.ALL` | `steps.allow` | Allow any step name on the thread (default when `steps.allow` is omitted). |
+| `threadify.DECLARED` | `steps.allow` | Auto-derive allowed patterns from all `on`, `before`, and `after.step` triggers across this rulebook and its `imports` (bare `"*"` catch-all triggers are excluded so a `before: "*"` guard does not widen the allowlist). |
+| `threadify.DENY` | `steps.onUnknown` | Reject steps outside `steps.allow` (default when `allow` is restricted): `can()` denies with rule `"$steps.allow"`, direct step recording returns `code: "step_not_allowed"`, and both record a coalesced denial. |
+| `threadify.IGNORE` | `steps.onUnknown` | Drop steps outside `steps.allow` at ingest (returns `code: "step_omitted"`) and increment the thread's capped `omittedSteps` counter map instead of writing step rows. |
+| `threadify.GUIDED` | `ctx.next(..., { mode })` | Advisory next-step guidance (default): surfaces on `thread.nextSteps`, `can()` responses, and GraphQL without blocking other steps. |
+| `threadify.STRICT` | `ctx.next(..., { mode })` | Enforced next step: the very next non-ignored step in the thread **must** match one of the declared `next(...)` patterns (`can()` denies with `"$next.strict"`, direct recording returns `code: "unexpected_next_step"`, and both record a coalesced denial). |
+
+- **`steps.ignore`** (`readonly string[]`): Evaluated first. Matching steps are always dropped at ingest and counted in `omittedSteps` (capped at 32 distinct step names, with overflow rolled into `"_other"`), avoiding ledger bloat from noisy agent or OpenTelemetry spans.
+- **Denied attempts (`thread.denials`):** Every denied `can()` call (and rejected disallowed/out-of-order step) is stored separately from `thread.steps` with consecutive identical `(step, rule, actor)` attempts coalesced (`count`, `firstAt`, `lastAt`), and exposed in GraphQL via `Thread.denials`, `Thread.omittedSteps`, and `Thread.nextSteps`.
+
 ## CheckContext
 
 | Member | Type / Signature | Details |
 | --- | --- | --- |
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$workflow.*`, and thread-start `after`. |
-| `trigger` | `"step" \| "before" \| "thread_end" \| "after" \| "workflow"` | Trigger kind (`"thread_end"` for `$thread.*`, `"workflow"` for `$workflow.*`). |
+| `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "workflow"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"workflow"` for `$workflow.*`). |
 | `workflow` | `WorkflowOutcome \| null` | Finished run details (`name`, `runId`, `version`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`) for `$workflow.*` rules; `null` otherwise. |
 | `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
 | `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
-| `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects). **`before` rules only.** |
+| `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects) and records a coalesced denial on the thread. **`before` rules only.** |
+| `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Declares what the next step should be (`mode`: `threadify.GUIDED` default or `threadify.STRICT`). Cleared automatically when a matching step succeeds; re-running the same rule replaces its prior expectation. Allowed in `on` (step, `$thread.started`, `$workflow.*`), `after`, and `before` rules; disallowed in terminal `$thread.*` rules. |
 | `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before`, `$thread.*`, and `$workflow.*`). Combinable with `violate()`. |
-| `triggerWorkflow(name, input?)` | `<W extends KnownWorkflowName>(W, WorkflowInputFor<W>?) => void` | Triggers a [hosted workflow](/core-concepts/hosted-workflows) asynchronously (non-blocking) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$workflow.*` rules; disallowed in `before` rules. `threadify rule setup` generates `.threadify/types/rulebook-workflows.d.ts` for workflow name autocomplete. |
+| `triggerWorkflow(name, input?)` | `<W extends KnownWorkflowName>(W, WorkflowInputFor<W>?) => void` | Triggers a [hosted workflow](/core-concepts/hosted-workflows) asynchronously (non-blocking) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$workflow.*` rules; disallowed in `before` rules. A shared rule's `triggerWorkflow` call for the owning team's workflow is skipped on an importer's thread because the owning team isn't on the thread. `threadify rule setup` generates `.threadify/types/rulebook-workflows.d.ts` for workflow name autocomplete. |
 
 ## Thread & Step API
 
@@ -108,8 +157,13 @@ When a [hosted workflow](/core-concepts/hosted-workflows) started by `ctx.trigge
 | `id`, `contract`, `status`, `startedAt` | `string` | Thread identity, rulebook name, status, and ISO 8601 start time. |
 | `parentId` | `string \| null` | Linked parent thread ID from `linkedThread:parent`, or `null`. |
 | `refs`, `tags`, `steps` | `Record`, `string[]`, `Step[]` | External refs, tags, and recorded steps (oldest first). |
+| `denials` | `readonly StepDenial[]` | Coalesced denied `can` / disallowed step attempts (`step`, `rule`, `message`, `actor`, `count`, `firstAt`, `lastAt`), oldest first. |
+| `omittedSteps` | `Readonly<Record<string, number>>` | Capped counter map of ignored/omitted steps (max 32 keys + `"_other"`). |
+| `nextSteps` | `readonly ExpectedNextStep[]` | Active `ctx.next(...)` expectations (`steps`, `mode`, `reason`, `rule`, `rulebook`, `setAt`). |
 | `step(name)` | `Step \| null` | Latest step with `name`, or `null`. |
 | `stepsNamed(name)` | `readonly Step[]` | All steps with `name`, oldest first. |
+| `stepsMatching(pattern)` | `readonly Step[]` | All steps matching a `*`/`?` glob pattern, oldest first. |
+| `denialCount(stepPattern?)` | `number` | Sum of coalesced denial counts across the thread, optionally filtered by exact step name or glob pattern. |
 | `has(name)` | `boolean` | `true` if any step with `name` was recorded. |
 | `succeeded(name)` | `boolean` | `true` if the latest step with `name` has status `"success"`. |
 | `parent()` | `Thread \| null` | Lazily loads and caches the linked parent thread. |

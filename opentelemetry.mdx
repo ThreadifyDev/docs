@@ -3,7 +3,7 @@ title: OpenTelemetry
 description: Export OpenTelemetry spans to Threadify and control how traces map to threads and steps.
 ---
 
-Export existing OpenTelemetry spans directly to your Engine—each span becomes a step, and correlated spans form one thread. Report each operation once (either as a span or as an SDK step, not both).
+Export existing OpenTelemetry spans directly to your Engine. Each captured span becomes a step, and correlated spans form one thread. For `/v1/traces`, nothing is captured until your team ticks it in **Connectors → OpenTelemetry** or marks it in code (see [Choose what's captured](#choose-whats-captured)). Report each operation once (either as a span or as an SDK step, not both).
 
 ## Setup
 
@@ -64,9 +64,9 @@ Threadify reads these resource or span attributes; all other attributes are stor
 | --- | --- |
 | `threadify.thread_token` | Signed invitation token to join another team's or partner's thread |
 | `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`) |
-| `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped) |
+| `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped); on the span itself it also marks the span |
 | `threadify.contract` | Contract to enforce (`name` or `name:version`) on thread start |
-| `threadify.step_name` | Overrides the span name when matching contract steps |
+| `threadify.step_name` | Step name for the span; on the span itself it also [marks the span](#mark-spans-in-code) so it's captured without ticking |
 | `threadify.label` | Human-readable thread label (defaults to root span name) |
 | `threadify.role` | Contract role reporting the step |
 | `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
@@ -89,7 +89,7 @@ span.setAttributes({
 | OpenTelemetry | Threadify |
 | --- | --- |
 | Correlated trace / run | Thread |
-| Span | Step (named after `threadify.step_name` or span name) |
+| Span | Step (named after the row's step name, `threadify.step_name`, or the operation shown in the list) |
 | Span event | [Sub-step](/core-concepts/sub-steps) |
 | Status `OK` or `UNSET` | `success` |
 | Status `ERROR` | `failed` |
@@ -102,7 +102,14 @@ Spans are correlated into a thread using the first matching identifier:
 2. `threadify.thread_id` — appends to an existing thread in your team (other teams fail with `invite_required`).
 3. `threadify.thread_key` — team-scoped key following [SDK thread key rules](/core-concepts/threads#thread-key-rules); interoperates with SDK calls using the same key.
 4. `workflow.run_id` — team-scoped fallback for workflow engines.
-5. Span `trace_id` — team-scoped default (the **Default** team retains legacy unscoped derivation).
+5. The ticked row's **thread key attribute** — for example `order.id = ORD-123` becomes the thread key `order:ORD-123`, so spans with the same value share a thread across traces and services.
+6. Span `trace_id` — team-scoped default (the **Default** team retains legacy unscoped derivation).
+
+Once any span in a trace resolves to a key, the whole trace is bound to that thread, so other spans in the trace follow it even without the attribute. A trace that carries several different keys (a batch job over many orders, say) isn't guessed: spans with their own key go to their own thread, and spans without one stay on a thread for the trace.
+
+<Tip>
+To tie traces into one thread, the same business identifier has to be an attribute on at least one span of every relevant trace. Otherwise mark it in code with `threadify.thread_key`, or accept one thread per trace.
+</Tip>
 
 Set `threadify.contract` on the first span (or start via [`connection.thread(key, { contract })`](/core-concepts/threads#contracted-sessions)); a conflicting contract rejects the trace. To ignore `workflow.run_id` and keep one thread per trace:
 
@@ -132,36 +139,88 @@ connection.create_span_exporter(options={"useWorkflowRunId": False})
 - **Contracted or explicit-ID/token threads:** Never auto-complete on root export; contracted threads finish when their terminal step passes.
 - **Terminal threads:** Reject further spans—only emit `threadify.run.complete: true` after all child spans have exported.
 
-## Span filtering
+## Choose what's captured
 
-Drop noisy spans in the SDK exporter before export, or at the Engine for contract-free `/v1/traces` traffic (contracted threads use contract input config instead):
+Each team picks what `/v1/traces` turns into threads in **Connectors → OpenTelemetry**. The list shows every operation your collector sends, by service, with counts from the last 24 hours:
+
+- **Nothing is captured until it's ticked.** A new team starts with an empty selection; unticked spans create no thread and no step.
+- **One row per service and operation.** The operation is the span's `http.route` (with its method) or its name, with IDs replaced by `:id` (`GET /orders/123` → `GET /orders/:id`). The same name from two services is two rows, so you can capture one and not the other.
+- **Step name:** a ticked row records the operation shown, unless you rename it. A step name set in code is kept unless the row renames it.
+- **Thread key attribute:** pick an attribute such as `order.id` from the dropdown, which shows the attribute names seen on that operation and how often. See [Choose the thread identity](#choose-the-thread-identity).
+- **Rulebook links:** each row shows the rulebooks that use its step, and the page warns when a rulebook references a step nothing produces.
+- **Preview:** before saving, the page shows *up to* how many threads a day the selection would create. It's an upper bound: thread keys and traces that hit several ticked rows make it fewer.
+- **Advanced:** exact, trailing `*` or `regex:<expr>` patterns for unmarked operations without a row. Most teams don't need them.
+
+For unticked spans the Engine keeps only counts and attribute **names**, never attribute values. Spans still count toward [input bandwidth](/plans-and-limits); strip secrets in your instrumentation or Collector. `X-Threadify-Filtered-Spans` reports how many spans each request dropped.
+
+The SDK span exporters keep their own `filters` option (exact names or a trailing `*`), applied before export:
 
 <CodeGroup>
-```javascript SDK (JavaScript)
+```javascript JavaScript
 conn.createSpanExporter({ filters: ['healthcheck', 'internal.*'] });
 ```
 
-```go SDK (Go)
+```go Go
 threadifyotel.NewSpanExporter(conn, threadifyotel.SpanExporterOptions{
 	Filters: []string{"healthcheck", "internal.*"},
 })
 ```
 
-```python SDK (Python)
+```python Python
 connection.create_span_exporter(options={"filters": ["healthcheck", "internal.*"]})
-```
-
-```sh Engine (CLI)
-threadify ingestion-rules get > rules.json
-# Edit "filters" (keep list) and "exclude" (drop list); preserve "revision"
-threadify ingestion-rules set --file rules.json
-threadify ingestion-rules preview --file preview.yaml
 ```
 </CodeGroup>
 
-- **Engine rules (Settings → Trace ingestion):** Default keeps everything (`filters: ["*"]`, `exclude: []`). A span is kept only if it matches `filters` and does not match `exclude`.
-- **Patterns:** Case-sensitive exact name, single trailing `*` prefix (`POST /graphql*`), or `regex:<expr>` (max `100` patterns per list). SDK exporter `filters` drop matching exact or trailing `*` names.
-- **Headers & billing:** `X-Threadify-Filtered-Spans` reports dropped spans per request; saves return `409` on `revision` conflict. Dropped spans still count toward [input bandwidth](/plans-and-limits), and filters never redact span attributes—strip secrets in your instrumentation or Collector.
+### Mark spans in code
+
+A span that carries `threadify.step_name` or `threadify.thread_key` on the span itself was marked on purpose: it's captured without ticking and shows in the list as **marked in code**, where you can still untick it. A span-level `threadify.thread_id`, `threadify.thread_token` or `threadify.contract` counts too. Resource-level `threadify.*` attributes apply to every span of a service and never mark spans on their own. Team scope always comes from the API key that sends the spans, never from attributes.
+
+<CodeGroup>
+```javascript JavaScript
+import { mark } from '@threadify/sdk';
+
+mark(span, 'issue_refund', { threadKey: `order:${orderId}`, context: { amount: 42 } });
+```
+
+```go Go
+import threadifyotel "github.com/ThreadifyDev/go-sdk/otel"
+
+if err := threadifyotel.Mark(span, "issue_refund", threadifyotel.MarkOptions{
+	ThreadKey: "order:" + orderID,
+	Context:   map[string]any{"amount": 42},
+}); err != nil {
+	return err
+}
+```
+
+```python Python
+from threadify import mark
+
+mark(span, "issue_refund", thread_key=f"order:{order_id}", context={"amount": 42})
+```
+</CodeGroup>
+
+`mark` sets `threadify.step_name`, and optionally `threadify.thread_key` (at most `1024` bytes) and `threadify.context.<key>`. An empty step name or thread key is an error.
+
+### From the CLI
+
+Reads use the same GraphQL query as the dashboard; saves send the `revision` you read and return `409` if someone saved in between.
+
+```sh
+threadify otel-operations get --team payments > operations.json
+# Edit "ticked", "step_name" or "thread_key_attribute" on the operations you want
+threadify otel-operations preview --file operations.json --team payments
+threadify otel-operations set --file operations.json --team payments
+```
+
+`set` and `preview` accept the `get` output as is (operations you changed, and existing rows, are saved), or a hand-written file with `revision`, `rows` and `advanced`:
+
+```yaml
+revision: "..."
+rows:
+  - { service: payments, operation: POST /refunds, ticked: true, step_name: issue_refund, thread_key_attribute: order.id }
+advanced: { include: [], exclude: [] }
+```
 
 <Note>
 Spans arrive after execution and cannot block an action. To gate an operation before it runs, ask with [`can`](/core-concepts/execution-waits) and attach `threadify.invocation_id` to the span.
