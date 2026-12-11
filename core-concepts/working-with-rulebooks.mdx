@@ -1,15 +1,15 @@
 ---
-title: Use a contract
-description: Start a thread on a contract version and check each step as you report it.
+title: Use a rulebook
+description: Start a thread on a rulebook version and check each step as you report it.
 ---
 
-Publish a rulebook such as `refund_review` from [Write a rulebook](/core-concepts/creating-contracts), then attach it when creating a thread.
+Publish a rulebook such as `refund_review` from [Write a rulebook](/core-concepts/creating-rulebooks), then attach it when creating a thread.
 
 <CodeGroup>
 ```javascript JavaScript
 const thread = await connection.thread('refund:RF-123', {
   label: 'Refund RF-123',
-  contract: 'refund_review',
+  rulebook: 'refund_review',
 });
 
 await thread.step('approval')
@@ -23,7 +23,7 @@ await thread.step('refund')
 ```go Go
 thread, err := conn.Thread(ctx, "refund:RF-123", threadify.ThreadOptions{
     Label:    "Refund RF-123",
-    Contract: "refund_review",
+    Rulebook: "refund_review",
 })
 if err != nil {
     return err
@@ -46,7 +46,7 @@ if err != nil {
 ```python Python
 thread = await connection.thread("refund:RF-123", {
     "label": "Refund RF-123",
-    "contract": "refund_review",
+    "rulebook": "refund_review",
 })
 
 await thread.step("approval").add_context({"reference": "PAY-123"}).success(
@@ -60,20 +60,20 @@ await thread.step("refund").add_context({
 </CodeGroup>
 
 - **`waitFor: true`** waits for rule evaluation and rejects if a rule is violated. Without it, the call returns as soon as the step is stored ([Recording is not the same as passing](/core-concepts/overview#recording-is-not-the-same-as-passing)).
-- **Ending the thread:** A contracted thread ends when a rule calls `closeThread(...)`, `maxDuration` elapses, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
+- **Ending the thread:** A thread with a rulebook ends when a rule calls `closeThread(...)`, `maxDuration` elapses, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
 - **Preventing side effects:** Recording checks work after the fact; call [`can`](/core-concepts/execution-waits) before taking irreversible actions.
 
 ## Choose a version
 
-| `contract` value | Behavior |
+| `rulebook` value | Behavior |
 | --- | --- |
 | `'refund_review'` | Pins to the latest `live` version when the thread is created. |
 | `'refund_review:2'` | Pins to version `2` explicitly. |
 | Omitted on resume | Reuses the thread's stored rulebook version automatically. |
 
-Active threads keep their pinned version even after newer versions are published. Passing a different contract or version when resuming a thread is rejected.
+Active threads keep their pinned version even after newer versions are published. Passing a different rulebook or version when resuming a thread is rejected.
 
-## When a step breaks the contract
+## When a step breaks a rule
 
 - **With `waitFor: true`:** The SDK call throws with the violation attached.
 - **Without `waitFor: true`:** The step is stored and flagged—inspect it in the dashboard, query [validation results](/core-concepts/data-retrieval/validation-results), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated`.

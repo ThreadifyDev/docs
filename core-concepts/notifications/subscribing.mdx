@@ -19,7 +19,7 @@ connection.subscribe('step.failed', 'payment_processed', (notification) => {
   notification.ack();
 });
 
-// Scoped to one rulebook: contract@step
+// Scoped to one rulebook: rulebook@step
 connection.subscribe('rule.violated', 'refund_review@refund', (notification) => {
   console.error('Rule broken:', notification.message);
   notification.ack();
@@ -38,7 +38,7 @@ err = conn.Subscribe(ctx, "step.failed", "payment_processed", func(n *threadify.
     n.Ack()
 })
 
-// Scoped to one rulebook: contract@step
+// Scoped to one rulebook: rulebook@step
 err = conn.Subscribe(ctx, "rule.violated", "refund_review@refund", func(n *threadify.Notification) {
     fmt.Println("Rule broken:", n.Message)
     n.Ack()
@@ -74,7 +74,7 @@ connection.subscribe("rule.violated", "refund_review@refund", on_rule_broken)
 | `rule.passed` / `rule.violated` | A step passed or broke its rulebook |
 | `step.*`, `rule.*` | Any step event, or any rule verdict |
 
-- Rulebook event aliases (`$thread.completed`, `$thread.cancelled`, `$thread.closed`, `$thread.*`) also work in `subscribe()` and `unsubscribe()` (see [thread events](/core-concepts/contract-rules#thread-events)).
+- Rulebook event aliases (`$thread.completed`, `$thread.cancelled`, `$thread.closed`, `$thread.*`) also work in `subscribe()` and `unsubscribe()` (see [thread events](/core-concepts/rulebook-rules#thread-events)).
 - Delivery is filtered by your [thread access level](/things-to-know/access-levels#thread-access-levels).
 
 ## SDK methods & notification fields
@@ -82,7 +82,7 @@ connection.subscribe("rule.violated", "refund_review@refund", on_rule_broken)
 | Operation / Field | JavaScript | Go | Python | Meaning |
 | --- | --- | --- | --- | --- |
 | Subscribe (thread) | `connection.subscribe(event, fn)` | `conn.Subscribe(ctx, event, "", fn)` | `connection.subscribe(event, fn)` | Subscribe to thread-level events |
-| Subscribe (step / rule) | `connection.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `connection.subscribe(event, step, fn)` | Subscribe to `step` or `contract@step` |
+| Subscribe (step / rule) | `connection.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `connection.subscribe(event, step, fn)` | Subscribe to `step` or `rulebook@step` |
 | Unsubscribe | `connection.unsubscribe(event, step?)` | `conn.Unsubscribe(ctx, event, step)` | `connection.unsubscribe(event, step?)` | Remove handlers for an event |
 | Acknowledge | `notification.ack()` | `n.Ack()` | `notification.ack()` | Confirm delivery so it is not resent |
 | Notification ID | `notificationId` | `NotificationID` | `notification_id` | Unique ID for deduplication |

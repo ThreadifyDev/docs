@@ -45,4 +45,4 @@ team_thread = await connection.join(thread_id=thread_id, role="logistics")
 - **Same-team shorthand:** Within one team, [`connection.thread(key, { role })`](/core-concepts/threads) is usually simpler than passing `threadId`.
 - **Per-team keys & OTel traces:** `threadKey` (`threadify.thread_key`) and OpenTelemetry trace IDs are scoped per team and never merge across teams silently. Attach another team's OTel spans by setting `threadify.thread_token` to an invitation token ([OpenTelemetry](/opentelemetry#choose-the-thread-identity)).
 
-Once joined, record steps normally; your contract role gates which steps you can report and your access level governs notifications ([Roles and access](/things-to-know/access-levels)).
+Once joined, record steps normally; your rulebook role gates which steps you can report and your access level governs notifications ([Roles and access](/things-to-know/access-levels)).

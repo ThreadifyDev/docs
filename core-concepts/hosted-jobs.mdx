@@ -7,7 +7,7 @@ Hosted jobs let Threadify execute durable, non-blocking side effects—calling e
 
 A job is extra work you ask the Engine to do. It is not how your app hears about verdicts: subscribers receive every step's validation result through the SDK, whether or not a rule triggers a job.
 
-Rulebooks remain pure, synchronous, and version-pinned per thread; jobs run asynchronously out of process with automatic retries, backoff, restart resumption, and independent versioning so you can hotfix outbound integrations without mutating in-flight rulebook contracts.
+Rulebooks remain pure, synchronous, and version-pinned per thread; jobs run asynchronously out of process with automatic retries, backoff, restart resumption, and independent versioning so you can hotfix outbound integrations without mutating in-flight rulebook rulebooks.
 
 ## How it fits together
 
@@ -65,7 +65,7 @@ export default job("refund_and_notify", {
 | `runId` | `string` | Unique job run ID. |
 | `input` | `Readonly<Record<string, Json>>` | Structured payload passed from `ctx.triggerJob(name, input)`. |
 | `trigger` | `JobTriggerInfo` | Triggering thread, rulebook, rule name, and step metadata. |
-| `thread` | `ThreadSnapshot` | Read-only snapshot of the triggering thread (`id`, `contract`, `status`, `refs`, `steps`, `step(name)`, `has(name)`, `succeeded(name)`). |
+| `thread` | `ThreadSnapshot` | Read-only snapshot of the triggering thread (`id`, `rulebook`, `status`, `refs`, `steps`, `step(name)`, `has(name)`, `succeeded(name)`). |
 | `secret(name)` | `(string) => string \| undefined` | Reads an Engine-configured secret from the job allowlist. |
 | `step(name, fn, opts?)` | `Promise<T>` | Checkpointed step. Replays the persisted result on retry/restart without re-running `fn()`. |
 | `http(url, opts?)` | `Promise<JobHttpResponse<T>>` | Outbound HTTP request (`http://` or `https://`). **Must be called inside `ctx.step(...)`.** |

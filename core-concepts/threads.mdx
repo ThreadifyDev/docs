@@ -5,6 +5,8 @@ description: Connect an SDK, create a thread for each run of a process, and resu
 
 A thread records one run of a process (one order, refund, or agent session) across all services involved. Keep each thread scoped to a single run, and link related runs with [references](/core-concepts/external-references) and [entity profiles](/entity-profiles/overview).
 
+To have Threadify check each step against your rules, [attach a rulebook](#attach-a-rulebook) when you create the thread.
+
 ## Connect to your Engine
 
 Open one connection at service startup and reuse it across threads. Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key), and an optional service name.
@@ -98,11 +100,66 @@ Options apply on creation only and are ignored on resume (use [`addRefs()`](/cor
 | JavaScript | Go (`ThreadOptions`) | Python | Meaning |
 | --- | --- | --- | --- |
 | `label` | `Label` | `label` | Human-readable name for the dashboard |
-| `contract` | `Contract` | `contract` | [Contract](/core-concepts/working-with-contracts) to follow (`name` or `name:version`) |
+| `rulebook` | `Rulebook` | `rulebook` | [Rulebook](#attach-a-rulebook) whose rules check every step (`name` or `name:version`) |
 | `refs` | `Refs` | `refs` | [References](/core-concepts/external-references) (string values only) |
 | `tags` | `Tags` | `tags` | Immutable filtering labels |
 | `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this thread |
-| `role` | `Role` | `role` | Contract role on this thread |
+| `role` | `Role` | `role` | Rulebook role on this thread |
+
+## Attach a rulebook
+
+A rulebook holds the rules Threadify checks every step of a thread against. [Write and publish one](/core-concepts/creating-rulebooks), then pass its name in `rulebook` when you create the thread. Services that resume the thread by key inherit the rulebook, so they only need the key.
+
+<CodeGroup>
+```javascript JavaScript
+// Create the thread with its rulebook
+await connection.thread('refund:RF-123', {
+  label: 'Refund RF-123',
+  rulebook: 'refund_review',
+});
+
+// Resume from any later request or worker: the key alone is enough
+const thread = await connection.thread('refund:RF-123');
+await thread.step('refund').success('Refunded', { waitFor: true });
+```
+```go Go
+// Create the thread with its rulebook
+if _, err := conn.Thread(ctx, "refund:RF-123", threadify.ThreadOptions{
+    Label:    "Refund RF-123",
+    Rulebook: "refund_review",
+}); err != nil {
+    return err
+}
+
+// Resume from any later request or worker: the key alone is enough
+thread, err := conn.Thread(ctx, "refund:RF-123")
+if err != nil {
+    return err
+}
+_, err = thread.Step("refund").Success(ctx, "Refunded", threadify.ReportOptions{WaitFor: true})
+```
+```python Python
+# Create the thread with its rulebook
+await connection.thread("refund:RF-123", {
+    "label": "Refund RF-123",
+    "rulebook": "refund_review",
+})
+
+# Resume from any later request or worker: the key alone is enough
+thread = await connection.thread("refund:RF-123")
+await thread.step("refund").success("Refunded", wait_for=True)
+```
+</CodeGroup>
+
+| `rulebook` value | Version the thread follows |
+| --- | --- |
+| `'refund_review'` | The latest `live` version when the thread is created, pinned for the thread's life |
+| `'refund_review:2'` | Version `2` |
+
+- **Set at creation only:** You can't add a rulebook to an existing thread, and resuming with a different rulebook or version is rejected. To check a run that started without one, start it under a new thread key.
+- **Every step is checked:** Rules run as each step lands. Pass `waitFor: true` to wait for the verdict and get an error if a rule is violated; otherwise the step is flagged and you can [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` (see [Use a rulebook](/core-concepts/working-with-rulebooks#when-a-step-breaks-a-rule)).
+- **Before risky actions:** Rules on recorded steps catch problems after the fact. Call [`can`](/core-concepts/execution-waits) before an action you can't undo.
+- **Other entry points:** [`record()`](#record-one-step-by-key) takes `rulebook` in its `thread` defaults, the CLI takes `threadify threads resolve --rulebook`, and OpenTelemetry spans set [`threadify.rulebook`](/opentelemetry).
 
 ## Record one step by key
 
@@ -142,7 +199,7 @@ result = await connection.record(
 | `message` | `Message` | `message` | Message or data object, as for `success()` |
 | `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | Defaults to a hash of step name and context |
 | `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this step |
-| `thread` | `Thread` (`RecordThreadOptions`) | `thread` | Thread creation defaults: `label`, `contract`, `role`, `refs`, `tags` |
+| `thread` | `Thread` (`RecordThreadOptions`) | `thread` | Thread creation defaults: `label`, `rulebook`, `role`, `refs`, `tags` |
 | `waitFor`, `timeout` | `WaitFor`, `Timeout` | `wait_for`, `timeout` | Wait for [validation](/core-concepts/execution-waits), as for `success()` |
 
 - **Resolved ID:** Returned as `result.threadId` (JS), `result.ThreadID` (Go), or `result.thread_id` (Python).
@@ -157,44 +214,6 @@ result = await connection.record(
 - **Terminal threads:** Ended threads cannot reopen or accept steps—use a new key for another run (e.g., `order:ORD-123:retry-1`).
 - **Cross-team access:** Mint an [invitation token](/core-concepts/thread-collaboration/inviting-parties) so external teams can [join](/core-concepts/thread-collaboration/joining-threads); internal `thread.id` is for [GraphQL](/api-reference/overview) and same-team joins (cross-team joins by ID fail with `invite_required`).
 
-## Contracted sessions
-
-Pass `contract` when creating the thread; later services resume it with the key alone and inherit the contract.
-
-<CodeGroup>
-```javascript JavaScript
-// Start session
-await connection.thread(sessionId, { contract: 'agent_session:3', label: 'Agent session' });
-
-// Resume in any later request or worker
-const thread = await connection.thread(sessionId);
-await thread.step('tool_call').idempotencyKey(toolCallId).success();
-```
-```go Go
-// Start session
-if _, err := conn.Thread(ctx, sessionID, threadify.ThreadOptions{Contract: "agent_session:3", Label: "Agent session"}); err != nil {
-    return err
-}
-
-// Resume in any later request or worker
-thread, err := conn.Thread(ctx, sessionID)
-if err != nil {
-    return err
-}
-_, err = thread.Step("tool_call").IdempotencyKey(toolCallID).Success(ctx)
-```
-```python Python
-# Start session
-await connection.thread(session_id, {"contract": "agent_session:3", "label": "Agent session"})
-
-# Resume in any later request or worker
-thread = await connection.thread(session_id)
-await thread.step("tool_call").idempotency_key(tool_call_id).success()
-```
-</CodeGroup>
-
-`contract` is creation-only: you cannot attach a contract to an existing thread or resume it with a different one.
-
 ## Finishing a thread
 
-Contracted threads complete automatically when their terminal step passes; uncontracted threads stay active until ended explicitly. See [Finish a thread](/core-concepts/ending-threads).
+Threads with a rulebook complete automatically when their terminal step passes; threads without one stay active until ended explicitly. See [Finish a thread](/core-concepts/ending-threads).

@@ -20,7 +20,7 @@ Chain clauses immutably on the returned `QueryBuilder`: `.where(pred)`, `.select
 
 | Root | Direct `col.*` columns | Joined columns |
 | --- | --- | --- |
-| `threads` | `id`, `contract`, `contractVersion`, `status`, `owner`, `createdAt`, `completedAt`, `durationMs` | — |
+| `threads` | `id`, `rulebook`, `rulebookVersion`, `status`, `owner`, `createdAt`, `completedAt`, `durationMs` | — |
 | `steps` | `id`, `threadId`, `stepName`, `status`, `retries`, `actor`, `service`, `startedAt`, `finishedAt`, `durationMs`, `firstSeenAt`, `lastUpdatedAt` | `col.thread.*` |
 | `violations` | `id`, `threadId`, `stepId`, `stepName`, `severity`, `violationType`, `rule`, `rulebook`, `timestamp` | `col.thread.*` |
 | `substeps` | `id`, `threadId`, `stepId`, `name`, `status`, `recordedAt` | `col.step.*`, `col.thread.*` |

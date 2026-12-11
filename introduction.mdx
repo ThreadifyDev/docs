@@ -6,7 +6,7 @@ description: Record how your services and agents execute work, check it against 
 Threadify records each run of a process as a **thread** — capturing what your services and AI agents did, what data they reported, and whether it followed your rules. Your systems keep executing the work; Threadify records, validates, and gates it.
 
 - **Record:** Send steps from the SDK or point an OpenTelemetry exporter at your Engine.
-- **Check:** Author a rulebook (contract) defining allowed steps, order, ownership, and data constraints.
+- **Check:** Author a rulebook defining allowed steps, order, ownership, and data constraints.
 - **Gate:** Ask Threadify before a risky action (such as issuing a refund or invoking an agent tool) and proceed only if allowed.
 
 Threadify runs as a self-hosted **Engine** serving the dashboard and APIs, backed by your PostgreSQL database.
@@ -14,7 +14,7 @@ Threadify runs as a self-hosted **Engine** serving the dashboard and APIs, backe
 | Next step | Description |
 | --- | --- |
 | [Quick start](/quickstart) | Record your first thread in minutes |
-| [How Threadify works](/core-concepts/overview) | Threads, steps, contracts, and execution waits |
+| [How Threadify works](/core-concepts/overview) | Threads, steps, rulebooks, and execution waits |
 | [Self-hosting](/self-hosting) | Deploy the Engine and connect PostgreSQL |
-| [Write a contract](/core-concepts/creating-contracts) | Define the rules a run must follow |
-| [Check before acting](/core-concepts/execution-waits) | Block actions the contract disallows |
+| [Write a rulebook](/core-concepts/creating-rulebooks) | Define the rules a run must follow |
+| [Check before acting](/core-concepts/execution-waits) | Block actions the rulebook disallows |

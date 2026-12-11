@@ -12,18 +12,18 @@ Pass the thread ID (`thread.id` in JS, `thread.ThreadID` in Go, `thread.thread_i
 <CodeGroup>
 ```javascript JavaScript
 const archived = await connection.getThread(threadId);
-console.log(archived.status, archived.contractName);
+console.log(archived.status, archived.rulebookName);
 ```
 ```go Go
 archived, err := conn.GetThread(ctx, threadID)
 if err != nil {
     return err
 }
-fmt.Println(archived.Status, archived.ContractName)
+fmt.Println(archived.Status, archived.RulebookName)
 ```
 ```python Python
 archived = await connection.get_thread(thread_id)
-print(archived.status, archived.contract_name)
+print(archived.status, archived.rulebook_name)
 ```
 </CodeGroup>
 
@@ -83,7 +83,7 @@ first = await connection.get_thread_by_ref({"order_id": "ORD-1001"})
 | --- | --- | --- | --- |
 | `id` | `ID` | `id` | Thread ID |
 | `status` | `Status` | `status` | `active`, `completed`, `failed`, or `cancelled` |
-| `contractName`, `contractVersion` | `ContractName`, `ContractVersion` | `contract_name`, `contract_version` | Contract name and version, if any |
+| `rulebookName`, `rulebookVersion` | `RulebookName`, `RulebookVersion` | `rulebook_name`, `rulebook_version` | Rulebook name and version, if any |
 | `refs` | `Refs` | `refs` | Attached external references |
 | `startedAt`, `completedAt` | `StartedAt`, `CompletedAt` | `started_at`, `completed_at` | ISO 8601 timestamps |
 | `ownerId` | `OwnerID` | `owner_id` | Creating user or service account |

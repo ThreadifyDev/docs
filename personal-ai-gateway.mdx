@@ -3,7 +3,7 @@ title: AI assistant
 description: Turn on the dashboard's AI assistant and connect it to Ollama or your own model gateway.
 ---
 
-The Engine includes an optional AI assistant that reads threads, explains runs, and helps author contracts. It works with Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
+The Engine includes an optional AI assistant that reads threads, explains runs, and helps author rulebooks. It works with Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
 
 ## Enable the assistant
 
@@ -86,7 +86,7 @@ threadify serve --config ./config.yaml --with-agent --agent-cache-dir /var/lib/t
 </CodeGroup>
 
 - **External server:** Configure model keys and certs on the agent server itself — the Engine never forwards them.
-- **Conversations:** Stored in memory and cleared on restart (saved contracts persist in Threadify). Use sticky sessions behind a load balancer.
+- **Conversations:** Stored in memory and cleared on restart (saved rulebooks persist in Threadify). Use sticky sessions behind a load balancer.
 
 ## Verify & troubleshoot
 

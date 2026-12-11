@@ -3,7 +3,7 @@ title: Finish a thread
 description: End threads from the SDK, CLI, REST API, Dashboard, or rulebooks, and understand terminal statuses.
 ---
 
-Contracted threads complete automatically when their terminal step passes. Uncontracted threads remain `active` until ended by an SDK, CLI, API/Dashboard action, or rulebook.
+Threads with a rulebook complete automatically when their terminal step passes. Threads without one remain `active` until ended by an SDK, CLI, API/Dashboard action, or rulebook.
 
 ## SDK (`complete` / `cancel` / `close`)
 
@@ -33,7 +33,7 @@ await thread.close("Customer cancelled the order")
 | Python | `thread.complete(reason?)` | `thread.close(reason?)` |
 
 <Note>
-A contracted thread cannot be manually completed before reaching its terminal step. Once a thread enters any terminal status, it cannot reopen or accept new steps—use a new thread key for the next run.
+A thread with a rulebook cannot be manually completed before reaching its terminal step. Once a thread enters any terminal status, it cannot reopen or accept new steps—use a new thread key for the next run.
 </Note>
 
 ## CLI, Dashboard & REST API
@@ -54,7 +54,7 @@ curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/end \
 
 ## Rulebook auto-close & `ctx.closeThread()`
 
-[Rulebooks](/core-concepts/contract-rules) can end threads automatically in two ways:
+[Rulebooks](/core-concepts/rulebook-rules) can end threads automatically in two ways:
 
 - **`maxDuration`:** Set `maxDuration` (`100ms`–`7d`, e.g. `"30m"`, `"24h"`, `"7d"`) in `rulebook(name, rules, { maxDuration })`. If still active when time elapses, the Engine records a timeout violation and transitions the thread to `closed`.
 - **`ctx.closeThread(reason?, { status? })`:** Call inside an `on` (step) or `after` (timer) rule to close the thread programmatically. Defaults to `closed` (also accepts `"completed"` or `"cancelled"`), can be combined with `ctx.violate(...)`, and cannot be called from `before` or `$thread.*` rules.
@@ -80,7 +80,7 @@ export default rulebook("orders", [escalateStale], { maxDuration: "24h" });
 | Status | Terminal | How it is reached |
 | --- | --- | --- |
 | `active` | No | Thread is open and accepting steps |
-| `completed` | Yes | Terminal contract step passed, SDK `complete()`, CLI/API `completed`, or `ctx.closeThread(..., { status: "completed" })` |
+| `completed` | Yes | Terminal rulebook step passed, SDK `complete()`, CLI/API `completed`, or `ctx.closeThread(..., { status: "completed" })` |
 | `closed` | Yes | Rulebook `maxDuration` timeout or `ctx.closeThread()` (default) |
 | `cancelled` | Yes | SDK `cancel()` / Python `close()`, CLI/API default (`cancelled`), or `ctx.closeThread(..., { status: "cancelled" })` |
 | `failed` | Yes | Thread terminated in a failed state |

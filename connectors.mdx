@@ -1,6 +1,6 @@
 ---
-title: Connectors & Fused
-description: Connect OpenTelemetry, web apps, external providers (Fused), and inbound webhooks from Workspace Connectors.
+title: Connectors
+description: Connect OpenTelemetry, web apps, external providers (Fused and Nango), and inbound webhooks from Workspace Connectors.
 ---
 
 **Connectors** (`/u/connectors`) is where external systems connect into Threadify. The page stays organized into three functional tabs regardless of how many external providers you connect, plus a page for inbound webhooks:
@@ -9,7 +9,7 @@ description: Connect OpenTelemetry, web apps, external providers (Fused), and in
 | --- | --- | --- |
 | **OpenTelemetry** | `/u/connectors?tab=opentelemetry` | Quick-start guide to install and run the standalone `threadify-otel` binary locally (`threadify otel install`, `threadify-otel.yaml`) ([OpenTelemetry](/opentelemetry)). |
 | **Browser** | `/u/connectors?tab=browser` | How to connect a web app. Browser steps are declared in your code ([Browser SDK](/core-concepts/browser)), so there is nothing to configure here. |
-| **Providers** | `/u/connectors?tab=providers` | Catalog of external integration intermediaries (such as **Fused**, with additional providers like Nango planned). Clicking a provider opens its dedicated details page (`/u/connectors/providers/:provider`). |
+| **Providers** | `/u/connectors?tab=providers` | Catalog of external integration intermediaries (**Fused** and **Nango**). Clicking a provider opens its dedicated details page (`/u/connectors/providers/:provider`). |
 | **Inbound webhooks** (page) | `/u/connectors/webhooks` | Provider-agnostic view of all synced [`@threadify/webhooks`](/core-concepts/webhooks) handlers, connected event sources, available events, and emergency Pause/Resume controls. |
 
 ## Fused
@@ -41,3 +41,88 @@ When connected, Threadify caches the Fused App's OpenAPI 3.1 document and projec
 
 - `.threadify/types/fused-operations.d.ts` (via `threadify job init`) — types `ctx.fused(operation, input)` calls in `@threadify/jobs`.
 - `.threadify/types/webhook-events.d.ts` (via `threadify webhook init` from `GET /v1/webhooks/types`) — projects OpenAPI 3.1 top-level `webhooks` (covering both explicit selections and `webhook_select_all: true`) into `@threadify/webhooks` `WebhookEvents` with typed `event.body` interfaces.
+
+
+## Nango
+
+Threadify uses Nango’s REST API with an environment API key. Nango’s admin OAuth currently applies to its Management MCP server, so it is not used by this connector. Provider OAuth connections are still managed by Nango.
+
+Each team can connect a Nango environment at **Connectors → Providers → Nango** (`/u/connectors/providers/nango`). An administrator configures:
+
+- **Base URL:** `https://api.nango.dev`, or the URL of your self-hosted Nango instance.
+- **API secret key:** an environment API key. The connection test uses `GET /integrations`, so the key needs `environment:integrations:list`; action execution needs `environment:tools:call`.
+- **Webhook signing key:** the separate key from **Environment Settings → Webhooks → Signing key**, required when inbound webhooks are enabled.
+
+Credentials are encrypted at rest and never returned by the settings API. Blank secret fields keep saved values when the base URL stays the same. Changing the URL requires new credentials. **Disconnect** removes this team's saved configuration; it does not delete connections in Nango. Members can inspect settings and test a saved connection; only administrators can change it.
+
+### Job actions
+
+Use `ctx.nango(action, input, { providerConfigKey, connectionId, timeoutMs? })` inside `ctx.step(...)`. The host resolves credentials for the job's owning team. Neither the API key nor the webhook signing key is exposed to job JavaScript.
+
+```ts
+import { job } from "@threadify/jobs";
+
+export default job("notify_order", {
+  async run(ctx) {
+    await ctx.step("send_notification", async () => {
+      const response = await ctx.nango("send-message", {
+        text: `Order ${ctx.input.orderId} needs attention`,
+      }, {
+        providerConfigKey: "slack",
+        connectionId: String(ctx.input.connectionId),
+      });
+      if (!response.ok) throw new Error(`Nango action failed: ${response.status}`);
+      return response.data;
+    });
+  },
+});
+```
+
+This calls Nango's [tool-call REST endpoint](https://nango.dev/docs/reference/backend/http-api/tools/call), which supports both current tools and existing deployed actions. The environment API key needs `environment:tools:call`; the settings connection check also needs `environment:integrations:list`. Responses contain `{ ok, status, data }`. Network and response-validation failures throw. Calls have a 20-second default timeout, a 60-second cap, and also respect the job deadline. Redirects are refused.
+
+Completed steps replay without another action call. A crash after a remote action succeeds but before its step is saved can repeat the action: use an application-level deduplication key in action input for non-idempotent writes.
+
+Job dry runs simulate Nango calls by default. `POST /v1/jobs/test` accepts `mockNango` keyed by `integration/action` (or action name), with `{ status, data, error? }` responses, or `liveNango: true` to make real calls. Its `nangoCalls` output records action names, integration and connection IDs, status, and whether calls were mocked or simulated.
+
+### Signed inbound webhooks
+
+Enable inbound webhooks, save the signing key, and copy the displayed `/v1/webhooks/nango/<team-slug>` URL into your Nango environment's **Webhook URLs**. Nango handles provider OAuth and forwarding configuration; Threadify receives its signed notifications. See [Nango's webhook setup](https://nango.dev/docs/guides/platform/webhooks-from-nango).
+
+The shared webhook catalog adds `nango.auth`, `nango.sync`, `nango.forward`, and `nango.async_action`. Run `threadify webhook init` to refresh local event types. `event.body` contains the complete Nango envelope, including `providerConfigKey`, `connectionId`, and the original provider event under `payload` for forwarded webhooks.
+
+```ts
+import { webhook } from "@threadify/webhooks";
+
+export default webhook("nango-orders", {
+  on: ["nango.forward"],
+  handle(event) {
+    const payload = event.body.payload as Record<string, unknown>;
+    return {
+      thread: { ref: "order_id", value: String(payload.orderId) },
+      step: "order_updated",
+      context: {
+        integration: event.body.providerConfigKey,
+        connectionId: event.body.connectionId ?? "",
+      },
+    };
+  },
+});
+```
+
+Publish the handler with `threadify webhook sync threadify/webhooks/nango-orders.webhook.ts --publish`. The existing inbound handler page supports testing, versioning, and pausing it.
+
+Threadify verifies HMAC-SHA256 over the raw request body using `X-Nango-Hmac-Sha256`; the legacy signature and unsigned requests are rejected. Notifications marked `unverified` by Nango are rejected. Unknown future webhook types are acknowledged and ignored. Only live handlers subscribing to the exact event execute, with the existing team-scoped thread correlation and step-writing behavior.
+
+Nango supplies no delivery ID. Threadify deduplicates identical signed bodies per team for five minutes after successful processing. Concurrent deliveries serialize in PostgreSQL; failed processing retains its delivery ID for safe step replay. Identical legitimate notifications within that window are treated as duplicates. Inbound requests are limited to 4 MiB and 18 seconds.
+
+### Engine API
+
+| Operation | API | Permission |
+| --- | --- | --- |
+| Read configuration | GraphQL `nangoConnector(team: String)` | `nango_connector.read` |
+| Save configuration | `POST /v1/connectors/nango` | `nango_connector.update` |
+| Test saved key | `POST /v1/connectors/nango/test?team=<slug>` | `nango_connector.read` |
+| Disconnect | `DELETE /v1/connectors/nango?team=<slug>` | `nango_connector.update` |
+| Receive webhook | `POST /v1/webhooks/nango/<team-slug>` | Nango HMAC signature |
+
+The save body is `{ team?, baseUrl, secretKey?, webhookSigningKey?, webhooksEnabled }`. API mutations use the existing authenticated session/API-key and CSRF handling. Team access is enforced independently of connector permissions.

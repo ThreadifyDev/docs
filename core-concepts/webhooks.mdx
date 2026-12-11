@@ -3,13 +3,13 @@ title: Inbound webhooks
 description: Author provider-agnostic TypeScript webhook handlers (@threadify/webhooks) that route external events onto Threadify threads.
 ---
 
-Inbound webhook handlers are small, synchronous TypeScript files under `threadify/webhooks/*.webhook.ts` using `@threadify/webhooks`. They translate external provider webhook deliveries (from [Fused](/connectors#fused) today, and additional providers like Nango in the future) into structured Threadify thread steps.
+Inbound webhook handlers are small, synchronous TypeScript files under `threadify/webhooks/*.webhook.ts` using `@threadify/webhooks`. They translate external provider webhook deliveries (from [Fused](/connectors#fused) and [Nango](/connectors#nango)) into structured Threadify thread steps.
 
-Inbound webhooks **never trigger jobs directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-contracts) decide whether to record violations, close threads, or call `ctx.triggerJob(...)`.
+Inbound webhooks **never trigger jobs directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-rulebooks) decide whether to record violations, close threads, or call `ctx.triggerJob(...)`.
 
 ## Design rules
 
-- **Server-side filtering only (no client-side dropping):** `on` must list one or more exact `<service>.<event>` paths (wildcards like `*` are rejected). Connected providers filter deliveries server-side to your subscribed events, and `handle(event)` **must** return a step contribution (returning `null` or `undefined` throws).
+- **Server-side filtering only (no client-side dropping):** `on` must list one or more exact `<service>.<event>` paths (wildcards like `*` are rejected). The Engine filters deliveries server-side to your subscribed events, and `handle(event)` **must** return a step contribution (returning `null` or `undefined` throws).
 - **One handler, multiple related events:** Pass an array in `on` to handle related lifecycle events in one place with automatic TypeScript narrowing on `event.name` and `event.body`.
 - **Shaped context only:** Return explicit `context` fields instead of dumping raw provider payloads onto the ledger. Reserved ref prefixes (`threadify.` and `linkedThread:`) are rejected in `refs`.
 

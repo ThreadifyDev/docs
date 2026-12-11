@@ -101,7 +101,7 @@ capture:
     operation: "POST /refunds"
     step_name: issue_refund
     thread_key_attribute: order.id
-    contract: refund_review
+    rulebook: refund_review
   - service: billing-service
     operation: "charge_card"
     step_name: charge_card
@@ -140,10 +140,10 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 | `threadify.thread_token` | Signed invitation token to join another team's or partner's thread |
 | `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`) |
 | `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped); on the span itself it also marks the span |
-| `threadify.contract` | Rulebook/contract to enforce (`name` or `name:version`) on thread start |
+| `threadify.rulebook` | Rulebook to enforce (`name` or `name:version`) on thread start |
 | `threadify.step_name` | Step name for the span; on the span itself it also marks the span so it is captured without a `capture:` rule |
 | `threadify.label` | Human-readable thread label (defaults to root span name) |
-| `threadify.role` | Contract role reporting the step |
+| `threadify.role` | Rulebook role reporting the step |
 | `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
 | `threadify.tags` | String or string array of thread tags |
 | `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
@@ -153,7 +153,7 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 
 ### Mark spans in code
 
-Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span. Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.contract` marks the span for capture even without a matching `capture:` row in `threadify-otel.yaml` (unless explicitly excluded by a `ticked: false` rule).
+Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span. Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.rulebook` marks the span for capture even without a matching `capture:` row in `threadify-otel.yaml` (unless explicitly excluded by a `ticked: false` rule).
 
 <CodeGroup>
 ```javascript JavaScript
@@ -203,9 +203,9 @@ Spans are correlated into a thread using the first matching identifier:
 5. The matching `capture:` rule's `thread_key_attribute` (for example `order.id = ORD-123` becomes `order:ORD-123`).
 6. Span `trace_id` — default fallback (`trace:<trace_id>`).
 
-- **Single-trace, contract-free threads:** Auto-complete when the root span arrives.
+- **Single-trace threads without a rulebook:** Auto-complete when the root span arrives.
 - **Multi-trace keyed runs:** Stay open until a span sets `threadify.run.complete: true`.
-- **Contracted or explicit-ID/token threads:** Never auto-complete on root export; contracted threads finish when their terminal step passes.
+- **Threads with a rulebook, or with an explicit ID/token:** Never auto-complete on root export; threads with a rulebook finish when their terminal step passes.
 
 <Note>
 Spans arrive after execution and cannot block an action. To gate an operation before it runs, use [`can`](/core-concepts/execution-waits) from a Threadify SDK and attach `threadify.invocation_id` to the span.

@@ -38,7 +38,7 @@ invitation = await thread.invite_party(
 | Option | JavaScript | Go (`InviteOptions`) | Python (`InviteOptions`) | Default | Description |
 | --- | --- | --- | --- | --- | --- |
 | Method | `thread.inviteParty(opts)` | `thread.InviteParty(ctx, opts)` | `await thread.invite_party(opts)` | — | Mint signed invitation token |
-| Role | `role` | `Role` | `role` | required | Contract role (e.g., `logistics`) |
+| Role | `role` | `Role` | `role` | required | Rulebook role (e.g., `logistics`) |
 | Access level | `accessLevel` | `AccessLevel` | `access_level` | `external` | Runtime permissions ([access levels](/things-to-know/access-levels#thread-access-levels)) |
 | Expiry | `expiresIn` | `ExpiresIn` | `expires_in` | `24h` | Token TTL, up to `7d` |
 

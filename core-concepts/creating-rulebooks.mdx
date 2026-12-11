@@ -3,7 +3,7 @@ title: Write a rulebook
 description: Define TypeScript rules that check steps, enforce prerequisites, and validate thread outcomes.
 ---
 
-A rulebook (contract) is a TypeScript file using `@threadify/rules`, compiled by the CLI and executed deterministically inside the Engine's sandbox. Scope each rulebook to one business process (such as `refund_review`).
+A rulebook is a TypeScript file using `@threadify/rules`, compiled by the CLI and executed deterministically inside the Engine's sandbox. Scope each rulebook to one business process (such as `refund_review`).
 
 ## CLI workflow
 
@@ -132,5 +132,5 @@ export default rulebook(
 
 ## Next
 
-- [Rule reference](/core-concepts/contract-rules): complete `@threadify/rules` API and sandbox rules.
-- [Use a contract](/core-concepts/working-with-contracts): start a thread against a published rulebook.
+- [Rule reference](/core-concepts/rulebook-rules): complete `@threadify/rules` API and sandbox rules.
+- [Use a rulebook](/core-concepts/working-with-rulebooks): start a thread against a published rulebook.

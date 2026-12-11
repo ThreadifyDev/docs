@@ -3,7 +3,7 @@ title: MCP
 description: Connect an AI assistant to your Engine's built-in MCP server to investigate threads, violations, and entity profiles.
 ---
 
-Every Threadify Engine exposes a built-in stateless Streamable HTTP MCP server at `POST /mcp`. Connect Claude Code, Cursor, Codex, or any MCP client to inspect threads, contract violations, and entity health.
+Every Threadify Engine exposes a built-in stateless Streamable HTTP MCP server at `POST /mcp`. Connect Claude Code, Cursor, Codex, or any MCP client to inspect threads, rulebook violations, and entity health.
 
 ## Endpoint & authentication
 
@@ -64,9 +64,9 @@ All five tools execute authenticated GraphQL queries against your Engine:
 
 | Tool | Parameters | Returns | Required permissions |
 | --- | --- | --- | --- |
-| `search_threads` | `contractName`, `status` (`ACTIVE` \| `COMPLETED` \| `FAILED`), `actor`, `tags`, `startedAfter`, `completedBefore`, `limit` (default `50`, max `100`) | Matching threads (`id`, `status`, `contractName`, `contractVersion`, `startedAt`, `completedAt`, `error`) and `totalCount` | Thread read access (team-scoped) |
+| `search_threads` | `rulebookName`, `status` (`ACTIVE` \| `COMPLETED` \| `FAILED`), `actor`, `tags`, `startedAfter`, `completedBefore`, `limit` (default `50`, max `100`) | Matching threads (`id`, `status`, `rulebookName`, `rulebookVersion`, `startedAt`, `completedAt`, `error`) and `totalCount` | Thread read access (team-scoped) |
 | `get_thread` | `id` (required, UUID) | Thread metadata, `refs`, `steps` (with `history`, `actor`, `actorService`, `latestContext`), and `notifications` (validations & violations) | Thread read access on that thread |
-| `get_contract_violations` | `contractName`, `refKey`, `refValue`, `severity` (`critical` \| `warning` \| `info`), `startedAfter`, `startedBefore`, `limit` (default `50`, max `100`) | Violation records (`threadId`, `stepName`, `source`, `notificationType`, `severity`, `message`, `details`, `timestamp`) | Thread read access (team-scoped) |
+| `get_rulebook_violations` | `rulebookName`, `refKey`, `refValue`, `severity` (`critical` \| `warning` \| `info`), `startedAfter`, `startedBefore`, `limit` (default `50`, max `100`) | Violation records (`threadId`, `stepName`, `source`, `notificationType`, `severity`, `message`, `details`, `timestamp`) | Thread read access (team-scoped) |
 | `get_entity_profile` | `refKey` (required), `type` (required), `range` (`7d` \| `30d` \| `90d`, default `7d`) | Entity profile, delivery health `metrics` (`deliveryHealthScore`, `validationViolations`, `averageDeliveryTimeMs`), and `computedMetrics` | `entity_profile_type.read` |
 | `query` | `query` (required), `variables` | Raw JSON result of any [GraphQL](/api-reference/overview) query | Enforced per GraphQL resolver |
 
@@ -80,5 +80,5 @@ All five tools execute authenticated GraphQL queries against your Engine:
 | Prompt | `identify_delivery_failures` | Calls `search_threads` for `FAILED` threads to surface recurring failure patterns |
 
 <Note>
-MCP is read-only investigation—it never blocks execution. To gate an agent's tool call against a contract before it runs, call [`can`](/core-concepts/execution-waits) inside the tool.
+MCP is read-only investigation—it never blocks execution. To gate an agent's tool call against a rulebook before it runs, call [`can`](/core-concepts/execution-waits) inside the tool.
 </Note>

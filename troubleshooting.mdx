@@ -11,7 +11,7 @@ description: Fixes for the problems people hit most often.
 | OTLP `401 Unauthorized` | Send an Engine API key in `X-API-Key` — your license key will not authenticate API requests. |
 | OTLP `415 Unsupported Media Type` | `threadify-otel` accepts OTLP/HTTP protobuf (`Content-Type: application/x-protobuf` on `:4318/v1/traces`) and OTLP/gRPC (`:4317`). JSON is not accepted. |
 | OTLP `200` but spans missing | A `200` response can include partial-success rejections; inspect the OTLP response body and Engine logs. |
-| No threads in dashboard / AI | Verify you're targeting the right Engine, the API key is active with `thread.read`, no filters (team, time, contract, actor) hide results, and wait a few seconds for archival. |
+| No threads in dashboard / AI | Verify you're targeting the right Engine, the API key is active with `thread.read`, no filters (team, time, rulebook, actor) hide results, and wait a few seconds for archival. |
 | One run split into many threads | Set a shared `threadify.thread_key` (or `workflow.run_id`) on every span in the run. Already-split threads stay split. See [Choose the thread identity](/opentelemetry#choose-the-thread-identity). |
 | `invite_required` on join | Joining by `threadId` works only within the same team. Mint and redeem an [invitation token](/core-concepts/thread-collaboration/joining-threads) for cross-team joins. |
 | 100% completion, low health | Completion only tracks finished runs; health also reflects retries, failures, delays, and violations. Inspect the [entity profile's](/entity-profiles/overview) underlying threads. |

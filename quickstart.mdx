@@ -103,7 +103,7 @@ await thread.step("payment_taken").add_context({"amount": 42.5, "currency": "GBP
 
 ## 5. Finish the thread
 
-This thread has no contract, so you close it yourself:
+This thread has no rulebook, so you close it yourself:
 
 <CodeGroup>
 ```javascript JavaScript
@@ -126,6 +126,6 @@ to appear.
 
 ## Next
 
-- [Write a contract](/core-concepts/creating-contracts) so Threadify can check each run.
+- [Write a rulebook](/core-concepts/creating-rulebooks) so Threadify can check each run.
 - [Send OpenTelemetry spans](/opentelemetry) instead of calling the SDK.
 - [Check before acting](/core-concepts/execution-waits) when your code needs permission first.

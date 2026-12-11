@@ -60,5 +60,5 @@ except Exception as error:
 | Go | `step.SubStep(name, data, status...)` | `success` (default) or `failed` |
 | Python | `step.sub_step(name, data?, status?)` | `success` (default) or `failed` |
 
-- **No rules or notifications:** Contracts do not validate sub-steps and sub-steps do not emit notifications—promote an operation to a [step](/core-concepts/tracking-workflows) if rules or alerts depend on it.
+- **No rules or notifications:** Rulebooks do not validate sub-steps and sub-steps do not emit notifications—promote an operation to a [step](/core-concepts/tracking-workflows) if rules or alerts depend on it.
 - **OpenTelemetry:** Span events map to sub-steps automatically. See [OpenTelemetry](/opentelemetry).

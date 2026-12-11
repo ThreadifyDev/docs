@@ -10,7 +10,7 @@ Every Engine serves a GraphQL API at `POST /graphql` (authenticated via `X-API-K
 curl https://threadify.example.com/graphql \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"query":"{ thread(id: \"THREAD_ID\") { id status contractName hashChainVerified } }"}'
+  -d '{"query":"{ thread(id: \"THREAD_ID\") { id status rulebookName hashChainVerified } }"}'
 ```
 ```bash Introspect schema (curl)
 curl https://threadify.example.com/graphql \
@@ -34,9 +34,9 @@ GraphQL reads archived history, which can trail live writes by a few seconds. To
 
 | Area | Queries | Guide |
 | --- | --- | --- |
-| Threads & chains | `thread`, `threads`, `threadsByContract`, `threadsByRef`, `threadChain` | [Find threads](/core-concepts/data-retrieval/getting-threads) |
-| Steps & validation | `stepHistory`, `validationResults`, `contractViolations` | [Read steps](/core-concepts/data-retrieval/querying-steps) |
-| Rulebooks | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookSharingImpact`, `rulebookResults`, `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `rulesSdk`, `contractGraph` | [Creating contracts](/core-concepts/creating-contracts) |
+| Threads & chains | `thread`, `threads`, `threadsByRulebook`, `threadsByRef`, `threadChain` | [Find threads](/core-concepts/data-retrieval/getting-threads) |
+| Steps & validation | `stepHistory`, `validationResults`, `rulebookViolations` | [Read steps](/core-concepts/data-retrieval/querying-steps) |
+| Rulebooks | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookSharingImpact`, `rulebookResults`, `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `rulesSdk`, `rulebookGraph` | [Write a rulebook](/core-concepts/creating-rulebooks) |
 | Entity profiles | `entityProfile`, `entityProfilesByType`, `entityProfileHistory`, `entityProfileTypes`, `profileDefinitions`, `profileDefinition`, `profileVersions`, `profileTest`, `profilesSdk` | [Query profiles](/entity-profiles/queries) |
 | Integrity & actors | `verifyThreadIntegrity`, `verifyStepIntegrity`, `resolveActors` | [Integrity verification](/things-to-know/hash-chain) |
 | Teams & workspace | `teams`, `team`, `engineSettings`, `aiSettings`, `engineUsers`, `serviceAccounts`, `apiKeys`, `roles`, `billingPlan`, `agentStatus` | [Roles and access](/things-to-know/access-levels) |

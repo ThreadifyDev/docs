@@ -1,6 +1,6 @@
 ---
 title: Roles and access
-description: Teams, Engine roles, service account roles, thread access levels, and contract roles.
+description: Teams, Engine roles, service account roles, thread access levels, and rulebook roles.
 ---
 
 Four layers control visibility and permissions:
@@ -10,7 +10,7 @@ Four layers control visibility and permissions:
 | [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → Members**, **Developer → Service Accounts**, **Settings → Teams** |
 | [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → Members** or **Developer → Service Accounts** |
 | [Thread access level](#thread-access-levels) | What a service can do on one thread and which notifications it gets | Thread creation, join, or [invitation token](/core-concepts/thread-collaboration/inviting-parties) |
-| Contract role | Which party may report specific steps (e.g., `processor`) | `owner` rules inside a [contract](/core-concepts/creating-contracts) |
+| Rulebook role | Which party may report specific steps (e.g., `processor`) | `owner` rules inside a [rulebook](/core-concepts/creating-rulebooks) |
 
 ## Teams
 
@@ -42,7 +42,7 @@ Assigned to service accounts in **Developer → Service Accounts** (always scope
 | --- | --- |
 | `standard_service` | Default service role; read/write threads, query execution, manage entity profile types, read Engine/ingestion/mapping settings |
 | `reader` | Read-only threads, query execution, entity profile types, and teams |
-| `ci_deployer` | Test and sync rulebooks and entity profile types in CI/CD (`contract.*`, `entity_profile_type.*`, read threads/teams) |
+| `ci_deployer` | Test and sync rulebooks and entity profile types in CI/CD (`rulebook.*`, `entity_profile_type.*`, read threads/teams) |
 | `thread_operator` | Opt-in API role to read and end active threads |
 | `thread_cleaner` | Opt-in API role to read and delete finished threads |
 | `thread_manager` | Opt-in API role to end threads and delete finished or running threads |
@@ -60,4 +60,4 @@ Assigned per thread at runtime:
 
 The creating service is `owner`. Services joining via an [invitation token](/core-concepts/thread-collaboration/joining-threads) receive the token's access level (and add their team to the thread); same-team services joining by ID receive `participant`.
 
-Thread access levels and contract roles are independent: a `participant` needs the matching contract role to report a role-restricted step. See [Authentication](/authentication) to manage users and keys.
+Thread access levels and rulebook roles are independent: a `participant` needs the matching rulebook role to report a role-restricted step. See [Authentication](/authentication) to manage users and keys.

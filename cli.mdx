@@ -66,7 +66,7 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | `threadify rule setup` | `--dir .` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, and `tsconfig.json`. |
 | `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
 | `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
-| `threadify rule test <file>` | `--contract`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads and warns on deprecated imports. |
+| `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads and warns on deprecated imports. |
 | `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
 | `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports; previews active importers before narrowing/unsharing. |
 | `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--clear`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
@@ -80,7 +80,7 @@ threadify rule sync ./threadify/rulebooks --publish --yes
 ```
 
 <Note>
-  For read/delete operations on stored rulebooks by ID, use `threadify contracts list [--search] [--limit] [--offset]`, `contracts get --id ID [--version N]`, `contracts versions --id ID`, and `contracts delete --id ID --yes`.
+  For read/delete operations on stored rulebooks by ID, use `threadify rulebooks list [--search] [--limit] [--offset]`, `rulebooks get --id ID [--version N]`, `rulebooks versions --id ID`, and `rulebooks delete --id ID --yes`.
 </Note>
 
 ## Entity Profiles (`threadify profile` & `threadify profiles`)
@@ -114,7 +114,7 @@ Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and 
 | `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
 | `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft job version to `live`. |
 | `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
-| `threadify job graph` | `--contract <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerJob` → job → step edges and warnings. |
+| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerJob` → job → step edges and warnings. |
 
 ## Inbound Webhooks (`threadify webhook`)
 
@@ -134,19 +134,19 @@ Compiles TypeScript inbound webhook handlers (`@threadify/webhooks`) locally and
 
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
-| `threadify threads resolve` | `--thread-key KEY`, `--label`, `--contract`, `--role`, `--refs JSON`, `--tags JSON` | Creates or resumes a thread by application key. |
+| `threadify threads resolve` | `--thread-key KEY`, `--label`, `--rulebook`, `--role`, `--refs JSON`, `--tags JSON` | Creates or resumes a thread by application key. |
 | `threadify threads get` | `--id ID` | Returns thread details and steps. |
 | `threadify threads list` | `--status`, `--limit 50`, `--offset 0` | Lists threads (`active`, `completed`, `closed`, `failed`, `cancelled`). |
 | `threadify threads find` | `--ref-value VAL`, `--ref-key KEY`, `--limit`, `--offset` | Finds all threads matching an external ref. |
 | `threadify threads add-refs` | `--id ID`, `--refs JSON` | Attaches external key/value refs to a thread. |
 | `threadify threads close` | `--id ID`, `--status completed\|cancelled`, `--reason TEXT` | Ends an active thread. |
 | `threadify threads verify` | `--id ID` | Verifies SHA3-256 chain + hybrid PQ (`Ed25519 + ML-DSA-65`) seal; exits non-zero on failure. |
-| `threadify threads delete` | `--id ID ...` or filters or `--all`; `--include-running`, `--dry-run`, `--yes` | Hard-deletes matching threads. Filters: `--contract`, `--version`, `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`, `--after`, `--completed-before`, `--completed-after`, `--team`. |
+| `threadify threads delete` | `--id ID ...` or filters or `--all`; `--include-running`, `--dry-run`, `--yes` | Hard-deletes matching threads. Filters: `--rulebook`, `--version`, `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`, `--after`, `--completed-before`, `--completed-after`, `--team`. |
 
 ```sh
 threadify threads verify --id THREAD_ID
-threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --dry-run
-threadify threads delete --contract checkout --before 2026-01-01T00:00:00Z --yes
+threadify threads delete --rulebook checkout --before 2026-01-01T00:00:00Z --dry-run
+threadify threads delete --rulebook checkout --before 2026-01-01T00:00:00Z --yes
 ```
 
 ## Workspace, Ingestion, AI, GraphQL & Skills

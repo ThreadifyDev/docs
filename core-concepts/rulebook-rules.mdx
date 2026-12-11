@@ -154,7 +154,7 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 
 | `Thread` member | Returns | Description |
 | --- | --- | --- |
-| `id`, `contract`, `status`, `startedAt` | `string` | Thread identity, rulebook name, status, and ISO 8601 start time. |
+| `id`, `rulebook`, `status`, `startedAt` | `string` | Thread identity, rulebook name, status, and ISO 8601 start time. |
 | `parentId` | `string \| null` | Linked parent thread ID from `linkedThread:parent`, or `null`. |
 | `refs`, `tags`, `steps` | `Record`, `string[]`, `Step[]` | External refs, tags, and recorded steps (oldest first). |
 | `denials` | `readonly StepDenial[]` | Coalesced denied `can` / disallowed step attempts (`step`, `rule`, `message`, `actor`, `count`, `firstAt`, `lastAt`), oldest first. |
@@ -167,8 +167,8 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `has(name)` | `boolean` | `true` if any step with `name` was recorded. |
 | `succeeded(name)` | `boolean` | `true` if the latest step with `name` has status `"success"`. |
 | `parent()` | `Thread \| null` | Lazily loads and caches the linked parent thread. |
-| `children(contract?)` | `readonly Thread[]` | Lazily loads direct child threads (oldest first), optionally filtered by rulebook name. |
-| `child(contract?)` | `Thread \| null` | Latest direct child thread (optionally filtered by rulebook name), or `null`. |
+| `children(rulebook?)` | `readonly Thread[]` | Lazily loads direct child threads (oldest first), optionally filtered by rulebook name. |
+| `child(rulebook?)` | `Thread \| null` | Latest direct child thread (optionally filtered by rulebook name), or `null`. |
 
 | `Step` field | Type | Notes |
 | --- | --- | --- |

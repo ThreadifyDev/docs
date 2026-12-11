@@ -69,10 +69,10 @@ await step.add_context({"paymentId": payment.id}).success()
 | Report error | `.error(msg?, opts?)` | `.Error(ctx, msg?, opts?)` | `await .error(msg?, wait_for=..., timeout=...)` | Unexpected exception or timeout |
 
 - **Message vs. context:** `msg` accepts a string or details object for display; put data needed by rules and metrics in `addContext`.
-- **Wait for verdict:** Outcome methods return once recorded. Pass `{ waitFor: true }` (JS), `threadify.ReportOptions{WaitFor: true}` (Go), or `wait_for=True` (Python) to wait for contract validation—see [Execution waits](/core-concepts/execution-waits#after-reporting-the-outcome).
+- **Wait for verdict:** Outcome methods return once recorded. Pass `{ waitFor: true }` (JS), `threadify.ReportOptions{WaitFor: true}` (Go), or `wait_for=True` (Python) to wait for rulebook validation—see [Execution waits](/core-concepts/execution-waits#after-reporting-the-outcome).
 
 ## Context, retries & sub-steps
 
-- **Context:** `addContext` stores string key–value pairs used by [contracts](/core-concepts/creating-contracts) and [entity profiles](/entity-profiles/overview); call it multiple times before reporting to merge fields.
+- **Context:** `addContext` stores string key–value pairs used by [rulebooks](/core-concepts/creating-rulebooks) and [entity profiles](/entity-profiles/overview); call it multiple times before reporting to merge fields.
 - **Retries:** Reports with the same step name and context are deduplicated automatically—pass an explicit key for distinct repeats. See [Idempotency](/core-concepts/idempotency).
 - **Sub-steps:** Attach finer-grained operations inside a step with [sub-steps](/core-concepts/sub-steps).
