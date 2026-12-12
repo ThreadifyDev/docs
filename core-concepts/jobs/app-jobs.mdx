@@ -1,0 +1,90 @@
+---
+title: App jobs
+description: Define durable jobs directly in your own services and execute them over the @threadify/sdk WebSocket connection.
+---
+
+App jobs live in the service that owns the action — right next to your database clients, internal libraries, and private network — while Threadify handles triggering, queueing, retries, checkpoints, timeouts, and `$job.*` events.
+
+## Defining an app job
+
+Place app jobs inside your service source tree (**outside** the `threadify/` folder so `threadify job sync` never uploads them). Define them at **module level** using `job` from `@threadify/sdk`:
+
+```ts
+// order-service/src/jobs/fulfill-paid-order.ts
+import { job, NonRetryableError } from "@threadify/sdk";
+import { inventory } from "../inventory";
+import { shipping } from "../shipping";
+
+type Input = { orderId: string; sku: string };
+
+export const fulfillPaidOrder = job<Input>("fulfill_paid_order", {
+  description: "Reserve stock and dispatch a paid order",
+  version: "3",
+  timeout: "5m",
+  inputSchema: {
+    type: "object",
+    required: ["orderId", "sku"],
+    properties: {
+      orderId: { type: "string" },
+      sku: { type: "string" },
+    },
+  },
+  async run(ctx) {
+    const reservation = await ctx.step(
+      "inventory_reserved",
+      () => inventory.reserve(ctx.input.sku, ctx.input.orderId),
+      { refs: (r) => ({ reservation_id: r.id }) }
+    );
+    if (!reservation.ok) throw new NonRetryableError("Out of stock");
+
+    const shipment = await ctx.step("shipment_dispatched", () =>
+      shipping.dispatch(ctx.input.orderId, reservation.id)
+    );
+    return { trackingNumber: shipment.trackingNumber };
+  },
+});
+```
+
+## Connecting and registering
+
+Pass your jobs in `Threadify.connect(...)`. The SDK registers them automatically when the WebSocket connects and starts executing runs up to `jobConcurrency`:
+
+```ts
+// order-service/src/index.ts
+import { Threadify } from "@threadify/sdk";
+import { fulfillPaidOrder } from "./jobs/fulfill-paid-order";
+
+const threadify = await Threadify.connect(
+  process.env.THREADIFY_URL!,
+  process.env.THREADIFY_API_KEY!,
+  "order-service",
+  {
+    jobs: [fulfillPaidOrder],
+    jobConcurrency: 10,
+  }
+);
+```
+
+Your rulebook triggers it identically to a hosted job:
+
+```ts
+ctx.triggerJob("fulfill_paid_order", { orderId, sku });
+```
+
+<Note>
+  Define jobs at module level before calling `Threadify.connect()`. Defining a job dynamically after `connect()` logs a warning because it will not exist after a restart, and defining two jobs with the same name in one process throws immediately.
+</Note>
+
+## Multiple instances and deploys
+
+- **Horizontal scaling:** Run as many instances of `order-service` as you like. Threadify routes runs to connected instances with spare `jobConcurrency` capacity.
+- **Rolling deploys:** Each attempt records the worker's `serviceName` and `version`. If an attempt starts on version `2` and retries on version `3`, both are recorded on the run and flagged as a version change in the Jobs dashboard.
+- **Team scoping:** An app job belongs to the team of the API key's service account. Only threads in that team can trigger it.
+
+## Graceful shutdown
+
+Call `await threadify.close({ timeout: 10000 })` on `SIGTERM` / `SIGINT`. The SDK stops accepting new runs, waits up to `timeout` ms for in-flight runs to finish, and sends `job_release` for any still running so another instance resumes them immediately without burning an attempt.
+
+## When no instance is online
+
+If a rule triggers a registered app job while every instance of your service is offline, the run stays `queued`. As soon as any instance connects and registers the job, Threadify dispatches the backlog immediately. If the run's `timeout` (default 15 minutes) passes before any worker finishes it, the run fails and `$job.failed` fires on the thread.

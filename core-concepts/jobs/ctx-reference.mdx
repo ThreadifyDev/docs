@@ -1,0 +1,58 @@
+---
+title: The ctx reference
+description: The shared job context available in both hosted jobs and app jobs.
+---
+
+Hosted jobs (`@threadify/jobs`) and app jobs (`@threadify/sdk`) receive the exact same core `ctx` interface. Only where the job executes — and the hosted-only sandbox helpers — differ.
+
+## Core properties (hosted and app jobs)
+
+| Property | Description |
+|---|---|
+| `ctx.input` | Deeply frozen JSON object passed from `ctx.triggerJob(name, input)`. |
+| `ctx.trigger` | Metadata about the rule evaluation that triggered this run: `{ rulebook, rulebookVersion, rule, triggerType, eventId, stepName? }`. |
+| `ctx.thread` | **Read-only** snapshot of the triggering thread: `id`, `rulebook`, `status`, `startedAt`, `parentId`, `refs`, `tags`, `steps`, plus helpers `step(name)`, `stepsNamed(name)`, `has(name)`, and `succeeded(name)`. |
+| `ctx.step(name, fn, opts?)` | The **only** way a job writes to the thread. Runs `fn`, checkpoints the JSON return value, and records a step on the thread ledger. On retry, finished steps replay their checkpointed value without running `fn` again. |
+| `ctx.run` | Execution metadata: `{ id, attempt, version }`. (`ctx.runId` is also provided as an alias for `ctx.run.id`.) |
+
+### `ctx.step(name, fn, options?)`
+
+```ts
+const reservation = await ctx.step(
+  "inventory_reserved",
+  () => inventory.reserve(ctx.input.sku, ctx.input.orderId),
+  {
+    context: (res) => ({ reservationId: res.id, qty: res.qty }),
+    refs: (res) => ({ reservation_id: res.id }),
+    privateKeys: ["internalCost"],
+  }
+);
+```
+
+- `options.context(res)` — Shapes the context object written to the thread ledger (defaults to the step's return value).
+- `options.refs(res)` — Attaches business refs to the thread (`threadify.*` and `linkedThread:*` prefixes are reserved).
+- `options.privateKeys` — Context keys marked private in step metadata (hidden from AI and exports).
+
+## Returning a run result
+
+Any JSON value returned from `run(ctx)` is saved on the run (`output`) and passed to `$job.completed` rules as `ctx.job.output`:
+
+```ts
+async run(ctx) {
+  const shipment = await ctx.step("shipment_dispatched", () =>
+    shipping.dispatch(ctx.input.orderId)
+  );
+  return { trackingNumber: shipment.trackingNumber };
+}
+```
+
+## Hosted-only helpers
+
+Hosted jobs running inside Threadify's QuickJS sandbox also expose:
+
+- `ctx.http(url, options?)` — Outbound HTTP governed by team egress policy (must be called inside `ctx.step`).
+- `ctx.fused(operation, input?, options?)` — Execute a connected Fused operation with a deterministic `Idempotency-Key` (must be called inside `ctx.step`).
+- `ctx.nango(action, input, options)` — Run a Nango action with team credentials (must be called inside `ctx.step`).
+- `ctx.secret(name)` — Read a team-scoped secret configured on the Engine.
+
+App jobs do not need these helpers — they call your service's own clients, databases, and environment variables directly.

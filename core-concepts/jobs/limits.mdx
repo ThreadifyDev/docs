@@ -1,0 +1,50 @@
+---
+title: Limits & data boundaries
+description: JSON-only boundary rules, payload size caps, and handling large payloads in jobs.
+---
+
+## Data in, data out (JSON only)
+
+Only plain JSON crosses the boundary between rules, Threadify, and jobs:
+
+- Job input passed to `ctx.triggerJob(name, input)`
+- Step results returned from `ctx.step(name, fn)`
+- Run results returned from `run(ctx)`
+
+Functions, class prototypes, `Map`/`Set`, circular structures, and live database connections cannot be checkpointed.
+
+## Payload size caps
+
+To keep the thread ledger and run journal fast and predictable, Threadify enforces a **256 KB** limit by default on:
+
+- Job input (`trigger_payload_json`)
+- Each step result (`ctx.step` return value)
+- The job's final return value (`output_json`)
+
+If any payload exceeds the cap, the step or run fails with a clear error asking you to store the payload externally and pass a reference instead.
+
+### Raising the limit on self-hosted Engines
+
+Self-hosted deployments can adjust the cap and default run timeout in `config.yaml`:
+
+```yaml
+jobs:
+  max_payload_bytes: 524288       # 512 KB (default: 262144)
+  default_timeout_seconds: 900    # 15 minutes (default: 900)
+```
+
+## Passing references for large data
+
+When a job processes large files, PDFs, or bulk exports, store the blob in object storage (S3, GCS, etc.) and pass only its key or URL through `ctx.input` and `ctx.step`:
+
+```ts
+const exportRef = await ctx.step("upload_report", async () => {
+  const key = `reports/${ctx.input.orderId}.csv`;
+  await s3.putObject(bucket, key, csvBytes);
+  return { bucket, key, rows: rowCount };
+});
+```
+
+## Causation depth guard
+
+To prevent accidental infinite loops (`job A → step → rule → job B → ...`), Threadify stops job-triggered chains at causation depth **5** and marks deeper triggers as `skipped`.

@@ -1,0 +1,43 @@
+---
+title: Troubleshooting jobs
+description: Diagnose common issues with hosted jobs and app jobs.
+---
+
+## Run is marked `skipped` ("job does not exist")
+
+**Cause:** A rule called `ctx.triggerJob("name", ...)` for a name that is neither a live hosted job nor a registered app job in the triggering thread's team.
+
+**Fix:**
+- For **app jobs**, ensure at least one instance of your service has connected with `jobs: [myJob]` so the Engine records its registration.
+- For **hosted jobs**, ensure the job is synced and published to `live` (`threadify job sync --publish`).
+- Run `threadify rule sync` or `threadify rule test` — the CLI warns when a rulebook references an unknown job name.
+
+## App job stays `queued` and eventually times out
+
+**Cause:** The job was registered previously, but **no worker instance is currently online** (or all connected instances are busy at their `jobConcurrency` limit).
+
+**Fix:**
+- Open the **Jobs** page in the dashboard and check the **Online workers** count and **Last seen** timestamp.
+- Verify the service is connected with an API key belonging to the same team as the triggering thread.
+- Increase `jobConcurrency` or run additional instances of the service.
+
+## `connect()` throws a job name conflict error
+
+**Cause:** Registration failed because:
+1. A hosted job with the same name already exists in the workspace, **or**
+2. Another team already owns an app job with that name, **or**
+3. A different service registered the same job name with a different `inputSchema`.
+
+**Fix:** Choose a unique job name, remove the conflicting definition, or align the `inputSchema` across services that share the job.
+
+## Version mismatch flagged on a run
+
+**Cause:** Attempt 1 started on one worker version (e.g. `v2`) and a retry or failover attempt resumed on a newer version (e.g. `v3`) during a rolling deploy.
+
+**Fix:** Check the run's **attempt history** on the Jobs page. As long as your steps remain backwards-compatible in sequence and return shape, the run completes safely with finished steps replayed from checkpoints.
+
+## `lease_lost` error in worker logs
+
+**Cause:** A worker stalled past the 60-second lease window (for example due to a network partition or long event-loop pause) and stopped sending heartbeats. Another worker claimed the run with a fresh lease token, so the Engine rejected the stalled worker's late step save or completion.
+
+**Fix:** No manual intervention is needed — fencing prevented duplicate writes. If heartbeats are consistently delayed, avoid blocking the Node.js event loop inside `ctx.step` callbacks.

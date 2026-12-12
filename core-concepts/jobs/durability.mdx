@@ -1,0 +1,45 @@
+---
+title: Durability contract
+description: Exact execution guarantees, retries, timeouts, and responsibilities for every Threadify job.
+---
+
+This contract applies identically to **every** job — hosted or app.
+
+## Guaranteed by Threadify
+
+- **One run per trigger event.** A trigger is persisted once, before anything runs, keyed by `(company, job_name, trigger_event_id)`.
+- **Automatic retries until completion or exhaustion.** Failed attempts retry with exponential backoff (default: 5 attempts, 5 s doubling up to 5 min). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` on the triggering thread so a rule can escalate.
+- **Checkpointed steps never re-run.** Once `ctx.step` returns and is persisted to the thread ledger, retries and failover workers replay the stored value and skip executing `fn`.
+- **Full audit trail on the thread.** Every step and the run's outcome (including return value or error) are recorded with the job name, version, run ID, and triggering rule.
+- **Fenced leases.** Every attempt carries a unique lease token. A stalled worker whose lease expired cannot overwrite steps or outcomes after another instance takes over.
+
+## Not guaranteed (your responsibility)
+
+- **Exactly-once side effects.** If a process crashes *after* calling an external API or committing a DB write but *before* the checkpoint saves, that step will run again on retry. Every step must be safe to repeat — see [Writing safe steps](/core-concepts/jobs/writing-safe-steps).
+- **Ordering between different jobs.** Multiple triggered jobs may execute concurrently. When order matters, enforce it in the rulebook by reacting to `$job.completed`.
+
+## Timeouts, retries, and non-retryable errors
+
+```ts
+import { job, NonRetryableError } from "@threadify/sdk"; // or "@threadify/jobs"
+
+export const chargeOrder = job("charge_order", {
+  timeout: "5m", // default: 15m (covers queued + running time)
+  retries: {
+    attempts: 3,    // default: 5
+    backoff: "10s", // default: 5s, doubles up to 5m
+  },
+  async run(ctx) {
+    const res = await ctx.step("charge", () => billing.charge(ctx.input.orderId));
+    if (res.declined) {
+      // Fail immediately without burning remaining retry attempts
+      throw new NonRetryableError("Card declined");
+    }
+    return { chargeId: res.id };
+  },
+});
+```
+
+- **Run timeout (`timeout`):** Defaults to 15 minutes from trigger time. If no worker picks up the run or it does not finish before the deadline, the run fails and `$job.failed` fires.
+- **`NonRetryableError`:** Fails the run immediately on the current attempt and fires `$job.failed` (use for out-of-stock, invalid input, or permanent business rejections).
+- **Graceful release:** When an Engine or app worker shuts down gracefully, in-flight runs are released back to `queued` **without burning an attempt**.

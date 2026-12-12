@@ -1,0 +1,35 @@
+---
+title: Jobs overview
+description: Close the loop on workflows — rules decide when to act, jobs perform durable actions, and outcomes come back to the thread.
+---
+
+Threadify's promise is simple: **no step runs unless the rules allow it, and any step that should have happened but didn't is caught and acted on.**
+
+Jobs are how Threadify executes that action durably:
+
+- **The rule decides; the job acts.** *When* to act lives only in the rulebook (`ctx.triggerJob(name, input)`). *What* to do lives only in the job.
+- **The rulebook is the workflow; a job is one durable action.** Chaining goes through rules (`$job.completed` or `$job.failed` → a rule → the next job), so every action passes the referee.
+- **Threadify guarantees the job runs; you write the fix.** Threadify owns triggering, delivery, retries, checkpoints, timeouts, and recording the result back onto the thread.
+
+## Hosted jobs vs. app jobs
+
+Both kinds are triggered the exact same way from a rulebook: `ctx.triggerJob("name", input)`. The rulebook doesn't know or care where the job runs.
+
+| | Hosted jobs (`@threadify/jobs`) | App jobs (`@threadify/sdk`) |
+|---|---|---|
+| **Lives in** | `threadify/jobs/*.job.ts`, shipped with `threadify job sync` | Your own service, next to the code it calls |
+| **Registered by** | `threadify job sync` (draft → live versions) | The SDK automatically on `Threadify.connect(...)` |
+| **Runs in** | Threadify's QuickJS sandbox | Any running instance of your service |
+| **Reaches** | `ctx.http`, Fused and Nango connectors, `ctx.secret` | Your service's database, internal clients, env vars, private network |
+| **Needs to be up** | Threadify and the external APIs it calls | Threadify and at least one instance of your service |
+| **Use when** | It must work even while your app is down (page on-call, pause payouts at a partner), integration work, notifications | It needs your service's own code or database |
+
+<Tip>
+  **Rule of thumb:** If the job needs your code or your data, make it an **app job**. If it must still run when your app is down, make it a **hosted job**.
+</Tip>
+
+## Next steps
+
+- Learn how to build [App jobs](/core-concepts/jobs/app-jobs) or [Hosted jobs](/core-concepts/hosted-jobs).
+- Read the [Durability contract](/core-concepts/jobs/durability) and [Writing safe steps](/core-concepts/jobs/writing-safe-steps).
+- Inspect the shared [`ctx` reference](/core-concepts/jobs/ctx-reference).

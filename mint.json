@@ -62,7 +62,19 @@
     {
       "group": "React to workflows",
       "pages": [
-        "core-concepts/hosted-jobs",
+        {
+          "group": "Jobs",
+          "pages": [
+            "core-concepts/jobs/overview",
+            "core-concepts/jobs/app-jobs",
+            "core-concepts/hosted-jobs",
+            "core-concepts/jobs/ctx-reference",
+            "core-concepts/jobs/durability",
+            "core-concepts/jobs/writing-safe-steps",
+            "core-concepts/jobs/limits",
+            "core-concepts/jobs/troubleshooting"
+          ]
+        },
         "core-concepts/execution-waits",
         "core-concepts/notifications/subscribing",
         "core-concepts/notifications/handling",
