@@ -1,0 +1,69 @@
+---
+title: Technical compliance and proof
+description: How Threadify enforces business rules at runtime, proves how your system acted, and preserves tamper-evident evidence when things go wrong.
+---
+
+Written policies and application logs are weak proof of compliance: policies live on a wiki, and logs are scattered, mutable, and only show what a service happened to print.
+
+Threadify combines **runtime enforcement** with a **cryptographically verifiable thread ledger**. Every critical process is judged against a versioned rulebook while it runs, and every step, denial, violation, and remediation job is recorded in one tamper-evident thread.
+
+## What Threadify proves
+
+| Question | How Threadify answers it |
+| --- | --- |
+| **Was the rule actually enforced, not just documented?** | Each thread records the exact rulebook version active for the run, every step that passed, and every invalid step that was blocked (`step_denied`) or steered before executing. |
+| **Did we verify rule changes before shipping them?** | Rulebooks are deterministic enough to replay against real historical threads before going live, giving engineering and operations concrete sign-off evidence. |
+| **Has the audit trail been altered after the fact?** | Every surviving thread is protected by a **SHA3-256 hash chain** and sealed with hybrid post-quantum **Ed25519 + ML-DSA-65** signatures that anyone can verify offline. |
+| **What happened when something went wrong?** | One causal timeline captures every service, webhook, human approval, AI agent tool call, violation, and durable remediation job — no stitching logs across disconnected tools. |
+
+<Note>
+Threadify proves that the events, denials, and verdicts recorded on a thread match what the Engine received and evaluated — and have not been altered since. It does not observe unreported side effects in systems that bypass Threadify.
+</Note>
+
+## 1. Enforced policy, pinned by version
+
+Every process gets its own versioned TypeScript rulebook stored in your repository:
+
+- **Prevent bad actions before they execute:** `before` / `can` checks deny unauthorized steps (such as an AI agent issuing a refund over a threshold without manager approval) and record the `step_denied` event directly on the thread.
+- **Catch missing steps on deadlines:** Timing rules detect when a required step never arrives (for example, an approval or shipment missed its SLA) and trigger a durable escalation or remediation job.
+- **Deterministic verdicts, non-deterministic actors:** Rulebooks stay deterministic and replayable without forcing AI agents or human operators into a rigid workflow graph.
+- **Version traceability:** Each thread records the rulebook version that judged it, so auditors can always trace a verdict back to the exact rule code in Git.
+
+See [Creating rulebooks](/core-concepts/creating-rulebooks) and [Rulebook rules](/core-concepts/rulebook-rules).
+
+## 2. Pre-launch sign-off via historical replay
+
+Before publishing a new rulebook or changing a threshold, test it against real production threads. Operations, risk, and engineering teams can review exactly which past threads would have passed, been blocked, or fired a violation — before enforcing a single rule live.
+
+See [Working with rulebooks](/core-concepts/working-with-rulebooks).
+
+## 3. Tamper-evident cryptographic proof
+
+Every surviving thread uses a two-layer integrity design:
+
+1. **Unkeyed SHA3-256 hash chain:** Links every `step_recorded`, `validation_result`, and `step_denied` event in order — covering actor, actor service, status, canonical JSON payload hash, and microsecond UTC timestamp.
+2. **Hybrid Post-Quantum thread seal (`ed25519+mldsa65`):** The Engine signs each thread's tip with both **Ed25519** and **ML-DSA-65 (NIST FIPS 204)**. Even a database administrator cannot edit a row and recompute a valid seal.
+
+Verify any thread from the CLI, GraphQL API, or completely offline against `GET /.well-known/threadify-keys.json`:
+
+```sh
+threadify threads verify --id THREAD_ID
+```
+
+See [Integrity verification](/things-to-know/hash-chain) for the full verification protocol, offline verification steps, and signing key rotation.
+
+## 4. Incident forensics when things go wrong
+
+When a payout misfires, an agent loops, or a customer disputes an action, the thread gives you one complete record:
+
+- **Who acted and when:** Every step records its actor, actor service, external references, and timestamp.
+- **What was blocked or violated:** Denials (`step_denied`) and rule violations (`validation_result`) sit inline in the same hash-chained ledger.
+- **How it was fixed:** Checkpointed [durable jobs](/core-concepts/jobs/durability) write their steps and final outcome straight back onto the thread with job name, version, run ID, and triggering rule.
+- **Recurring patterns:** [Entity profiles](/entity-profiles/overview) aggregate thread history by customer, agent, partner, or service so you can spot systemic compliance gaps early.
+
+## 5. Access control, privacy, and deployment
+
+- **Least-privilege RBAC and team isolation:** Users and service accounts are scoped to teams and roles (`viewer`, `member`, `admin`, `reader`, `ci_deployer`, `thread_operator`, `thread_cleaner`, `thread_manager`). Cross-team thread access requires an explicit invitation token. See [Roles and access](/things-to-know/access-levels).
+- **Private fields:** Sensitive properties marked private on step context are excluded from AI assistant context and exports while still remaining protected in the ledger.
+- **Retention vs. immutability:** Authorized roles and retention policies can delete entire threads when required (for example, right-to-erasure workflows), while editing or removing individual events inside a surviving thread immediately breaks verification.
+- **Self-host in your own infrastructure:** Run the Threadify Engine inside your own VPC and PostgreSQL cluster so sensitive process data never leaves your network. See [Self-hosting](/self-hosting).
