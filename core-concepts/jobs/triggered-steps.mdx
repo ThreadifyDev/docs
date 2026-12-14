@@ -1,0 +1,122 @@
+---
+title: Trigger-only steps in your app
+description: Register a step once at startup and let a Threadify rule decide when your service should run it.
+---
+title: Trigger-only steps
+description: Register a durable step in your service once at startup, and let a rule decide when to run it. Threadify queues, retries and records it.
+---
+
+A **regular step** runs when your code calls `thread.step(...)`. A **trigger-only step** runs when a **rule** calls `ctx.triggerStep(name, input)`. You register it once at startup; registration tells the Engine what your service can do and never calls the function. When a rule triggers it, the Engine saves the run, sends it to one connected instance of your service, retries it until it finishes, and records the step on the thread when it succeeds.
+
+Use one when the fix needs your service's own code or data and must finish even if an instance dies. For work that must run while your app is down, use a [hosted job](/core-concepts/hosted-jobs). The [comparison](/core-concepts/jobs/overview#how-they-differ) sets all three side by side.
+
+## Register once at startup
+
+Define the step next to the code it calls, outside the `threadify/` folder, and pass it to `connect`. Keep the connection open for the life of the service. Use the run ID as the idempotency key for anything the step changes, so a retry doesn't do it twice.
+
+<CodeGroup>
+```ts TypeScript
+import { Threadify, step } from "@threadify/sdk";
+import { provisioner } from "./provisioner.js";
+
+const provisionWorkspace = step<{ workspaceId: string }>("workspace_provisioned", async ctx => {
+  const workspace = await provisioner.create(ctx.input.workspaceId, {
+    idempotencyKey: ctx.run.id,
+  });
+  ctx.addContext({ region: workspace.region });
+  return { workspaceId: workspace.id };
+}, { triggerOnly: true, timeout: "10m" });
+
+const conn = await Threadify.connect(engineUrl, apiKey, "provisioning", {
+  steps: [provisionWorkspace],
+});
+```
+
+```python Python
+from threadify import Threadify, step
+from provisioning import provisioner
+
+@step("workspace_provisioned", trigger_only=True, timeout="10m")
+async def provision_workspace(ctx):
+    workspace = await provisioner.create(
+        ctx.input["workspaceId"], idempotency_key=ctx.run.id
+    )
+    ctx.add_context({"region": workspace.region})
+    return {"workspaceId": workspace.id}
+
+async def connect_provisioning(engine_url, api_key):
+    return await Threadify.connect(
+        engine_url, api_key, service_name="provisioning", steps=[provision_workspace]
+    )
+```
+
+```go Go
+provision := threadify.StepDefinition{
+    Name:        "workspace_provisioned",
+    TriggerOnly: true,
+    Timeout:     10 * time.Minute,
+    Run: func(ctx *threadify.TriggeredStepContext) (any, error) {
+        workspaceID, _ := ctx.Input["workspaceId"].(string)
+        if workspaceID == "" {
+            ctx.Failed("Missing workspace ID")
+            return nil, nil
+        }
+        ws, err := provisioner.Create(ctx.Context(), workspaceID, ctx.Run.ID)
+        if err != nil {
+            return nil, err // retried with backoff
+        }
+        ctx.AddContext(map[string]any{"region": ws.Region})
+        return map[string]any{"workspaceId": ws.ID}, nil
+    },
+}
+conn, err := threadify.Connect(ctx, engineURL, apiKey,
+    threadify.WithServiceName("provisioning"), threadify.WithSteps(provision))
+if err != nil {
+    return err
+}
+defer conn.Close()
+// Keep the service running here.
+```
+</CodeGroup>
+
+## Trigger it from a rule
+
+Attach the `customer-onboarding` rulebook to the thread and set its `workspace_id` [reference](/core-concepts/threads#references). If the workspace isn't provisioned 15 minutes after signup, this rule queues the step:
+
+```ts
+import { buildRule, rulebook } from "@threadify/rules";
+
+export default rulebook("customer-onboarding", [
+  buildRule("Retry stuck provisioning", {
+    after: { step: "signup_completed", wait: "15m" },
+    check(ctx) {
+      if (ctx.thread.succeeded("workspace_provisioned")) return;
+      const workspaceId = ctx.thread.refs.workspace_id;
+      if (!workspaceId) return ctx.violate("Missing workspace ID");
+      ctx.triggerStep("workspace_provisioned", { workspaceId });
+    },
+  }),
+]);
+```
+
+The Engine queues the run and dispatches it to one connected instance. A successful callback records `workspace_provisioned` on the thread with the context you added, exactly as a regular step would, so other rules judge it the same way. The return value becomes the run output, available as `ctx.job.output` in `$job.completed` rules.
+
+## Handle retries
+
+- Use `ctx.failed("reason")` for a business rejection that should end the run. An ordinary exception, a returned Go error or `ctx.error("reason")` allows the Engine to retry. A terminal failure emits `$job.failed`.
+- If the callback has several actions that should resume independently, use [`ctx.step`](/core-concepts/jobs/ctx-reference) for each additional checkpoint. Give each a distinct name. The outer step already has its own checkpoint.
+- A retry can reuse a saved result. An interruption between a side effect and the checkpoint can repeat that side effect. See [Writing safe steps](/core-concepts/jobs/durability#writing-safe-steps).
+
+## Multiple instances and deploys
+
+- Run multiple instances of `provisioning` to share the load. The concurrency limit per connection defaults to 10. Set it with `stepConcurrency` in JavaScript, `step_concurrency` in Python or `WithStepConcurrency` in Go.
+- During a rolling deploy, each attempt records the worker's `serviceName` and `version`. If an attempt starts on version `2` and retries on version `3`, both are recorded on the run and flagged as a version change in the Jobs dashboard.
+- Only threads in the API key’s team can trigger the step. Choose a name unique across app registrations and hosted jobs.
+
+## Graceful shutdown
+
+In JavaScript, call `await conn.close({ timeout: 10000 })` on `SIGTERM` / `SIGINT`. The SDK stops accepting new runs, waits up to `timeout` ms for in-flight runs to finish, and sends `job_release` for any still running so another instance resumes them immediately without burning an attempt.
+
+## When no instance is online
+
+If a rule triggers a registered step while every instance of your service is offline, the run stays `queued`. As soon as any instance connects and registers the step, Threadify dispatches the backlog immediately. If the run's `timeout` (default 15 minutes) passes before any worker finishes it, the run fails and `$job.failed` fires on the thread.

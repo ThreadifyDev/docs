@@ -1,24 +1,45 @@
 ---
-title: Jobs overview
-description: Rules decide when to act, jobs carry out durable actions, and outcomes come back to the thread for rules to judge.
+title: Steps, trigger-only steps and hosted jobs
+description: The three ways work lands on a thread. Steps your code runs now, trigger-only steps a rule runs in your service, and hosted jobs a rule runs in Threadify, and how to choose.
 ---
 
-A rule queues work with `ctx.triggerStep(name, input)`. The Engine tracks each run in **Jobs**, dispatches the work, retries temporary failures and reports the outcome to the rulebook.
+Everything that happens in a process lands on its thread as a **step**. What differs is **who decides when the work runs, where it runs, and who retries it**:
 
-Use [subscriptions](/core-concepts/notifications/subscribing) to listen for verdicts. Use a trigger when the rule should start an action, such as sending a receipt or opening an incident.
+- **Regular step:** your code decides. You wrap work your code is doing anyway in [`thread.step(name, fn)`](/core-concepts/tracking-workflows), and the SDK reports it once, when the callback exits. Threadify judges it but doesn't retry it.
+- **Trigger-only step:** a rule decides, and it runs in your service. You register [`step(name, fn, { triggerOnly: true })`](/core-concepts/jobs/triggered-steps) when your service connects; a rule calls `ctx.triggerStep(name, input)`; Threadify saves the run, sends it to one running instance, retries it until it finishes, and records the step when it succeeds.
+- **Hosted job:** a rule decides, and it runs in Threadify. You write [`job(name, { run })`](/core-concepts/hosted-jobs) under `threadify/jobs/` and ship it with the CLI; it runs in Threadify's sandbox, even when your app is down.
 
-## Where the work runs
+Trigger-only steps and hosted jobs are both **triggered runs**. They share the trigger (`ctx.triggerStep`), the [durability contract](/core-concepts/jobs/durability), the `$job.completed` / `$job.failed` events and the **Jobs** page in the dashboard. The events and the dashboard say "job" for both.
 
-| | [Hosted jobs](/core-concepts/hosted-jobs) (`@threadify/jobs`) | [Trigger-only app steps](/core-concepts/jobs/app-jobs) (JavaScript, Python, Go) |
-|---|---|---|
-| **Lives in** | `threadify/jobs/*.job.ts`, shipped with `threadify job sync` | Your own service, next to the code it calls |
-| **Registered by** | `threadify job sync` (draft → live versions) | Register `step(name, fn, { triggerOnly: true })` in the connection’s `steps` list (JavaScript) |
-| **Runs in** | Threadify's QuickJS sandbox | Any running instance of your service |
-| **Reaches** | `ctx.http`, [Fused and Nango](/connectors), `ctx.secret` | Your service's database, internal clients, env vars, private network |
-| **Needs to be up** | Threadify and the external APIs it calls | Threadify and at least one instance of your service |
-| **Use when** | It must work even while your app is down (page on-call, open an incident), integration work, notifications | It needs your service's own code or database (retry provisioning, roll back a deploy) |
+## How they differ
 
-Choose a unique name for each action. A successful trigger-only callback records a step under that name automatically. Hosted jobs record the checkpoints you explicitly wrap in `ctx.step`.
+| | Regular step | Trigger-only step | Hosted job |
+|---|---|---|---|
+| **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerStep(name, input)` |
+| **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `step(name, fn, { triggerOnly: true })`, passed to `connect` in `steps` | `job(name, { run })` from `@threadify/jobs`, shipped with `threadify job sync` |
+| **Runs in** | Your code, inline | Any connected instance of your service | Threadify's sandbox |
+| **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.http`, [Fused, Nango](/connectors), `ctx.secret` |
+| **If the process dies mid-way** | Nothing is reported (an `after` rule can catch the gap) | The run is already saved; another instance picks it up | The run resumes after an Engine restart |
+| **Retries** | Yours to do, with an [idempotency key](/core-concepts/tracking-workflows#idempotency) per attempt | Threadify: backoff, leases, timeout | Threadify: backoff, timeout |
+| **Records on the thread** | One step with its outcome, context and sub-steps | A step under its own name when the callback succeeds, plus any checkpoints | Only the checkpoints you wrap in `ctx.step` |
+| **`ctx.step(name, fn)` inside it** | A sub-step, sent with the parent in its one report | A checkpoint, saved as soon as it succeeds and skipped on retry | A checkpoint, as for trigger-only steps |
+| **Failing** | `ctx.failed` and `ctx.error` are outcomes you report; nothing retries | `ctx.failed` ends the run without retrying; `ctx.error` or an exception retries | `NonRetryableError` ends the run; any other error retries |
+| **Rules see it through** | `on` rules on the step | `on` rules on the step it records, and `$job.*` on the run | `$job.*` on the run, and the checkpoints it records |
+| **Use it for** | Work your code is doing anyway | Fixes that need your code or data and must finish | Fixes that must work while your app is down: alerts, incidents, partner APIs |
+
+<Warning>
+  `ctx.step` means two different things. Inside a **regular step** it's a sub-step: timed, shown under the parent, and sent with it in one report. Inside a **trigger-only step or hosted job** it's a durable checkpoint: saved the moment it succeeds, and replayed instead of run again if the run retries.
+</Warning>
+
+## Choosing
+
+1. **Is your code already doing this work right now?** Wrap it in a regular step. If a rule should be able to stop it first, call [`can`](/core-concepts/execution-waits) before it.
+2. **Should a rule decide when to run it, and must it finish even if a process dies?** Use a triggered run:
+   - it needs your service's code or data → **trigger-only step**;
+   - it must work while your app is down, or only talks to other systems → **hosted job**.
+3. **Do you only want to react, with no durability?** [Subscribe](/core-concepts/notifications/subscribing) to verdicts in your code instead.
+
+The three often work together. In the example below, a new customer's workspace is provisioned as a **regular step** while they sign up. If `workspace_provisioned` hasn't landed 15 minutes later, a rule triggers a **trigger-only step** with the same name to retry it in the provisioning service. If that run fails for good, the rule triggers a **hosted job** that opens an incident, even if the provisioning service is down.
 
 ## Trigger from a rule and judge the outcome
 
@@ -66,6 +87,6 @@ export default rulebook("customer-onboarding", [
 
 ## Next steps
 
-- Register a [trigger-only step](/core-concepts/jobs/app-jobs) or publish a [hosted job](/core-concepts/hosted-jobs).
+- Register a [trigger-only step](/core-concepts/jobs/triggered-steps) or publish a [hosted job](/core-concepts/hosted-jobs).
 - Read the [`ctx` reference](/core-concepts/jobs/ctx-reference) shared by both.
 - Read the [durability contract](/core-concepts/jobs/durability), including how to write steps that are safe to retry.

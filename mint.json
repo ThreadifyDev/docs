@@ -60,10 +60,10 @@
       "group": "Act",
       "pages": [
         {
-          "group": "Jobs",
+          "group": "Triggered steps and jobs",
           "pages": [
             "core-concepts/jobs/overview",
-            "core-concepts/jobs/app-jobs",
+            "core-concepts/jobs/triggered-steps",
             "core-concepts/hosted-jobs",
             "core-concepts/jobs/ctx-reference",
             "core-concepts/jobs/durability",
@@ -250,6 +250,10 @@
     {
       "source": "/core-concepts/data-retrieval/validation-results",
       "destination": "/core-concepts/data-retrieval/getting-threads#verdicts"
+    },
+    {
+      "source": "/core-concepts/jobs/app-jobs",
+      "destination": "/core-concepts/jobs/triggered-steps"
     }
   ]
 }

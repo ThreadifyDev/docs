@@ -7,7 +7,7 @@ description: Diagnose skipped triggers, offline workers, retries and registratio
 
 Check the name in `ctx.triggerStep(name, input)` against the registrations in the triggering thread’s team.
 
-- For a [trigger-only step](/core-concepts/jobs/app-jobs), connect the service at least once with the step in `steps` (JavaScript or Python) or `WithSteps` (Go). Defining the function alone leaves it unregistered.
+- For a [trigger-only step](/core-concepts/jobs/triggered-steps), connect the service at least once with the step in `steps` (JavaScript or Python) or `WithSteps` (Go). Defining the function alone leaves it unregistered.
 - For a [hosted job](/core-concepts/hosted-jobs), publish a live version with `threadify job sync --publish`.
 - Check the CLI warnings from `threadify rule test` or `threadify rule sync` for unknown names.
 

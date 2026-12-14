@@ -5,6 +5,8 @@ description: Report each operation in a thread with its outcome and data, includ
 
 A step records one operation in a thread (a workspace provisioned, an email sent, a tool called) with a name, an outcome and context.
 
+This page covers **regular steps**: work your code runs now and reports once. When a rule should decide when the work runs, and Threadify should retry it until it finishes, register a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Steps, trigger-only steps and hosted jobs](/core-concepts/jobs/overview) compares the three.
+
 When your application starts the work, place it inside a callback or Python block. Timing starts on entry. On exit the SDK sends the outcome, timing, context and children together, then waits for acknowledgement.
 
 <CodeGroup>
@@ -108,11 +110,11 @@ async with thread.step("region_checked") as ctx:
 - **A failed step isn't automatically a violation.** Rules decide what counts as wrong. See [Recording is not the same as passing](/introduction#recording-is-not-the-same-as-passing).
 - **Retrying with [`can`](/core-concepts/execution-waits):** Each reservation covers one attempt. Call `can` again before retrying (and record a new approval first if your `before` rules require one).
 - **Retrying without `can`:** Give each attempt its own [idempotency key](#idempotency), such as `provision:acme:attempt-2`, so retries aren't dropped as duplicates.
-- For automatic retries, register a [trigger-only step](/core-concepts/jobs/app-jobs) on your service’s shared connection at startup. A rule queues it with `ctx.triggerStep(name, input)`. The Engine records the named step on success and tracks attempts in **Jobs**.
+- For automatic retries, register a [trigger-only step](/core-concepts/jobs/triggered-steps) on your service’s shared connection at startup. A rule queues it with `ctx.triggerStep(name, input)`. The Engine records the named step on success and tracks attempts in **Jobs**.
 
 ## Sub-steps
 
-The examples below use `ctx.step` inside an immediate step. The SDK sends these children together with the parent. Inside a [trigger-only callback](/core-concepts/jobs/app-jobs), `ctx.step` saves a separate checkpoint as each operation succeeds. Retries reuse those saved results.
+The examples below use `ctx.step` inside an immediate step. The SDK sends these children together with the parent. Inside a [trigger-only callback](/core-concepts/jobs/triggered-steps), `ctx.step` saves a separate checkpoint as each operation succeeds. Retries reuse those saved results.
 
 Wrap only operations you want to appear under the parent in the dashboard. Ordinary function calls stay invisible. Each child records duration in milliseconds, optional context, a message and `success` or `failed`. Finish all children before leaving the parent. The protocol supports one level of children.
 

@@ -103,7 +103,7 @@ Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto
 
 ## Hosted Jobs (`threadify job`)
 
-For a [trigger-only step in your service](/core-concepts/jobs/app-jobs), register the callback with the SDK at startup. The CLI syncs hosted job files. A rulebook uses `ctx.triggerStep(name, input)` for both.
+For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), register the callback with the SDK at startup. The CLI syncs hosted job files. A rulebook uses `ctx.triggerStep(name, input)` for both.
 
 Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and installs `.threadify/jobs.d.ts` plus `.threadify/types/fused-operations.d.ts` (when a [Fused App](/connectors#fused) is connected) and refreshes `.threadify/types/rulebook-jobs.d.ts`.
 

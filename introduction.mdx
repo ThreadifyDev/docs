@@ -9,7 +9,7 @@ Threadify records each run of a process as a **thread**: every step your service
 | --- | --- | --- |
 | **Capture** | Send steps from the SDK, OpenTelemetry, inbound webhooks or the browser, all onto one thread per run | [Threads](/core-concepts/threads), [Record steps](/core-concepts/tracking-workflows) |
 | **Rules** | Write the process's rules in TypeScript: stop a step before it runs, steer the next one, catch what never happened | [Write and use a rulebook](/core-concepts/creating-rulebooks), [Check before acting](/core-concepts/execution-waits) |
-| **Act** | Let a rule queue a step in your service or a hosted job in Threadify | [Trigger-only steps](/core-concepts/jobs/app-jobs), [Hosted jobs](/core-concepts/hosted-jobs), [Subscribe to events](/core-concepts/notifications/subscribing) |
+| **Act** | Let a rule queue a step in your service or a hosted job in Threadify | [Trigger-only steps](/core-concepts/jobs/triggered-steps), [Hosted jobs](/core-concepts/hosted-jobs), [Subscribe to events](/core-concepts/notifications/subscribing) |
 | **Profiles** | See patterns across many runs for each agent, customer, integration or service | [Entity profiles](/entity-profiles/overview) |
 
 Threadify runs as an **Engine** that serves the dashboard and APIs, backed by PostgreSQL. Self-host it ([Run the Engine](/self-hosting)) or use Threadify Cloud. To try it, follow the [Quick start](/quickstart).

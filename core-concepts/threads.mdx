@@ -59,7 +59,7 @@ await connection.close()
 | — | `WithConnectTimeout` | `connect_timeout` | `10s` | Timeout to open the connection (fixed at `10s` in JS) |
 | — | `WithRequestTimeout` | — | `1s` | Default per-call timeout |
 | — | `WithLogger` | `logger` | — | Custom structured logger |
-| `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/app-jobs) to register at startup |
+| `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/triggered-steps) to register at startup |
 | `stepConcurrency` | `WithStepConcurrency` | `step_concurrency` | `10` | Concurrent triggered runs per connection (`1`–`100`) |
 | `transport` | `WithTransport` | `transport` | `"websocket"` | Use `"grpc"` for native gRPC |
 

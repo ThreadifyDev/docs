@@ -3,7 +3,7 @@ title: The ctx reference
 description: Run inputs, outcomes and checkpoints for trigger-only SDK steps and hosted jobs.
 ---
 
-A [trigger-only step](/core-concepts/jobs/app-jobs) gets the rule’s input and a snapshot of the triggering thread. The SDK checkpoints the registered step when the callback succeeds. Add a message or context only if the rule or the person reading the thread needs it.
+A [trigger-only step](/core-concepts/jobs/triggered-steps) gets the rule’s input and a snapshot of the triggering thread. The SDK checkpoints the registered step when the callback succeeds. Add a message or context only if the rule or the person reading the thread needs it.
 
 | In your service | JavaScript | Python | Go |
 |---|---|---|---|
@@ -16,6 +16,10 @@ A [trigger-only step](/core-concepts/jobs/app-jobs) gets the rule’s input and 
 | Save an additional checkpoint | `await ctx.step(name, fn)` | `await ctx.step(name, fn)` | `ctx.Step(name, fn)` |
 
 Outcome methods set the result locally. Return from the callback after a rejection to stop further work. A rule sees the final run outcome in `ctx.job` on `$job.completed` or `$job.failed`.
+
+<Note>
+  This page covers the `ctx` of **triggered runs** (trigger-only steps and hosted jobs). In a **regular step**, `ctx` is the step's own report, and `ctx.step(name, fn)` adds a sub-step to it instead of saving a checkpoint. See [Record steps](/core-concepts/tracking-workflows#sub-steps) and [how the three kinds differ](/core-concepts/jobs/overview#how-they-differ).
+</Note>
 
 ## Shared JavaScript run context
 

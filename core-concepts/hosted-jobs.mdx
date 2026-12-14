@@ -3,7 +3,9 @@ title: Hosted jobs
 description: Write durable, checkpointed TypeScript jobs (@threadify/jobs) that run inside Threadify, call HTTP, Fused and Nango, and ship with the CLI.
 ---
 
-Hosted jobs run inside Threadify's sandbox when a rule calls `ctx.triggerStep(name, input)`. Use them for work that has to happen even when your app is down, or that only talks to other systems: paging on-call, opening an incident, calling a partner's API through [Fused, Nango](/connectors) or plain HTTP. For work that needs your own service's code or database, register a [trigger-only step](/core-concepts/jobs/app-jobs).
+Hosted jobs run inside Threadify's sandbox when a rule calls `ctx.triggerStep(name, input)`. Use them for work that has to happen even when your app is down, or that only talks to other systems: paging on-call, opening an incident, calling a partner's API through [Fused, Nango](/connectors) or plain HTTP. For work that needs your own service's code or database, register a [trigger-only step](/core-concepts/jobs/triggered-steps).
+
+Unlike a trigger-only step, a hosted job isn't recorded as a step under its own name: only the checkpoints you wrap in `ctx.step` land on the thread. To stop a run without retrying, throw `NonRetryableError`; any other error retries. See [how the three kinds differ](/core-concepts/jobs/overview#how-they-differ).
 
 Rulebooks stay pure, synchronous and pinned per thread. Jobs run separately, with retries, backoff, restart resumption and their own versions, so you can fix an outbound integration without touching rulebooks that threads are already running on.
 

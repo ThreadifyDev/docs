@@ -130,7 +130,7 @@ Use `$`-prefixed thread events in `on` to react to thread lifecycle transitions:
 
 ### Job events
 
-A rule can queue a [trigger-only step in your service](/core-concepts/jobs/app-jobs) or a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerStep(name, input)`. Use `on` with a `$job.*` event to inspect the final outcome in `ctx.job`.
+A rule can queue a [trigger-only step in your service](/core-concepts/jobs/triggered-steps) or a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerStep(name, input)`. Use `on` with a `$job.*` event to inspect the final outcome in `ctx.job`.
 
 | Event | When it runs |
 | --- | --- |
