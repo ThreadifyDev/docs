@@ -99,4 +99,5 @@ threadify profile pull customers
 
 - **Atomic promotion:** Publishing a version updates the profile type's `refs`, `metrics`, and `overview` in one transaction.
 - **Conflict protection:** `profile sync` checks `.threadify/profiles.lock.json` and stops if the Engine changed since your last sync—run `profile pull` to merge, or pass `--force`.
-- **Teams & legacy profiles:** Non-admins sync into their own team; admins default to `Default` or pass `--team <slug>`. For legacy profile types, `profile pull` synthesizes a starter `.profile.ts`.
+- **Team ownership** follows your assigned team when you create a profile. If you can access all teams and have no assigned team, the Engine uses the default team. Use `--team <slug>` to select a team you can manage.
+- **Pulling a profile** downloads the source of a synced version. To start a new profile, run `threadify profile init <slug>`.

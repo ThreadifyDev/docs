@@ -42,7 +42,7 @@ Assigned to service accounts in **Developer → Service Accounts** (always scope
 | --- | --- |
 | `standard_service` | Default service role; read/write threads, query execution, manage entity profile types, read Engine/ingestion/mapping settings |
 | `reader` | Read-only threads, query execution, entity profile types, and teams |
-| `ci_deployer` | Test and sync rulebooks and entity profile types in CI/CD (`rulebook.*`, `entity_profile_type.*`, read threads/teams) |
+| `ci_deployer` | Test and sync rulebooks and profile definitions in CI/CD, read threads and teams. Profile access includes `entity_profile_type.read` and `entity_profile_type.update`. |
 | `thread_operator` | Opt-in API role to read and end active threads |
 | `thread_cleaner` | Opt-in API role to read and delete finished threads |
 | `thread_manager` | Opt-in API role to end threads and delete finished or running threads |
