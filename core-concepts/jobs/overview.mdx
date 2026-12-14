@@ -1,35 +1,71 @@
 ---
 title: Jobs overview
-description: Close the loop on workflows — rules decide when to act, jobs perform durable actions, and outcomes come back to the thread.
+description: Rules decide when to act, jobs carry out durable actions, and outcomes come back to the thread for rules to judge.
 ---
 
-Threadify's promise is simple: **no step runs unless the rules allow it, and any step that should have happened but didn't is caught and acted on.**
+A rule queues work with `ctx.triggerStep(name, input)`. The Engine tracks each run in **Jobs**, dispatches the work, retries temporary failures and reports the outcome to the rulebook.
 
-Jobs are how Threadify executes that action durably:
+Use [subscriptions](/core-concepts/notifications/subscribing) to listen for verdicts. Use a trigger when the rule should start an action, such as sending a receipt or opening an incident.
 
-- **The rule decides; the job acts.** *When* to act lives only in the rulebook (`ctx.triggerJob(name, input)`). *What* to do lives only in the job.
-- **The rulebook is the workflow; a job is one durable action.** Chaining goes through rules (`$job.completed` or `$job.failed` → a rule → the next job), so every action passes the referee.
-- **Threadify guarantees the job runs; you write the fix.** Threadify owns triggering, delivery, retries, checkpoints, timeouts, and recording the result back onto the thread.
+## Where the work runs
 
-## Hosted jobs vs. app jobs
-
-Both kinds are triggered the exact same way from a rulebook: `ctx.triggerJob("name", input)`. The rulebook doesn't know or care where the job runs.
-
-| | Hosted jobs (`@threadify/jobs`) | App jobs (`@threadify/sdk`) |
+| | [Hosted jobs](/core-concepts/hosted-jobs) (`@threadify/jobs`) | [Trigger-only app steps](/core-concepts/jobs/app-jobs) (JavaScript, Python, Go) |
 |---|---|---|
 | **Lives in** | `threadify/jobs/*.job.ts`, shipped with `threadify job sync` | Your own service, next to the code it calls |
-| **Registered by** | `threadify job sync` (draft → live versions) | The SDK automatically on `Threadify.connect(...)` |
+| **Registered by** | `threadify job sync` (draft → live versions) | Register `step(name, fn, { triggerOnly: true })` in the connection’s `steps` list (JavaScript) |
 | **Runs in** | Threadify's QuickJS sandbox | Any running instance of your service |
-| **Reaches** | `ctx.http`, Fused and Nango connectors, `ctx.secret` | Your service's database, internal clients, env vars, private network |
+| **Reaches** | `ctx.http`, [Fused and Nango](/connectors), `ctx.secret` | Your service's database, internal clients, env vars, private network |
 | **Needs to be up** | Threadify and the external APIs it calls | Threadify and at least one instance of your service |
-| **Use when** | It must work even while your app is down (page on-call, pause payouts at a partner), integration work, notifications | It needs your service's own code or database |
+| **Use when** | It must work even while your app is down (page on-call, open an incident), integration work, notifications | It needs your service's own code or database (retry provisioning, roll back a deploy) |
 
-<Tip>
-  **Rule of thumb:** If the job needs your code or your data, make it an **app job**. If it must still run when your app is down, make it a **hosted job**.
-</Tip>
+Choose a unique name for each action. A successful trigger-only callback records a step under that name automatically. Hosted jobs record the checkpoints you explicitly wrap in `ctx.step`.
+
+## Trigger from a rule and judge the outcome
+
+`ctx.triggerStep(name, input)` works in `on` (step), `after`, `$thread.*` and `$job.*` rules, on passing and violating paths alike. It can't be called from `before` rules. The Engine saves the trigger with the ruling.
+
+When the run finishes, `$job.completed` or `$job.failed` rules can inspect `ctx.job`. In this example, register `workspace_provisioned` in your service. Its name matches the step the rule checks. A failed run triggers the hosted `open_incident` job.
+
+```ts
+import { rulebook, buildRule } from "@threadify/rules";
+
+export default rulebook("customer-onboarding", [
+  buildRule("Retry stuck provisioning", {
+    after: { step: "signup_completed", wait: "15m" },
+    check({ thread, triggerStep }) {
+      if (!thread.succeeded("workspace_provisioned")) {
+        triggerStep("workspace_provisioned", { workspaceId: thread.refs.workspace_id });
+      }
+    },
+  }),
+  buildRule("Escalate a failed retry", {
+    on: "$job.failed",
+    severity: "critical",
+    check({ job, thread, violate, triggerStep }) {
+      if (job?.name === "workspace_provisioned") {
+        violate(`Provisioning retry failed after ${job.attempts} attempts: ${job.error}`);
+        triggerStep("open_incident", { workspaceId: thread.refs.workspace_id });
+      }
+    },
+  }),
+  buildRule("A finished retry must leave a working workspace", {
+    on: "$job.completed",
+    check({ job, thread, violate }) {
+      if (job?.name === "workspace_provisioned" && !thread.succeeded("workspace_provisioned")) {
+        violate("Retry completed but the workspace still isn't provisioned.");
+      }
+    },
+  }),
+]);
+```
+
+- **Autocomplete:** `threadify rule setup`, `threadify job init` and `threadify job sync` generate `.threadify/types/rulebook-jobs.d.ts`, so job names and inputs autocomplete in `ctx.triggerStep(...)`.
+- **Only rules trigger jobs.** Inbound webhooks add steps to threads, and jobs can't trigger other jobs directly. To chain jobs, record a step or react to `$job.completed` / `$job.failed` in a rule.
+- **Shared rules:** a shared rule's `ctx.triggerStep` call for the owning team's job is skipped on importers' threads.
+- **Unknown names:** a trigger for a job that isn't registered is recorded as `skipped` (see [Troubleshooting jobs](/core-concepts/jobs/troubleshooting)).
 
 ## Next steps
 
-- Learn how to build [App jobs](/core-concepts/jobs/app-jobs) or [Hosted jobs](/core-concepts/hosted-jobs).
-- Read the [Durability contract](/core-concepts/jobs/durability) and [Writing safe steps](/core-concepts/jobs/writing-safe-steps).
-- Inspect the shared [`ctx` reference](/core-concepts/jobs/ctx-reference).
+- Register a [trigger-only step](/core-concepts/jobs/app-jobs) or publish a [hosted job](/core-concepts/hosted-jobs).
+- Read the [`ctx` reference](/core-concepts/jobs/ctx-reference) shared by both.
+- Read the [durability contract](/core-concepts/jobs/durability), including how to write steps that are safe to retry.

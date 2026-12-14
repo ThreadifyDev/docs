@@ -5,7 +5,7 @@ description: Author provider-agnostic TypeScript webhook handlers (@threadify/we
 
 Inbound webhook handlers are small, synchronous TypeScript files under `threadify/webhooks/*.webhook.ts` using `@threadify/webhooks`. They translate external provider webhook deliveries (from [Fused](/connectors#fused) and [Nango](/connectors#nango)) into structured Threadify thread steps.
 
-Inbound webhooks **never trigger jobs directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-rulebooks) decide whether to record violations, close threads, or call `ctx.triggerJob(...)`.
+Inbound webhooks **never trigger jobs directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-rulebooks) decide whether to record violations, close threads, or call `ctx.triggerStep(...)`.
 
 ## Design rules
 
@@ -18,43 +18,36 @@ Inbound webhooks **never trigger jobs directly**—they contribute steps onto th
 ```ts
 import { webhook } from "@threadify/webhooks";
 
-export default webhook("stripe-charges", {
-  description: "Route Stripe charge events onto order threads",
-  on: ["stripe.charge.disputed", "stripe.charge.succeeded"],
+export default webhook("okta-sso", {
+  description: "Put Okta SSO events on the workspace's onboarding thread",
+  on: ["okta.user.activated", "okta.user.deactivated"],
   handle(event) {
-    if (event.name === "stripe.charge.disputed") {
+    const workspaceId = String(event.body.profile?.workspaceId ?? "");
+
+    if (event.name === "okta.user.deactivated") {
       return {
-        thread: {
-          ref: "order_id",
-          value: String(event.body.metadata?.order_id ?? ""),
-        },
-        step: "charge_disputed",
+        thread: { ref: "workspace_id", value: workspaceId },
+        step: "sso_disabled",
         status: "failed",
-        context: {
-          chargeId: event.body.id,
-          amount: event.body.amount,
-        },
-        refs: {
-          stripe_charge_id: String(event.body.id ?? ""),
-        },
+        context: { oktaUserId: event.body.id },
+        refs: { okta_user_id: String(event.body.id ?? "") },
       };
     }
 
     return {
-      thread: {
-        ref: "order_id",
-        value: String(event.body.metadata?.order_id ?? ""),
-      },
-      step: "charge_succeeded",
+      thread: { ref: "workspace_id", value: workspaceId },
+      step: "sso_configured",
       status: "success",
       context: {
-        chargeId: event.body.id,
-        currency: event.body.currency,
+        oktaUserId: event.body.id,
+        login: event.body.profile?.login,
       },
     };
   },
 });
 ```
+
+Combined with a rule like "SSO set up within 30 minutes of provisioning" (`after: { step: "workspace_provisioned", wait: "30m" }`), a dropped or late identity webhook is caught on the onboarding thread instead of by the customer.
 
 ## Thread resolution
 
@@ -62,8 +55,8 @@ The optional `thread` field returned by `handle(event)` controls which thread re
 
 | `thread` shape | Behavior |
 | --- | --- |
-| `{ ref: "order_id", value: "ord_123", rulebook?, label? }` | Joins the latest **active** thread in the team where ref `order_id == "ord_123"` (regardless of its rulebook). If no active thread matches yet, starts a new **general** thread (or a thread governed by `rulebook` when specified). |
-| `{ key: "ord_123", rulebook?, label? }` | Joins or starts by `threadify.thread_key` (matching SDK `thread(key)` and OTel correlation). |
+| `{ ref: "workspace_id", value: "acme", rulebook?, label? }` | Joins the latest **active** thread in the team where ref `workspace_id == "acme"` (regardless of its rulebook). If no active thread matches yet, starts a new **general** thread (or a thread governed by `rulebook` when specified). |
+| `{ key: "workspace:acme", rulebook?, label? }` | Joins or starts by `threadify.thread_key` (matching SDK `thread(key)` and OTel correlation). |
 | Omitted (or empty `value`) | Starts a new thread per delivery (optionally governed by `rulebook` and `label`). |
 
 ## Editor autocomplete (`webhook-events.d.ts`)
@@ -78,19 +71,19 @@ Running `threadify webhook init` installs `.threadify/webhooks.d.ts` and pulls `
 `threadify webhook test` compiles your `.webhook.ts` locally, executes it inside the Engine's QuickJS sandbox against a sample JSON payload, and runs a **read-only active-thread lookup** so you can see whether the event would join an existing thread or start a new one without mutating any data:
 
 ```sh
-threadify webhook init stripe-charges
+threadify webhook init okta-sso
 
-threadify webhook test threadify/webhooks/stripe-charges.webhook.ts \
-  --event stripe.charge.disputed \
-  --payload '{"id":"ch_1","amount":4200,"metadata":{"order_id":"ord_42"}}'
+threadify webhook test threadify/webhooks/okta-sso.webhook.ts \
+  --event okta.user.activated \
+  --payload '{"id":"00u1","profile":{"workspaceId":"acme","login":"admin@acme.com"}}'
 
 # Example output:
-# Webhook "stripe-charges" (stripe.charge.disputed) -> step "charge_disputed" [failed] (0ms)
-#   Thread match: order_id = ord_42
-#   Dry-run lookup: would join existing thread th_live_42 (rulebook: order_flow, label: Order #42)
-#   Stored context: {"amount":"4200","chargeId":"ch_1"}
+# Webhook "okta-sso" (okta.user.activated) -> step "sso_configured" [success] (0ms)
+#   Thread match: workspace_id = acme
+#   Dry-run lookup: would join existing thread th_live_42 (rulebook: customer-onboarding, label: Onboarding: Acme)
+#   Stored context: {"login":"admin@acme.com","oktaUserId":"00u1"}
 
-threadify webhook sync threadify/webhooks/stripe-charges.webhook.ts --publish
+threadify webhook sync threadify/webhooks/okta-sso.webhook.ts --publish
 threadify webhook list
 ```
 

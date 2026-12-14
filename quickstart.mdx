@@ -9,6 +9,8 @@ You need a running Engine and an API key. If you don't have them yet,
 
 ## 1. Install the SDK
 
+The step examples use SDK 0.7 or later.
+
 <CodeGroup>
 ```bash JavaScript
 npm install @threadify/sdk
@@ -36,12 +38,12 @@ import { Threadify } from '@threadify/sdk';
 const connection = await Threadify.connect(
   'https://threadify.example.com', // your Engine URL
   process.env.THREADIFY_API_KEY,
-  'order-service',
+  'provisioning',
 );
 ```
 ```go Go
 conn, err := threadify.Connect(ctx, "https://threadify.example.com", os.Getenv("THREADIFY_API_KEY"),
-    threadify.WithServiceName("order-service"),
+    threadify.WithServiceName("provisioning"),
 )
 if err != nil {
     log.Fatal(err)
@@ -55,51 +57,80 @@ from threadify import Threadify
 connection = await Threadify.connect(
     "https://threadify.example.com",  # your Engine URL
     os.environ["THREADIFY_API_KEY"],
-    service_name="order-service",
+    service_name="provisioning",
 )
 ```
 </CodeGroup>
 
-## 3. Open a thread
+## 3. Record your first step by key
 
-A thread is identified by a key you choose, usually an ID your application
-already has. Calling `thread()` with the same key later returns the same thread.
+Choose an application ID as the thread key. This example uses `workspace:acme`, for a new customer's onboarding. The SDK starts timing locally and sends one request when the callback or Python block exits. The Engine creates or resumes the thread and records the outcome. There is no preliminary thread lookup.
 
 <CodeGroup>
 ```javascript JavaScript
-const thread = await connection.thread('order:ORD-123', { label: 'Order ORD-123' });
+await connection.step('workspace:acme', 'signup_completed', ctx => {
+  ctx.addContext({ plan: 'team' });
+});
 ```
 ```go Go
-thread, err := conn.Thread(ctx, "order:ORD-123", threadify.ThreadOptions{Label: "Order ORD-123"})
+if err := conn.Step("workspace:acme", "signup_completed").Run(ctx, func(step *threadify.StepContext) error {
+    step.AddContext(map[string]any{"plan": "team"})
+    return nil
+}); err != nil {
+    log.Fatal(err)
+}
+```
+```python Python
+async with connection.step("workspace:acme", "signup_completed") as ctx:
+    ctx.add_context({"plan": "team"})
+```
+</CodeGroup>
+
+## 4. Continue with a thread handle
+
+Calling `thread()` makes a request immediately. Use the same key to get a handle for the onboarding you just recorded. You can then add more steps, [ask permission](/core-concepts/execution-waits) or finish the thread.
+
+<CodeGroup>
+```javascript JavaScript
+const thread = await connection.thread('workspace:acme');
+```
+```go Go
+thread, err := conn.Thread(ctx, "workspace:acme")
 if err != nil {
     log.Fatal(err)
 }
 ```
 ```python Python
-thread = await connection.thread("order:ORD-123", {"label": "Order ORD-123"})
+thread = await connection.thread("workspace:acme")
 ```
 </CodeGroup>
 
-## 4. Record steps
+Place your work inside the step. A normal return records success automatically. An exception or returned Go error records an error and propagates to the caller. Use `ctx.success` or `ctx.failed` for a custom outcome message. Both update the pending report without sending it early.
 
 <CodeGroup>
 ```javascript JavaScript
-await thread.step('order_received').addContext({ items: 2 }).success();
-await thread.step('payment_taken').addContext({ amount: 42.5, currency: 'GBP' }).success();
+await thread.step('workspace_provisioned', ctx => {
+  ctx.addContext({ region: 'eu', seats: 40 });
+  ctx.success('Workspace ready');
+});
 ```
 ```go Go
-if _, err := thread.Step("order_received").AddContext(map[string]any{"items": 2}).Success(ctx); err != nil {
-    log.Fatal(err)
-}
-if _, err := thread.Step("payment_taken").AddContext(map[string]any{"amount": 42.5, "currency": "GBP"}).Success(ctx); err != nil {
+if err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+    step.AddContext(map[string]any{"region": "eu", "seats": 40})
+    step.Success("Workspace ready")
+    return nil
+}); err != nil {
     log.Fatal(err)
 }
 ```
 ```python Python
-await thread.step("order_received").add_context({"items": 2}).success()
-await thread.step("payment_taken").add_context({"amount": 42.5, "currency": "GBP"}).success()
+async with thread.step("workspace_provisioned") as ctx:
+    ctx.add_context({"region": "eu", "seats": 40})
+    ctx.success("Workspace ready")
 ```
 </CodeGroup>
+
+See [steps by key and by internal ID](/core-concepts/threads#record-one-step-by-key) for creation defaults, and [recording steps](/core-concepts/tracking-workflows) for examples that wrap application functions and return their results.
 
 ## 5. Finish the thread
 
@@ -107,16 +138,16 @@ This thread has no rulebook, so you close it yourself:
 
 <CodeGroup>
 ```javascript JavaScript
-await thread.complete('Order fulfilled');
+await thread.complete('Onboarding finished');
 await connection.close();
 ```
 ```go Go
-if _, err := thread.Complete(ctx, "Order fulfilled"); err != nil {
+if _, err := thread.Complete(ctx, "Onboarding finished"); err != nil {
     log.Fatal(err)
 }
 ```
 ```python Python
-await thread.complete("Order fulfilled")
+await thread.complete("Onboarding finished")
 await connection.close()
 ```
 </CodeGroup>
@@ -126,6 +157,7 @@ to appear.
 
 ## Next
 
-- [Write a rulebook](/core-concepts/creating-rulebooks) so Threadify can check each run.
+- [Register a trigger-only step](/core-concepts/jobs/app-jobs) when a rule should start work in your service.
+- [Write a rulebook](/core-concepts/creating-rulebooks) so Threadify judges each run, and stops steps that break it.
 - [Send OpenTelemetry spans](/opentelemetry) instead of calling the SDK.
 - [Check before acting](/core-concepts/execution-waits) when your code needs permission first.

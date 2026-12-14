@@ -16,7 +16,7 @@ description: Connect OpenTelemetry, web apps, external providers (Fused and Nang
 
 Connecting a **Fused Engine App** (`/u/connectors/providers/fused`) unlocks both:
 
-1. **Outbound job calls (`ctx.fused`)**: Invoke any operation exposed by your Fused App from [hosted jobs](/core-concepts/hosted-jobs) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
+1. **Outbound job calls (`ctx.fused`)**: Invoke any operation exposed by your Fused App from [hosted jobs](/core-concepts/hosted-jobs) (see [`ctx.fused` options](/core-concepts/jobs/ctx-reference#fused-call-options)) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
 2. **Inbound webhook streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress) straight into [`@threadify/webhooks`](/core-concepts/webhooks) handlers with typed `event.body` schemas from OpenAPI 3.1 `webhooks`.
 
 ### Connecting a Fused App
@@ -64,11 +64,11 @@ Use `ctx.nango(action, input, { providerConfigKey, connectionId, timeoutMs? })` 
 ```ts
 import { job } from "@threadify/jobs";
 
-export default job("notify_order", {
+export default job("alert_on_call", {
   async run(ctx) {
-    await ctx.step("send_notification", async () => {
+    await ctx.step("on_call_alerted", async () => {
       const response = await ctx.nango("send-message", {
-        text: `Order ${ctx.input.orderId} needs attention`,
+        text: `Workspace ${ctx.input.workspaceId} needs attention`,
       }, {
         providerConfigKey: "slack",
         connectionId: String(ctx.input.connectionId),
@@ -95,13 +95,13 @@ The shared webhook catalog adds `nango.auth`, `nango.sync`, `nango.forward`, and
 ```ts
 import { webhook } from "@threadify/webhooks";
 
-export default webhook("nango-orders", {
+export default webhook("nango-hubspot", {
   on: ["nango.forward"],
   handle(event) {
     const payload = event.body.payload as Record<string, unknown>;
     return {
-      thread: { ref: "order_id", value: String(payload.orderId) },
-      step: "order_updated",
+      thread: { ref: "crm_account_id", value: String(payload.objectId) },
+      step: "crm_account_updated",
       context: {
         integration: event.body.providerConfigKey,
         connectionId: event.body.connectionId ?? "",
@@ -111,7 +111,7 @@ export default webhook("nango-orders", {
 });
 ```
 
-Publish the handler with `threadify webhook sync threadify/webhooks/nango-orders.webhook.ts --publish`. The existing inbound handler page supports testing, versioning, and pausing it.
+Publish the handler with `threadify webhook sync threadify/webhooks/nango-hubspot.webhook.ts --publish`. The existing inbound handler page supports testing, versioning, and pausing it.
 
 Threadify verifies HMAC-SHA256 over the raw request body using `X-Nango-Hmac-Sha256`; the legacy signature and unsigned requests are rejected. Notifications marked `unverified` by Nango are rejected. Unknown future webhook types are acknowledged and ignored. Only live handlers subscribing to the exact event execute, with the existing team-scoped thread correlation and step-writing behavior.
 

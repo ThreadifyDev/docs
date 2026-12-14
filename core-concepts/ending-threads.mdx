@@ -11,18 +11,18 @@ Threads with a rulebook complete automatically when their terminal step passes. 
 ```javascript JavaScript
 await thread.complete('All steps finished');
 // or, if abandoned:
-await thread.cancel('Customer cancelled the order');
+await thread.cancel('Customer cancelled the signup');
 ```
 ```go Go
 if _, err := thread.Complete(ctx, "All steps finished"); err != nil {
     return err
 }
-// or: thread.Cancel(ctx, "Customer cancelled the order")
+// or: thread.Cancel(ctx, "Customer cancelled the signup")
 ```
 ```python Python
 await thread.complete("All steps finished")
 # or, to cancel:
-await thread.close("Customer cancelled the order")
+await thread.close("Customer cancelled the signup")
 ```
 </CodeGroup>
 
@@ -57,22 +57,22 @@ curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/end \
 [Rulebooks](/core-concepts/rulebook-rules) can end threads automatically in two ways:
 
 - **`maxDuration`:** Set `maxDuration` (`100ms`–`7d`, e.g. `"30m"`, `"24h"`, `"7d"`) in `rulebook(name, rules, { maxDuration })`. If still active when time elapses, the Engine records a timeout violation and transitions the thread to `closed`.
-- **`ctx.closeThread(reason?, { status? })`:** Call inside an `on` (step) or `after` (timer) rule to close the thread programmatically. Defaults to `closed` (also accepts `"completed"` or `"cancelled"`), can be combined with `ctx.violate(...)`, and cannot be called from `before` or `$thread.*` rules.
+- **`ctx.closeThread(reason?, { status? })`:** Call inside an `on` (step) or `after` (timer) rule to close the thread programmatically. Defaults to `closed` (also accepts `"completed"` or `"cancelled"`), can be combined with `ctx.violate(...)`, and cannot be called from `before`, `$thread.*`, or `$job.*` rules.
 
 ```typescript Rulebook
 import { buildRule, rulebook } from "@threadify/rules";
 
-const escalateStale = buildRule("close-on-fraud", {
-  on: "fraud_check",
+const closeAbusiveSignup = buildRule("Close signups flagged as abuse", {
+  on: "signup_reviewed",
   check(ctx) {
-    if (ctx.step?.context.blocked === true) {
-      ctx.violate("Transaction blocked by fraud check");
-      ctx.closeThread("Blocked by fraud rule"); // status defaults to "closed"
+    if (ctx.step?.context.verdict === "abuse") {
+      ctx.violate("Signup flagged as abuse");
+      ctx.closeThread("Closed by abuse review"); // status defaults to "closed"
     }
   },
 });
 
-export default rulebook("orders", [escalateStale], { maxDuration: "24h" });
+export default rulebook("customer-onboarding", [closeAbusiveSignup], { maxDuration: "24h" });
 ```
 
 ## Thread statuses

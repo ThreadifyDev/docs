@@ -5,6 +5,29 @@ description: Reference for the @threadify/profiles typed query builder, aggregat
 
 Custom metrics in `.profile.ts` use the `@threadify/profiles` fluent query builder. The Engine compiles each query into parameterized PostgreSQL SQL scoped to the entity's `refs`, owning team, and time window, and validates it with `EXPLAIN`.
 
+## Read a metric in a rulebook
+
+A published metric such as `refund_count` can count distinct threads with successful refunds.
+
+```ts
+import { query, col, agg } from "@threadify/profiles";
+
+const metrics = {
+  refund_count: {
+    label: "Refunded orders",
+    query: query.steps("issue_refund")
+      .where(col.status.eq("success"))
+      .select({ count: agg.countDistinct(col.threadId) }),
+  },
+};
+```
+
+Use `profiles.customers.refund_count.within("45d")` in a `before` check, or `.allTime()` for all retained steps. The Engine matches the thread's customer ref and counts finalized steps by their last update time. You can also read the same metric through the GraphQL `profileValues` query and store the returned version, `asOf`, and values in your application.
+
+Rulebook reads support scalar step counts and distinct counts. Profile-backed checks run in observation mode by default. Set `RULES_PROFILE_DECISIONS=enforce` to enable enforcement.
+
+Each `can` check reads a snapshot of committed activity, so concurrent threads can see the same count for an entity.
+
 ## Query roots & clauses
 
 | Root | Underlying data | Optional args |
@@ -25,7 +48,7 @@ Chain clauses immutably on the returned `QueryBuilder`: `.where(pred)`, `.select
 | `violations` | `id`, `threadId`, `stepId`, `stepName`, `severity`, `violationType`, `rule`, `rulebook`, `timestamp` | `col.thread.*` |
 | `substeps` | `id`, `threadId`, `stepId`, `name`, `status`, `recordedAt` | `col.step.*`, `col.thread.*` |
 
-Read structured JSONB fields from `step.context` (`steps` / `substeps`) or `substep.payload` (`substeps`) using dot paths (`"payment.amount"`) or key arrays (`["payment", "amount"]`):
+Read structured JSONB fields from `step.context` (`steps` / `substeps`) or `substep.payload` (`substeps`) using dot paths (`"sso.provider"`) or key arrays (`["sso", "provider"]`):
 
 | Helper | Returns |
 | --- | --- |
@@ -60,7 +83,7 @@ Combine predicates or check thread-level existence with top-level helpers:
 | `expr.add/sub/mul/div(a, b)` | Binary arithmetic on `Expr \| number` |
 | `expr.round(a, precision?)` | Round to `precision` decimal places (max `10`) |
 
-Each entry in `metrics` takes `{ label, description?, unit?, query }`—or `{ label, description?, unit?, templateId, parameters? }` to reference a saved Engine metric template.
+Each entry in `metrics` takes `{ label, description?, unit?, query }`. Use the query builder to define the calculation.
 
 ### Example: percentile, rate & top violations
 
@@ -71,7 +94,7 @@ const p95DurationMs = query.threads().select({
   value: expr.round(agg.percentile(0.95, col.durationMs), 0),
 });
 
-const refundFailureRate = query.steps("issue_refund").select({
+const provisioningFailureRate = query.steps("workspace_provisioned").select({
   value: expr.round(expr.mul(agg.rate(col.status.eq("failed")), 100), 2),
 });
 
@@ -82,22 +105,22 @@ const topViolationRules = query
   .orderBy("value", "desc")
   .limit(10);
 
-export default profile("customers", {
-  name: "Customers",
-  refs: ["customer_id"],
+export default profile("workspaces", {
+  name: "Workspaces",
+  refs: ["workspace_id"],
   metrics: {
     p95_duration_ms: { label: "P95 thread duration", unit: "ms", query: p95DurationMs },
-    refund_failure_rate: { label: "Refund failure rate", unit: "%", query: refundFailureRate },
+    provisioning_failure_rate: { label: "Provisioning failure rate", unit: "%", query: provisioningFailureRate },
     top_violation_rules: { label: "Top broken rules", query: topViolationRules },
   },
   overview: view({
-    title: "Customer Overview",
+    title: "Workspace overview",
     range: "30d",
     columns: 2,
     blocks: [
       { source: "deliveryHealthScore", title: "Health score" },
       { metric: "p95_duration_ms", display: "card" },
-      { metric: "refund_failure_rate", display: "card" },
+      { metric: "provisioning_failure_rate", display: "card" },
       { metric: "top_violation_rules", display: "bar" },
       { source: "deliveryTrendChart", title: "Delivery trend" },
     ],

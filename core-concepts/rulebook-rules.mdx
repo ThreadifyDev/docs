@@ -14,7 +14,7 @@ Export a default `rulebook(name, rules, options?)` containing one or more rules 
 | `rulebook(name, rules, options?)` | `Rulebook` | Declares a rulebook with unique rule names. |
 | `options.imports` | `(string \| { name, version? })[]` | Up to 16 rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. Cross-team imports require the imported rulebook to be shared with the importing rulebook's owning team (`teams` or `engine`). |
 | `options.maxDuration` | `Duration` (`100ms`–`7d`) | Max active thread lifetime (e.g. `"30m"`, `"24h"`, `"7d"`). When exceeded, the Engine records a timeout violation and auto-closes the thread with status `"closed"`. |
-| `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](#step-scope-enums). |
+| `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](#step-scope-and-enums). |
 | `buildRule(name, options)` | `Rule` | Defines a single check with at least one trigger (`on`, `before`, or `after`). |
 | `options.description` | `string` | Plain-English summary shown in the dashboard and violation details. |
 | `options.severity` | `"critical" \| "major" \| "minor" \| "warning" \| "info"` | Default violation severity (defaults to `"major"`). |
@@ -23,44 +23,61 @@ Export a default `rulebook(name, rules, options?)` containing one or more rules 
 ```ts
 import { rulebook, buildRule, threadify } from "@threadify/rules";
 
+const SYSTEMS = ["crm", "support", "analytics", "email", "backups"];
+
 export default rulebook(
-  "payment_processing",
+  "data_deletion",
   [
-    buildRule("Initial step", {
+    buildRule("Verify identity first", {
       on: "$thread.started",
       check({ next }) {
         next("identity_verified", {
           mode: threadify.STRICT,
-          reason: "Identity must be verified first",
+          reason: "Verify the requester's identity first",
         });
       },
     }),
-    buildRule("Charge requires verified identity", {
-      before: "charge",
+    buildRule("Identity verified by an accepted method", {
+      on: "identity_verified",
+      severity: "critical",
+      check({ step, violate }) {
+        if (step && !["id_document", "account_login"].includes(String(step.context.method ?? ""))) {
+          violate("Unaccepted verification method", { evidence: { method: step.context.method } });
+        }
+      },
+    }),
+    buildRule("No deletion before identity is verified", {
+      before: "deleted_from_*",
       check({ thread, deny, next }) {
         if (!thread.succeeded("identity_verified")) {
           deny("identity_verified must succeed first");
-          next("identity_verified", { reason: "Verify identity before charging" });
+          next("identity_verified", { reason: "Verify identity before deleting" });
         }
       },
     }),
-    buildRule("Positive charge amount", {
-      on: "charge",
-      severity: "critical",
+    buildRule("Each system reports what it removed", {
+      on: "deleted_from_*",
       check({ step, violate }) {
-        if (step && !(Number(step.context.amount) > 0)) {
-          violate("amount must be greater than 0", { evidence: { amount: step.context.amount } });
+        if (step && !Number.isInteger(Number(step.context.records))) {
+          violate("records must be a whole number", { evidence: { records: step.context.records } });
         }
       },
     }),
-    buildRule("Receipt timeout", {
-      after: { step: "charge", wait: "15m" },
-      severity: "major",
-      check({ thread, violate, closeThread }) {
-        if (!thread.succeeded("send_receipt")) {
-          violate("Receipt not sent within 15m of charge");
-          closeThread("Receipt SLA breached");
+    buildRule("Deleted everywhere within 7 days", {
+      after: { step: "deletion_requested", wait: "7d" },
+      severity: "critical",
+      check({ thread, violate, triggerStep }) {
+        const left = SYSTEMS.filter((s) => !thread.succeeded(`deleted_from_${s}`));
+        if (left.length > 0) {
+          violate(`Not deleted from ${left.join(", ")} after 7 days`);
+          triggerStep("escalate_deletion", { systems: left.join(",") });
         }
+      },
+    }),
+    buildRule("Close once confirmed", {
+      on: "deletion_confirmed",
+      check({ closeThread }) {
+        closeThread("Deleted everywhere", { status: "completed" });
       },
     }),
     buildRule("Circuit breaker after 3 denials", {
@@ -73,8 +90,8 @@ export default rulebook(
     }),
   ],
   {
-    imports: ["fraud@3"],
-    maxDuration: "24h",
+    imports: ["privacy-baseline@3"],
+    maxDuration: "7d",
     steps: {
       allow: threadify.DECLARED,
       ignore: ["llm.*", "debug.*"],
@@ -84,9 +101,11 @@ export default rulebook(
 );
 ```
 
+With `allow: threadify.DECLARED`, the steps this thread accepts come from the triggers above (`deletion_requested`, `identity_verified`, `deleted_from_*`, `deletion_confirmed`) and the imported rulebook. A step that only appears inside a `check`, such as in `thread.succeeded("...")`, isn't declared by that alone.
+
 ## Triggers
 
-All step triggers (`on` for non-`$` step names, `before`, and `after.step`) support exact names as well as `*` (zero or more characters) and `?` (one character) glob patterns such as `"mcp:stripe:*"` or `"*"`.
+All step triggers (`on` for non-`$` step names, `before`, and `after.step`) support exact names as well as `*` (zero or more characters) and `?` (one character) glob patterns such as `"mcp:github:*"` or `"*"`. For how triggers relate to `can` and `waitFor`, see [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when).
 
 | Option | Type | When it runs |
 | --- | --- | --- |
@@ -106,20 +125,20 @@ Use `$`-prefixed thread events in `on` to react to thread lifecycle transitions:
 | `"$thread.closed"` | The thread was auto-closed (`maxDuration`) or closed by `closeThread()` (`trigger === "thread_end"`). |
 | `"$thread.*"` | The thread ended in any terminal status (`trigger === "thread_end"`, inspect `thread.status`). Does **not** fire on start. |
 
-- Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["send_receipt", "$thread.completed"]`.
-- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerJob(...)` to launch a [hosted job](/core-concepts/hosted-jobs), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
+- Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["welcome_sent", "$thread.completed"]`.
+- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerStep(...)` to start a [job](/core-concepts/jobs/overview), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
 
 ### Job events
 
-When a [hosted job](/core-concepts/hosted-jobs) started by `ctx.triggerJob(...)` finishes for good (after any retries), use `$job.*` events in `on` to inspect `ctx.job`:
+A rule can queue a [trigger-only step in your service](/core-concepts/jobs/app-jobs) or a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerStep(name, input)`. Use `on` with a `$job.*` event to inspect the final outcome in `ctx.job`.
 
 | Event | When it runs |
 | --- | --- |
 | `"$job.completed"` | Every step in the job succeeded. |
-| `"$job.failed"` | The job failed after its final automatic retry. |
+| `"$job.failed"` | The run timed out, exhausted its retries or ended with a non-retryable failure. |
 | `"$job.*"` | Either terminal outcome (check `ctx.job.status`). |
 
-## Step scope & enums
+## Step scope and enums
 
 Import the frozen `threadify` enum namespace from `"@threadify/rules"` for rulebook step scoping and `ctx.next(...)` modes. Raw strings (such as `"declared"`, `"deny"`, or `"strict"`) are rejected at compile/evaluation time to prevent typos.
 
@@ -142,15 +161,15 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
 | `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
-| `job` | `JobOutcome \| null` | Finished run details (`name`, `runId`, `version`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`) for `$job.*` rules; `null` otherwise. |
+| `job` | `JobOutcome \| null` | Finished run details (`name`, `kind`, `runId`, `version`, `workerVersion`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`, `output`) for `$job.*` rules; `null` otherwise. |
 | `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
 | `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
 | `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects) and records a coalesced denial on the thread. **`before` rules only.** |
 | `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Declares what the next step should be (`mode`: `threadify.GUIDED` default or `threadify.STRICT`). Cleared automatically when a matching step succeeds; re-running the same rule replaces its prior expectation. Allowed in `on` (step, `$thread.started`, `$job.*`), `after`, and `before` rules; disallowed in terminal `$thread.*` rules. |
 | `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before`, `$thread.*`, and `$job.*`). Combinable with `violate()`. |
-| `triggerJob(name, input?)` | `<W extends KnownJobName>(W, JobInputFor<W>?) => void` | Triggers a [hosted job](/core-concepts/hosted-jobs) asynchronously (non-blocking) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$job.*` rules; disallowed in `before` rules. A shared rule's `triggerJob` call for the owning team's job is skipped on an importer's thread because the owning team isn't on the thread. `threadify rule setup` generates `.threadify/types/rulebook-jobs.d.ts` for job name autocomplete. |
+| `triggerStep(name, input?)` | `<W extends KnownJobName>(W, JobInputFor<W>?) => void` | Queues a registered SDK step or [hosted job](/core-concepts/hosted-jobs) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$job.*` rules; disallowed in `before` rules. A shared rule's `triggerStep` call for the owning team's job is skipped on an importer's thread because the owning team isn't on the thread. `threadify rule setup` generates `.threadify/types/rulebook-jobs.d.ts` for job name autocomplete. |
 
-## Thread & Step API
+## Thread and step API
 
 | `Thread` member | Returns | Description |
 | --- | --- | --- |
@@ -166,7 +185,7 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `denialCount(stepPattern?)` | `number` | Sum of coalesced denial counts across the thread, optionally filtered by exact step name or glob pattern. |
 | `has(name)` | `boolean` | `true` if any step with `name` was recorded. |
 | `succeeded(name)` | `boolean` | `true` if the latest step with `name` has status `"success"`. |
-| `parent()` | `Thread \| null` | Lazily loads and caches the linked parent thread. |
+| `parent()` | `Thread \| null` | Lazily loads and caches the linked [parent thread](/core-concepts/data-retrieval/thread-chains). |
 | `children(rulebook?)` | `readonly Thread[]` | Lazily loads direct child threads (oldest first), optionally filtered by rulebook name. |
 | `child(rulebook?)` | `Thread \| null` | Latest direct child thread (optionally filtered by rulebook name), or `null`. |
 
@@ -178,6 +197,10 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `service` | `string` | SDK `serviceName` that recorded the step. |
 | `at` | `string` | ISO 8601 completion timestamp. Use this instead of the system clock. |
 | `retries` | `number` | Retry count for the step. |
+
+<Warning>
+  **`succeeded(name)` is not the same as "judged correct".** It only checks that the latest `name` step was reported with status `"success"`. It doesn't tell you whether that step passed its rules, and rules can't read verdicts on other steps. So a `before: "prod:deploy"` rule using `thread.succeeded("change_approved")` allows the deploy even if `change_approved` landed with a violation. When that matters, have the service call [`waitFor("change_approved")`](/core-concepts/execution-waits#wait-for-what-happened-waitfor), which only returns for a step that succeeded **and** passed every rule, before it calls `can("prod:deploy")`.
+</Warning>
 
 <Tip>
   For separation-of-duties checks across users sharing an API key, store human or business actor IDs in `step.context` rather than comparing `step.actor`.

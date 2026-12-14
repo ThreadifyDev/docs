@@ -28,7 +28,7 @@ const res = await fetch(`${engineUrl}/v1/browser-tokens`, {
   body: JSON.stringify({
     origin: 'https://app.example.com',
     actions: ['startThread', 'recordThreadEvent', 'can', 'waitFor'],
-    thread_keys: [`order:${orderId}`],
+    thread_keys: [`workspace:${workspaceId}`],
     thread_ids: [],
     ttl_seconds: 300,
   }),
@@ -47,8 +47,7 @@ const conn = await ThreadifyBrowser.connect('https://threadify.example.com', {
   },
 });
 
-const thread = await conn.thread(`order:${orderId}`);
-await thread.step('order_placed').addContext({ orderId }).success();
+const workspaceKey = `workspace:${workspaceId}`;
 ```
 </CodeGroup>
 
@@ -64,20 +63,36 @@ The Engine rejects `/v1/browser-tokens` requests that include a browser `Origin`
 
 ## Recording steps
 
-Every browser step is declared in your code, the same way as the server SDKs. There's nothing to map in the dashboard, and the browser never records anything you didn't ask for.
+To send one report without opening a thread first, grant both `startThread` and `recordThreadEvent` and list the exact key in `thread_keys`.
 
-<CodeGroup>
-```javascript JavaScript
-await thread.step('order_placed').addContext({ orderId }).success();
+```javascript
+await conn.step(workspaceKey, 'signup_completed', async ctx => {
+  const signup = await submitSignup(form);
+  ctx.addContext({ plan: signup.plan, seats: signup.seats });
+});
 ```
 
+For an existing ID, use `conn.step({ threadId }, name, fn)`. The grant needs `recordThreadEvent` and the ID must be in `thread_ids` or already opened by the session.
+
+If you already have a thread handle, wrap the operation in `thread.step`.
+
+```javascript
+const thread = await conn.thread(workspaceKey);
+await thread.step('sso_configured', () => configureSso(workspaceId));
+```
+
+## Capture UI actions
+
+Auto capture records the interaction itself. A click can happen even if the signup fails later, so use a distinct name for the click. Mark the element in HTML and enable capture once in JavaScript.
+
+<CodeGroup>
 ```html Marked elements
-<button data-threadify-step="order_placed" data-threadify-context-order-id="ORD-12345">
-  Place order
+<button data-threadify-step="signup_clicked" data-threadify-context-plan="team">
+  Create workspace
 </button>
 
-<form data-threadify-step="address_submitted">
-  <input name="postcode" data-threadify-context="postcode" />
+<form data-threadify-step="sso_details_submitted">
+  <input name="domain" data-threadify-context="domain" />
 </form>
 ```
 
@@ -85,7 +100,7 @@ await thread.step('order_placed').addContext({ orderId }).success();
 const capture = ThreadifyBrowser.autoCapture({ thread });
 
 // Optional: record a component's marked elements on its own thread.
-const dispose = capture.scope(checkoutElement, { thread: checkoutThread });
+const dispose = capture.scope(ssoSetupElement, { thread: ssoSetupThread });
 
 // On unmount / teardown
 dispose();
@@ -104,7 +119,9 @@ capture.stop();
 | Method | Parameters | Notes |
 | --- | --- | --- |
 | `ThreadifyBrowser.connect(engineUrl, opts)` | `getAccessToken` (required), `graphqlUrl`, `serviceName`, `debug` | Connects over WSS and auto-renews grants before expiry. |
-| `thread.step(name)` | Step name | Same step builder as the server SDKs. |
+| `conn.step(key, name, fn)` | Granted thread key, step name and callback | Creates or resumes the thread in the final report. |
+| `conn.step({ threadId }, name, fn)` | Granted or opened thread ID, step name and callback | Reports on an existing thread. |
+| `thread.step(name, fn)` | Step name and callback | Reports when the callback finishes. |
 | `ThreadifyBrowser.autoCapture(opts)` | `thread` (required), `root`, `events`, `onRecorded`, `onError` | Listens for `click`, `submit`, and `change` on marked elements only. |
 | `capture.scope(el, opts)` | `thread` | Records a component's marked elements on its own thread; returns a `dispose()` function. |
 | `capture.stop()` | — | Removes all event listeners and clears scopes. |

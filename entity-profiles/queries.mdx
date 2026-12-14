@@ -11,7 +11,7 @@ Look up a profile by `id`, or by `type` (profile type name) and `refKey` (the en
 
 ```graphql
 query {
-  entityProfile(type: "Customers", refKey: "CUST-001") {
+  entityProfile(type: "AI agents", refKey: "release-bot") {
     id
     name
     refKey
@@ -36,7 +36,7 @@ Filter profiles of one type (`search` matches `name` or `refKey`, case-insensiti
 <CodeGroup>
 ```graphql List by type
 query {
-  entityProfilesByType(type: "Customers", search: "jane", limit: 25) {
+  entityProfilesByType(type: "AI agents", search: "release", limit: 25) {
     totalCount
     items {
       id
@@ -95,7 +95,7 @@ query {
 ```
 ```graphql One code definition
 query {
-  profileDefinition(slug: "customers") {
+  profileDefinition(slug: "agents") {
     profile { slug name liveVersion latestVersion }
     version {
       version
@@ -111,13 +111,13 @@ query {
 ```
 </CodeGroup>
 
-Use `profileVersions(slug: "customers")` for full version history, or `profileTest(input: ProfileTestInput!)` to run the same read-only backtest as `threadify profile test`.
+Use `profileVersions(slug: "agents")` for full version history, or `profileTest(input: ProfileTestInput!)` to run the same read-only backtest as `threadify profile test`.
 
 ## CLI commands
 
 | Command | Example |
 | --- | --- |
-| List profiles | `threadify profiles list --type Customers --search jane --limit 25` |
-| Get one profile | `threadify profiles get --type Customers --ref-value CUST-001` (or `--id PROFILE_ID`) |
+| List profiles | `threadify profiles list --type "AI agents" --search release --limit 25` |
+| Get one profile | `threadify profiles get --type "AI agents" --ref-value release-bot` (or `--id PROFILE_ID`) |
 | Profile threads | `threadify profiles history --id PROFILE_ID --limit 50` |
-| Create or rename | `threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'` |
+| Create or rename | `threadify profiles create --type-id TYPE_ID --ref-value release-bot --name 'Release bot'` |

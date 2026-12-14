@@ -69,13 +69,13 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--limit 100`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads and warns on deprecated imports. |
 | `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
 | `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports; previews active importers before narrowing/unsharing. |
-| `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--clear`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
+| `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--remove`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
 | `threadify rule delete <name>` | `--version N`, `--yes`, `--json` | Deletes a rulebook or version; refused with active importers list while imported. |
 
 ```sh
 # Typical CI pipeline (requires `ci_deployer` or admin role for --publish)
 printf '%s' "$THREADIFY_API_KEY" | threadify login --url "$THREADIFY_API_URL" --api-key-stdin
-threadify rule test ./threadify/rulebooks/orders.rulebook.ts --since 7d --fail-on new-violations>0
+threadify rule test ./threadify/rulebooks/production-changes.rulebook.ts --since 7d --fail-on new-violations>0
 threadify rule sync ./threadify/rulebooks --publish --yes
 ```
 
@@ -103,6 +103,8 @@ Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto
 
 ## Hosted Jobs (`threadify job`)
 
+For a [trigger-only step in your service](/core-concepts/jobs/app-jobs), register the callback with the SDK at startup. The CLI syncs hosted job files. A rulebook uses `ctx.triggerStep(name, input)` for both.
+
 Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and installs `.threadify/jobs.d.ts` plus `.threadify/types/fused-operations.d.ts` (when a [Fused App](/connectors#fused) is connected) and refreshes `.threadify/types/rulebook-jobs.d.ts`.
 
 | Command | Key Flags | Behavior |
@@ -114,7 +116,7 @@ Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and 
 | `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
 | `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft job version to `live`. |
 | `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
-| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerJob` → job → step edges and warnings. |
+| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerStep` → job → step edges and warnings. |
 
 ## Inbound Webhooks (`threadify webhook`)
 
@@ -145,8 +147,8 @@ Compiles TypeScript inbound webhook handlers (`@threadify/webhooks`) locally and
 
 ```sh
 threadify threads verify --id THREAD_ID
-threadify threads delete --rulebook checkout --before 2026-01-01T00:00:00Z --dry-run
-threadify threads delete --rulebook checkout --before 2026-01-01T00:00:00Z --yes
+threadify threads delete --rulebook customer-onboarding --before 2026-01-01T00:00:00Z --dry-run
+threadify threads delete --rulebook customer-onboarding --before 2026-01-01T00:00:00Z --yes
 ```
 
 ## Workspace, Ingestion, AI, GraphQL & Skills

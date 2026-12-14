@@ -1,9 +1,9 @@
 ---
 title: Entity profiles
-description: Follow one customer, agent, or partner across all threads they appear in, with metrics and overview layouts defined as code.
+description: Follow one agent, customer, integration or service across every thread it appears in, with metrics and overview layouts defined as code.
 ---
 
-An entity profile collects every thread sharing a reference—such as `customer_id` or `agent_id`—into one view of history, metrics, and delivery health without merging the threads themselves.
+An entity profile collects every thread sharing a reference—such as `agent_id` or `integration_id`—into one view of history, metrics, and delivery health without merging the threads themselves.
 
 Profile types are versioned TypeScript files (`@threadify/profiles`) stored in your repository and synced with the [CLI](/cli).
 
@@ -12,30 +12,30 @@ Profile types are versioned TypeScript files (`@threadify/profiles`) stored in y
 1. **Scaffold & sign in** — generate `threadify/profiles/<slug>.profile.ts` and connect your [CLI](/cli):
 
 ```sh
-threadify profile init customers
+threadify profile init agents
 threadify login --url https://threadify.example.com
 ```
 
-2. **Attach refs on threads** — emit one of the profile's declared keys from your services (or set `threadify.ref.<key>` on OpenTelemetry spans; see [External references](/core-concepts/external-references)):
+2. **Attach refs on threads** — emit one of the profile's declared keys from your services (or set `threadify.ref.<key>` on OpenTelemetry spans; see [References](/core-concepts/threads#references)):
 
 <CodeGroup>
 ```javascript JavaScript
-await thread.addRefs({ customer_id: 'CUST-001' });
+await thread.addRefs({ agent_id: 'release-bot' });
 ```
 ```go Go
-err := thread.AddRefs(ctx, map[string]string{"customer_id": "CUST-001"})
+err := thread.AddRefs(ctx, map[string]string{"agent_id": "release-bot"})
 ```
 ```python Python
-await thread.add_refs({"customer_id": "CUST-001"})
+await thread.add_refs({"agent_id": "release-bot"})
 ```
 </CodeGroup>
 
 3. **Backtest, sync & publish** — validate queries against historical threads before going live:
 
 ```sh
-threadify profile test ./threadify/profiles/customers.profile.ts --range 30d
-threadify profile sync ./threadify/profiles/customers.profile.ts
-threadify profile publish customers --version 1
+threadify profile test ./threadify/profiles/agents.profile.ts --range 30d
+threadify profile sync ./threadify/profiles/agents.profile.ts
+threadify profile publish agents --version 1
 ```
 
 ## Lifecycle & behavior
@@ -45,7 +45,7 @@ threadify profile publish customers --version 1
 | **Draft → live** | `profile sync` creates an immutable `draft`. Only `live` versions materialize profiles and update metrics or Overview layouts. |
 | **Team ownership** | Every profile type belongs to one team and aggregates only that team's threads. Admins can target another team with `--team <slug>`. |
 | **Auto-creation** | Profiles appear automatically when threads with matching `refs` arrive for a `live` profile type. Limits follow your [plan](/plans-and-limits). |
-| **Pre-naming** | Create or rename a profile before activity with `threadify profiles create --type-id TYPE_ID --ref-value CUST-001 --name 'Jane Doe'`. Re-running updates the name and preserves the ID. |
+| **Pre-naming** | Create or rename a profile before activity with `threadify profiles create --type-id TYPE_ID --ref-value release-bot --name 'Release bot'`. Re-running updates the name and preserves the ID. |
 
 <Note>
   New thread activity appears on entity profiles within a few seconds. Read completion rate, failed steps/retries, validation findings, and health trend together—a retried run can finish healthy after earlier errors.

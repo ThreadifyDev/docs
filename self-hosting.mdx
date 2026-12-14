@@ -41,7 +41,7 @@ docker run -d --name threadify --restart unless-stopped \
 - **Config resolution:** Pass `--config` explicitly; otherwise the Engine checks `CONFIG_PATH`, then `config/config.yaml`.
 - **Docker notes:** Pin a version tag instead of `latest`, mount custom configs at `/app/config/config.yaml`, and ensure bind mounts are writable by UID/GID `65532`.
 
-## Domain & URL configuration
+## Domain and URL configuration
 
 Set your Engine's public URL, browser origin, database, and license via `config.yaml` (`$VAR` values expand from the environment) or `threadify.env`:
 

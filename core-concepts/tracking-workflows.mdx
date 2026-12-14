@@ -1,78 +1,204 @@
 ---
 title: Record steps
-description: Report each operation in a thread with its outcome and data.
+description: Report each operation in a thread with its outcome and data, including failures, retries, sub-steps and idempotency.
 ---
 
-A step records one operation in a thread (an order received, payment taken, or tool called) with a name, outcome, and context.
+A step records one operation in a thread (a workspace provisioned, an email sent, a tool called) with a name, an outcome and context.
+
+When your application starts the work, place it inside a callback or Python block. Timing starts on entry. On exit the SDK sends the outcome, timing, context and children together, then waits for acknowledgement.
 
 <CodeGroup>
 ```javascript JavaScript
-const order = await receiveOrder();
-
-await thread.step('order_received')
-  .addContext({ orderId: order.id, total: order.total })
-  .success();
+const workspace = await thread.step('workspace_provisioned', async ctx => {
+  const created = await provisioner.create('acme');
+  ctx.addContext({ region: created.region, seats: created.seats });
+  return created;
+});
 ```
 ```go Go
-order, err := receiveOrder()
-if err != nil {
-    return err
-}
-
-_, err = thread.Step("order_received").
-    AddContext(map[string]any{"orderId": order.ID, "total": order.Total}).
-    Success(ctx)
+workspace, err := threadify.RunStep(ctx, thread, "workspace_provisioned",
+    func(step *threadify.StepContext) (Workspace, error) {
+        created, err := provisioner.Create(step, "acme")
+        if err == nil {
+            step.AddContext(map[string]any{"region": created.Region, "seats": created.Seats})
+        }
+        return created, err
+    })
 if err != nil {
     return err
 }
 ```
 ```python Python
-order = await receive_order()
-
-await thread.step("order_received").add_context(
-    {"orderId": order.id, "total": order.total}
-).success()
+async with thread.step("workspace_provisioned") as ctx:
+    workspace = await provisioner.create("acme")
+    ctx.add_context({"region": workspace.region, "seats": workspace.seats})
 ```
 </CodeGroup>
 
-Create the step handle before running the operation to measure its duration automatically:
+For these immediate steps, return values stay in your code. When you only need timing and outcome, skip the context entirely.
 
 <CodeGroup>
 ```javascript JavaScript
-const step = thread.step('payment_taken');
-const payment = await takePayment();
-await step.addContext({ paymentId: payment.id }).success();
+const sso = await thread.step('sso_configured', () => identity.configureSso('acme'));
 ```
 ```go Go
-step := thread.Step("payment_taken")
-payment, err := takePayment()
-if err != nil {
-    return err
-}
-_, err = step.AddContext(map[string]any{"paymentId": payment.ID}).Success(ctx)
+err := thread.Step("sso_configured").Run(ctx, func(step *threadify.StepContext) error {
+    return identity.ConfigureSSO(step, "acme")
+})
 ```
 ```python Python
-step = thread.step("payment_taken")
-payment = await take_payment()
-await step.add_context({"paymentId": payment.id}).success()
+async with thread.step("sso_configured"):
+    sso = await identity.configure_sso("acme")
 ```
 </CodeGroup>
 
-## Outcomes & SDK methods
+## Outcomes and SDK methods
 
-| Operation | JavaScript | Go | Python | Use when |
-| --- | --- | --- | --- | --- |
-| Start a step | `thread.step(name)` | `thread.Step(name)` | `thread.step(name)` | Begin timing and building a step |
-| Attach context | `.addContext(obj)` | `.AddContext(map)` | `.add_context(dict)` | Add key–value data for rules and metrics |
-| Report success | `.success(msg?, opts?)` | `.Success(ctx, msg?, opts?)` | `await .success(msg?, wait_for=..., timeout=...)` | The operation worked |
-| Report failure | `.failed(msg?, opts?)` | `.Failed(ctx, msg?, opts?)` | `await .failed(msg?, wait_for=..., timeout=...)` | Expected failure (e.g., declined card) |
-| Report error | `.error(msg?, opts?)` | `.Error(ctx, msg?, opts?)` | `await .error(msg?, wait_for=..., timeout=...)` | Unexpected exception or timeout |
+| Action | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Attach fields | `ctx.addContext(data)` | `step.AddContext(data)` | `ctx.add_context(data)` |
+| Set a success message | `ctx.success(text)` | `step.Success(text)` | `ctx.success(text)` |
+| Mark a business failure | `ctx.failed(text)` | `step.Failed(text)` | `ctx.failed(text)` |
+| Mark a handled error | `ctx.error(text)` | `step.Error(text)` | `ctx.error(text)` |
 
-- **Message vs. context:** `msg` accepts a string or details object for display; put data needed by rules and metrics in `addContext`.
-- **Wait for verdict:** Outcome methods return once recorded. Pass `{ waitFor: true }` (JS), `threadify.ReportOptions{WaitFor: true}` (Go), or `wait_for=True` (Python) to wait for rulebook validation—see [Execution waits](/core-concepts/execution-waits#after-reporting-the-outcome).
+- A normal return defaults to `success`. Outcome methods only update the pending report. You can continue adding data until the callback or block ends.
+- An escaping exception, rejected promise, returned Go error or panic sets `error` and propagates to the caller. An explicit failure or error message can supply a safe explanation. The SDK omits raw exceptions and stack traces.
+- To [wait for the rulebook verdict](/core-concepts/execution-waits#after-reporting-the-outcome), use `ctx.waitFor()` in JavaScript, `WithOptions(threadify.ReportOptions{WaitFor: true})` in Go, or `wait_for=True` in Python.
+- If reporting fails, the SDK never reruns your work or sends a second outcome. A crash before exit leaves no step in Threadify. A delivery timeout can leave the outcome uncertain.
 
-## Context, retries & sub-steps
+<Note>
+SDK 0.7 removes manual step completion and the separate `record` method. For a single operation, [give the connection a thread key or an existing ID](/core-concepts/threads#record-one-step-by-key). Only an explicit `thread()` call opens a thread before the work begins.
+</Note>
 
-- **Context:** `addContext` stores string key–value pairs used by [rulebooks](/core-concepts/creating-rulebooks) and [entity profiles](/entity-profiles/overview); call it multiple times before reporting to merge fields.
-- **Retries:** Reports with the same step name and context are deduplicated automatically—pass an explicit key for distinct repeats. See [Idempotency](/core-concepts/idempotency).
-- **Sub-steps:** Attach finer-grained operations inside a step with [sub-steps](/core-concepts/sub-steps).
+## Context
+
+`addContext` stores string key–value pairs that [rules](/core-concepts/rulebook-rules) and [entity profiles](/entity-profiles/overview) read. Call it several times before reporting to merge fields.
+
+Context is where the facts behind a decision belong: what a step looked up, found or did. A rule that needs "how was identity verified?" reads it from the step that verified it (`ctx.thread.step("identity_verified")?.context.method`), so the evidence and the decision sit together on the ledger. Use [references](/core-concepts/threads#references) for IDs instead.
+
+## Failures and retries
+
+Use a business failure when the operation returns normally with an unsuccessful result. Unexpected errors propagate automatically.
+
+<CodeGroup>
+```javascript JavaScript
+const available = await thread.step('region_checked', async ctx => {
+  const ok = await provisioner.isAvailable('eu');
+  if (!ok) ctx.failed('Region unavailable');
+  return ok;
+});
+```
+```go Go
+err := thread.Step("region_checked").Run(ctx, func(step *threadify.StepContext) error {
+    ok, err := provisioner.IsAvailable(step, "eu")
+    if err == nil && !ok {
+        step.Failed("Region unavailable")
+    }
+    return err
+})
+```
+```python Python
+async with thread.step("region_checked") as ctx:
+    available = await provisioner.is_available("eu")
+    if not available:
+        ctx.failed("Region unavailable")
+```
+</CodeGroup>
+
+- **A failed step isn't automatically a violation.** Rules decide what counts as wrong. See [Recording is not the same as passing](/introduction#recording-is-not-the-same-as-passing).
+- **Retrying with [`can`](/core-concepts/execution-waits):** Each reservation covers one attempt. Call `can` again before retrying (and record a new approval first if your `before` rules require one).
+- **Retrying without `can`:** Give each attempt its own [idempotency key](#idempotency), such as `provision:acme:attempt-2`, so retries aren't dropped as duplicates.
+- For automatic retries, register a [trigger-only step](/core-concepts/jobs/app-jobs) on your service’s shared connection at startup. A rule queues it with `ctx.triggerStep(name, input)`. The Engine records the named step on success and tracks attempts in **Jobs**.
+
+## Sub-steps
+
+The examples below use `ctx.step` inside an immediate step. The SDK sends these children together with the parent. Inside a [trigger-only callback](/core-concepts/jobs/app-jobs), `ctx.step` saves a separate checkpoint as each operation succeeds. Retries reuse those saved results.
+
+Wrap only operations you want to appear under the parent in the dashboard. Ordinary function calls stay invisible. Each child records duration in milliseconds, optional context, a message and `success` or `failed`. Finish all children before leaving the parent. The protocol supports one level of children.
+
+<CodeGroup>
+```javascript JavaScript
+await thread.step('workspace_provisioned', async ctx => {
+  await ctx.step('database_created', () => createDatabase());
+  await ctx.step('defaults_seeded', async child => {
+    const templates = await seedDefaults();
+    child.addContext({ templates });
+  });
+  ctx.addContext({ region: 'eu' });
+});
+```
+```go Go
+err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+    if err := step.Step("database_created", func(child *threadify.StepContext) error {
+        return createDatabase(child)
+    }); err != nil {
+        return err
+    }
+    step.AddContext(map[string]any{"region": "eu"})
+    return step.Step("defaults_seeded", func(child *threadify.StepContext) error {
+        templates, err := seedDefaults(child)
+        child.AddContext(map[string]any{"templates": templates})
+        return err
+    })
+})
+```
+```python Python
+async with thread.step("workspace_provisioned") as ctx:
+    async with ctx.step("database_created"):
+        await create_database()
+    async with ctx.step("defaults_seeded") as child:
+        templates = await seed_defaults()
+        child.add_context({"templates": templates})
+    ctx.add_context({"region": "eu"})
+```
+</CodeGroup>
+
+If a child throws, the child is marked failed. The parent reports an error if that exception escapes the parent. Marking a child failed alone leaves the parent free to recover.
+
+- **No rules or notifications:** Rules don't judge sub-steps and sub-steps don't emit notifications. Make an operation a step if a rule or alert depends on it.
+- **OpenTelemetry:** Span events map to sub-steps automatically. See [OpenTelemetry](/opentelemetry).
+
+## Idempotency
+
+Every step report carries an idempotency key. If the key already exists on the thread, Threadify keeps the first report and treats repeats as duplicates. By default, the key is derived from the step name and context.
+
+Set the key yourself, ideally to an ID from the system that did the work, when distinct operations share the same name and context, or when a retry may carry different context:
+
+<CodeGroup>
+```javascript JavaScript
+await thread.step('workspace_provisioned', async ctx => {
+  const job = await provisioner.start('acme');
+  ctx.idempotencyKey(job.id);
+  ctx.addContext({ region: 'eu' });
+});
+```
+```go Go
+err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+    job, err := provisioner.Start(step, "acme")
+    if err != nil {
+        return err
+    }
+    step.IdempotencyKey(job.ID)
+    step.AddContext(map[string]any{"region": "eu"})
+    return nil
+})
+```
+```python Python
+async with thread.step("workspace_provisioned") as ctx:
+    job = await provisioner.start("acme")
+    ctx.idempotency_key(job.id)
+    ctx.add_context({"region": "eu"})
+```
+</CodeGroup>
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Set explicit key | `ctx.idempotencyKey(key)` | `step.IdempotencyKey(key)` | `ctx.idempotency_key(key)` |
+| Check duplicate report without a verdict wait | `ctx.result.duplicate` | `threadify.IsDuplicateError(err)` | `ctx.result.duplicate` |
+
+<Warning>
+Never reuse an explicit key for a different operation: the second report will be dropped as a duplicate.
+</Warning>
+
+- **Reservations:** Steps reported after [`can`](/core-concepts/execution-waits) bind to their reservation, so each permitted attempt records separately even with identical name and context.
+- **External side effects:** Threadify prevents duplicate step records, not duplicate actions in other systems. Still pass your provider's idempotency key when you call it.

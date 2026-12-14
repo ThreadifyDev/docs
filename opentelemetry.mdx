@@ -97,15 +97,15 @@ policy:
     - db.statement
 
 capture:
-  - service: checkout-service
-    operation: "POST /refunds"
-    step_name: issue_refund
-    thread_key_attribute: order.id
-    rulebook: refund_review
-  - service: billing-service
-    operation: "charge_card"
-    step_name: charge_card
-    thread_key_attribute: order.id
+  - service: provisioning
+    operation: "POST /workspaces"
+    step_name: workspace_provisioned
+    thread_key_attribute: workspace.id
+    rulebook: customer-onboarding
+  - service: mailer
+    operation: "send_welcome_email"
+    step_name: welcome_sent
+    thread_key_attribute: workspace.id
 
 advanced:
   include: []
@@ -147,7 +147,7 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 | `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
 | `threadify.tags` | String or string array of thread tags |
 | `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
-| `threadify.context.<key>` | Sets explicit step context (e.g. `threadify.context.amount`) |
+| `threadify.context.<key>` | Sets explicit step context (e.g. `threadify.context.region`) |
 | `threadify.invocation_id` | Links the span to a [`can` reservation](/core-concepts/execution-waits) |
 | `threadify.run.complete` | Set to `true` on the final span to complete a multi-trace keyed run |
 
@@ -158,28 +158,28 @@ Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally
 <CodeGroup>
 ```javascript JavaScript
 span.setAttributes({
-  'threadify.step_name': 'issue_refund',
-  'threadify.thread_key': `order:${orderId}`,
-  'threadify.ref.customer_id': customerId,
-  'threadify.context.amount': 42,
+  'threadify.step_name': 'workspace_provisioned',
+  'threadify.thread_key': `workspace:${workspaceId}`,
+  'threadify.ref.crm_account_id': crmAccountId,
+  'threadify.context.seats': 40,
 });
 ```
 
 ```go Go
 span.SetAttributes(
-	attribute.String("threadify.step_name", "issue_refund"),
-	attribute.String("threadify.thread_key", "order:"+orderID),
-	attribute.String("threadify.ref.customer_id", customerID),
-	attribute.Int("threadify.context.amount", 42),
+	attribute.String("threadify.step_name", "workspace_provisioned"),
+	attribute.String("threadify.thread_key", "workspace:"+workspaceID),
+	attribute.String("threadify.ref.crm_account_id", crmAccountID),
+	attribute.Int("threadify.context.seats", 40),
 )
 ```
 
 ```python Python
 span.set_attributes({
-    "threadify.step_name": "issue_refund",
-    "threadify.thread_key": f"order:{order_id}",
-    "threadify.ref.customer_id": customer_id,
-    "threadify.context.amount": 42,
+    "threadify.step_name": "workspace_provisioned",
+    "threadify.thread_key": f"workspace:{workspace_id}",
+    "threadify.ref.crm_account_id": crm_account_id,
+    "threadify.context.seats": 40,
 })
 ```
 </CodeGroup>
@@ -188,19 +188,19 @@ span.set_attributes({
 | --- | --- |
 | Correlated trace / run | Thread |
 | Span | Step (named after the rule's `step_name`, `threadify.step_name`, or normalized operation) |
-| Span event | [Sub-step](/core-concepts/sub-steps) |
+| Span event | [Sub-step](/core-concepts/tracking-workflows#sub-steps) |
 | Status `OK` or `UNSET` | `success` |
 | Status `ERROR` | `failed` |
 
-## Thread identity & completion
+## Thread identity and completion
 
 Spans are correlated into a thread using the first matching identifier:
 
-1. `threadify.thread_token` — redeems an [invitation token](/core-concepts/thread-collaboration/joining-threads).
+1. `threadify.thread_token` — redeems an [invitation token](/core-concepts/thread-collaboration/inviting-parties).
 2. `threadify.thread_id` — appends to an existing thread in your team (other teams fail with `invite_required`).
 3. `threadify.thread_key` — team-scoped key following [SDK thread key rules](/core-concepts/threads#thread-key-rules); interoperates with SDK `connection.thread(key)` calls using the same key.
 4. `workflow.run_id` — team-scoped fallback when `policy.use_workflow_run_id` is `true` (default).
-5. The matching `capture:` rule's `thread_key_attribute` (for example `order.id = ORD-123` becomes `order:ORD-123`).
+5. The matching `capture:` rule's `thread_key_attribute` (for example `workspace.id = acme` becomes `workspace:acme`).
 6. Span `trace_id` — default fallback (`trace:<trace_id>`).
 
 - **Single-trace threads without a rulebook:** Auto-complete when the root span arrives.

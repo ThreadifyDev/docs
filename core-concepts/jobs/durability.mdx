@@ -3,43 +3,91 @@ title: Durability contract
 description: Exact execution guarantees, retries, timeouts, and responsibilities for every Threadify job.
 ---
 
-This contract applies identically to **every** job — hosted or app.
+The Engine manages retries and timeouts for [trigger-only SDK steps](/core-concepts/jobs/app-jobs) and [hosted jobs](/core-concepts/hosted-jobs). A successful SDK callback automatically saves its own checkpoint. In a hosted job, use `ctx.step` for each side effect.
 
 ## Guaranteed by Threadify
 
 - **One run per trigger event.** A trigger is persisted once, before anything runs, keyed by `(company, job_name, trigger_event_id)`.
-- **Automatic retries until completion or exhaustion.** Failed attempts retry with exponential backoff (default: 5 attempts, 5 s doubling up to 5 min). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` on the triggering thread so a rule can escalate.
-- **Checkpointed steps never re-run.** Once `ctx.step` returns and is persisted to the thread ledger, retries and failover workers replay the stored value and skip executing `fn`.
+- **Automatic retries until completion or exhaustion.** Retryable failures use exponential backoff (default: 5 attempts, 5 s doubling up to 5 min). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` on the triggering thread so a rule can escalate.
+- **Saved results replay on retry.** If a worker disconnects after a successful checkpoint, the next worker reuses its result. This covers the registered SDK step and each explicit `ctx.step`.
 - **Full audit trail on the thread.** Every step and the run's outcome (including return value or error) are recorded with the job name, version, run ID, and triggering rule.
 - **Fenced leases.** Every attempt carries a unique lease token. A stalled worker whose lease expired cannot overwrite steps or outcomes after another instance takes over.
 
 ## Not guaranteed (your responsibility)
 
-- **Exactly-once side effects.** If a process crashes *after* calling an external API or committing a DB write but *before* the checkpoint saves, that step will run again on retry. Every step must be safe to repeat — see [Writing safe steps](/core-concepts/jobs/writing-safe-steps).
+- **Exactly-once side effects.** If a process crashes *after* calling an external API or committing a DB write but *before* the checkpoint saves, that step will run again on retry. Every step must be safe to repeat: see [Writing safe steps](#writing-safe-steps).
 - **Ordering between different jobs.** Multiple triggered jobs may execute concurrently. When order matters, enforce it in the rulebook by reacting to `$job.completed`.
 
 ## Timeouts, retries, and non-retryable errors
 
 ```ts
-import { job, NonRetryableError } from "@threadify/sdk"; // or "@threadify/jobs"
+import { step } from "@threadify/sdk";
 
-export const chargeOrder = job("charge_order", {
-  timeout: "5m", // default: 15m (covers queued + running time)
-  retries: {
-    attempts: 3,    // default: 5
-    backoff: "10s", // default: 5s, doubles up to 5m
-  },
-  async run(ctx) {
-    const res = await ctx.step("charge", () => billing.charge(ctx.input.orderId));
-    if (res.declined) {
-      // Fail immediately without burning remaining retry attempts
-      throw new NonRetryableError("Card declined");
-    }
-    return { chargeId: res.id };
-  },
+export const rollbackDeploy = step<{ release: string }>("rollback_deploy", async ctx => {
+  const res = await deployer.rollback(ctx.input.release, { idempotencyKey: ctx.run.id });
+  if (res.noPreviousRelease) {
+    ctx.failed("No previous release to roll back to");
+    return;
+  }
+  return { restored: res.restoredRelease };
+}, {
+  triggerOnly: true,
+  timeout: "5m",
+  retries: { attempts: 3, backoff: "10s" },
 });
 ```
 
+Register `rollbackDeploy` in the connection’s `steps` list at startup. The SDK checkpoints the named step on success.
+
 - **Run timeout (`timeout`):** Defaults to 15 minutes from trigger time. If no worker picks up the run or it does not finish before the deadline, the run fails and `$job.failed` fires.
-- **`NonRetryableError`:** Fails the run immediately on the current attempt and fires `$job.failed` (use for out-of-stock, invalid input, or permanent business rejections).
+- **`NonRetryableError`:** Fails the run immediately on the current attempt and fires `$job.failed` (use it for invalid input, missing prerequisites, or other failures a retry can't fix).
 - **Graceful release:** When an Engine or app worker shuts down gracefully, in-flight runs are released back to `queued` **without burning an attempt**.
+
+## Writing safe steps
+
+If a worker disconnects after a side effect finishes but before Threadify saves the checkpoint, the next attempt runs that step again. To keep that safe, derive keys from stable values in `ctx.input` (such as `workspaceId`) or `ctx.run.id`, never from a random UUID made inside the step.
+
+### An idempotent database write
+
+Use an upsert or unique constraint keyed on the business entity, so a repeated write returns the existing row instead of creating a duplicate:
+
+```ts
+const workspace = await ctx.step("workspace_provisioned", async () => {
+  return db.queryOne(
+    `INSERT INTO workspaces (workspace_id, region, status)
+     VALUES ($1, $2, 'provisioned')
+     ON CONFLICT (workspace_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id
+     RETURNING id, status`,
+    [ctx.input.workspaceId, ctx.input.region]
+  );
+});
+```
+
+### An idempotent API call
+
+Pass a deterministic `Idempotency-Key` header derived from the run or business ID:
+
+```ts
+const invite = await ctx.step("admin_invited", async () => {
+  const res = await fetch("https://identity.internal/v1/invites", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": `invite-${ctx.input.workspaceId}`,
+    },
+    body: JSON.stringify({
+      workspaceId: ctx.input.workspaceId,
+      email: ctx.input.adminEmail,
+    }),
+  });
+  if (!res.ok) throw new Error(`Identity API returned ${res.status}`);
+  return res.json();
+});
+```
+
+### Checklist
+
+1. A trigger-only callback can perform one action directly. For several actions, wrap each in a distinct `ctx.step` to save progress independently. In hosted jobs, keep every side effect inside `ctx.step`.
+2. **Return plain JSON.** Only JSON crosses the checkpoint; return IDs and summaries, not live class instances (see [Limits](/core-concepts/jobs/limits)).
+3. Use `ctx.failed("reason")` in a trigger-only callback for a permanent rejection. Throwing `NonRetryableError` (JS/Python) or returning `threadify.NewNonRetryableError(...)` / `threadify.NonRetryable(err)` (Go) also ends the run without retrying.
+4. **Never depend on random values made inside a step.** Derive keys from `ctx.input` or `ctx.run.id`.

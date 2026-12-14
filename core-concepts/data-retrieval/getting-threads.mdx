@@ -1,11 +1,13 @@
 ---
-title: Find threads
-description: Look up recorded threads by ID or by reference.
+title: Read threads
+description: Look up recorded threads by ID or reference, then read their steps, attempts, sub-steps and verdicts.
 ---
 
-These calls return read-only copies of a thread's stored history (new activity takes a few seconds to appear). To add steps, use [`connection.thread(key)`](/core-concepts/threads) or [join the thread](/core-concepts/thread-collaboration/joining-threads).
+These calls return read-only copies of a thread's stored history (new activity takes a few seconds to appear). To add steps, [report by key or ID](/core-concepts/threads#record-one-step-by-key) or [join the thread](/core-concepts/thread-collaboration/inviting-parties#join-a-thread).
 
-## By ID
+## Find a thread
+
+### By ID
 
 Pass the thread ID (`thread.id` in JS, `thread.ThreadID` in Go, `thread.thread_id` in Python):
 
@@ -27,46 +29,46 @@ print(archived.status, archived.rulebook_name)
 ```
 </CodeGroup>
 
-## By reference
+### By reference
 
 Pass a single key/value reference pair. Because multiple threads can share a reference, `getThreadsByRef` returns a list (empty if nothing matches):
 
 <CodeGroup>
 ```javascript JavaScript
-const threads = await connection.getThreadsByRef({ order_id: 'ORD-1001' });
+const threads = await connection.getThreadsByRef({ crm_account_id: '0015g00000XyZ' });
 
 const completed = await connection.getThreadsByRef(
-  { order_id: 'ORD-1001' },
+  { crm_account_id: '0015g00000XyZ' },
   { status: 'completed', limit: 10, offset: 0 },
 );
 
 // First match, or null
-const first = await connection.getThreadByRef({ order_id: 'ORD-1001' });
+const first = await connection.getThreadByRef({ crm_account_id: '0015g00000XyZ' });
 ```
 ```go Go
-threads, err := conn.GetThreadsByRef(ctx, map[string]string{"order_id": "ORD-1001"})
+threads, err := conn.GetThreadsByRef(ctx, map[string]string{"crm_account_id": "0015g00000XyZ"})
 
 completed, err := conn.GetThreadsByRef(ctx,
-    map[string]string{"order_id": "ORD-1001"},
+    map[string]string{"crm_account_id": "0015g00000XyZ"},
     threadify.RefQuery{Status: "completed", Limit: 10},
 )
 
 // First match, or nil
-first, err := conn.GetThreadByRef(ctx, map[string]string{"order_id": "ORD-1001"})
+first, err := conn.GetThreadByRef(ctx, map[string]string{"crm_account_id": "0015g00000XyZ"})
 ```
 ```python Python
-threads = await connection.get_threads_by_ref({"order_id": "ORD-1001"})
+threads = await connection.get_threads_by_ref({"crm_account_id": "0015g00000XyZ"})
 
 completed = await connection.get_threads_by_ref(
-    {"order_id": "ORD-1001"}, status="completed", limit=10,
+    {"crm_account_id": "0015g00000XyZ"}, status="completed", limit=10,
 )
 
 # First match, or None
-first = await connection.get_thread_by_ref({"order_id": "ORD-1001"})
+first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 ```
 </CodeGroup>
 
-## SDK methods & filters
+### Filters
 
 | Operation / Filter | JavaScript | Go | Python | Meaning |
 | --- | --- | --- | --- | --- |
@@ -77,7 +79,7 @@ first = await connection.get_thread_by_ref({"order_id": "ORD-1001"})
 | Time range | `startedAfter`, `startedBefore` | `StartedAfter`, `StartedBefore` | `started_after`, `started_before` | ISO 8601 timestamps |
 | Pagination | `limit`, `offset` | `Limit`, `Offset` | `limit`, `offset` | Page size (default 50, max 100) and offset |
 
-## Returned fields
+### Returned fields
 
 | JavaScript | Go (`ArchivedThread`) | Python (`ArchivedThread`) | Meaning |
 | --- | --- | --- | --- |
@@ -89,4 +91,144 @@ first = await connection.get_thread_by_ref({"order_id": "ORD-1001"})
 | `ownerId` | `OwnerID` | `owner_id` | Creating user or service account |
 | `error` | `Error` | `error` | Error message, if the thread failed |
 
-From an archived thread, inspect its [steps](/core-concepts/data-retrieval/querying-steps) or [validation results](/core-concepts/data-retrieval/validation-results).
+From an archived thread, read its [steps](#steps) and [verdicts](#verdicts).
+
+## Steps
+
+Query steps from an archived thread. Filter by `stepName`, `idempotencyKey`, or `status` (`success`, `failed`, or `error`):
+
+<CodeGroup>
+```javascript JavaScript
+const archived = await connection.getThread(threadId);
+
+const steps = await archived.steps();
+const provisioning = await archived.steps('workspace_provisioned');
+const failed = await archived.steps('workspace_provisioned', { status: 'failed' });
+```
+```go Go
+archived, err := conn.GetThread(ctx, threadID)
+if err != nil {
+    return err
+}
+
+// Steps(ctx, stepName, idempotencyKey, status); "" matches any
+steps, err := archived.Steps(ctx, "", "", "")
+provisioning, err := archived.Steps(ctx, "workspace_provisioned", "", "")
+failed, err := archived.Steps(ctx, "workspace_provisioned", "", "failed")
+```
+```python Python
+archived = await connection.get_thread(thread_id)
+
+steps = await archived.steps()
+provisioning = await archived.steps(step_name="workspace_provisioned")
+failed = await archived.steps(step_name="workspace_provisioned", status="failed")
+```
+</CodeGroup>
+
+| JavaScript | Go (`ArchivedStep`) | Python (`ArchivedStep`) | Meaning |
+| --- | --- | --- | --- |
+| `stepName` | `StepName` | `step_name` | Step name |
+| `status` | `Status` | `status` | Latest outcome (`success`, `failed`, `error`) |
+| `idempotencyKey` | `IdempotencyKey` | `idempotency_key` | Idempotency key for this step instance |
+| `retryCount` | `RetryCount` | `retry_count` | Retry count |
+| `firstSeenAt`, `lastUpdatedAt` | `FirstSeenAt`, `LastUpdatedAt` | `first_seen_at`, `last_updated_at` | ISO 8601 timestamps |
+| `previousStep` | `PreviousStep` | `previous_step` | Previous step recorded on the thread |
+| `verified` | `Verified` | `verified` | [Hash-chain integrity](/things-to-know/hash-chain) check result |
+
+### Attempt history
+
+Read every report for a step—including retries—with optional `limit` (default 100, max 1000), `offset`, `startAt`, `endAt`, `activityType`, and `actor` filters:
+
+<CodeGroup>
+```javascript JavaScript
+const [step] = await archived.steps('workspace_provisioned');
+const history = await step.history({ limit: 100 });
+```
+```go Go
+history, err := steps[0].History(ctx, &threadify.HistoryQueryOptions{Limit: 100})
+```
+```python Python
+from threadify import HistoryQueryOptions
+
+history = await steps[0].history(HistoryQueryOptions(limit=100))
+```
+</CodeGroup>
+
+Each attempt returns `attempt`, `status`, `timestamp`, `duration` (ms), `context` (JSON string), and `error`. Direct [GraphQL](/api-reference/overview) `StepHistory` queries also expose `actor`, `actorService`, `startedAt`, `finishedAt`, `hash`, and `prevHash`.
+
+### Sub-steps
+
+<CodeGroup>
+```javascript JavaScript
+const subSteps = await step.subSteps();
+```
+```go Go
+subSteps, err := steps[0].SubSteps(ctx)
+```
+```python Python
+sub_steps = await steps[0].sub_steps()
+```
+</CodeGroup>
+
+Each sub-step returns `id`, `threadId`, `stepId`, `name`, `status`, `payload`, and `recordedAt`.
+
+### Step methods
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Read steps | `await archived.steps(name?, opts?)` | `archived.Steps(ctx, name, idempotencyKey, status)` | `await archived.steps(step_name=..., status=...)` |
+| Read attempts | `await step.history(opts?)` | `step.History(ctx, &threadify.HistoryQueryOptions{...})` | `await step.history(HistoryQueryOptions(...))` |
+| Read sub-steps | `await step.subSteps()` | `step.SubSteps(ctx)` | `await step.sub_steps()` |
+
+## Verdicts
+
+Every step on a thread with a rulebook records a verdict: whether each rule on it passed. Fetch them from an archived thread (max limit `100`):
+
+<CodeGroup>
+```javascript JavaScript
+const archived = await connection.getThread(threadId);
+const results = await archived.validationResults({ limit: 10 });
+
+for (const result of results) {
+  if (result.hasCriticalViolation) {
+    console.log(result.stepName, result.validations);
+  }
+}
+```
+```go Go
+archived, err := conn.GetThread(ctx, threadID)
+if err != nil {
+    return err
+}
+results, err := archived.ValidationResults(ctx, 10)
+```
+```python Python
+archived = await connection.get_thread(thread_id)
+results = await archived.validation_results(limit=10)
+```
+</CodeGroup>
+
+### Verdict fields
+
+| Field | Meaning |
+| --- | --- |
+| `validationId`, `stepName`, `stepId`, `idempotencyKey` | Checked step identifiers |
+| `timestamp`, `overallStatus` | Evaluation time and summary status |
+| `validations` | Array of findings (`type`, `message`, plus optional `field`, `expected`, `actual`, `rule`) |
+| `hasCriticalViolation` | `true` if any finding is critical |
+| `criticalCount`, `warningCount`, `infoCount` | Severity counts (`minorCount` and `totalValidations` are also on GraphQL `ValidationResultInfo`) |
+
+### Finding types
+
+Severities are `critical`, `major`, `minor`, `warning`, and `info`, as set on the rule.
+
+| Type | Meaning |
+| --- | --- |
+| `rule_violated` | A rule called `violate(...)`. `rule`, `rulebook` and any `evidence` are in the finding's details. |
+| `rule_error` | A rule couldn't run (it threw, or hit the sandbox's time or memory limit). |
+| `max_duration_exceeded` | The thread stayed active longer than the rulebook's `maxDuration` and was closed. |
+| `thread_already_terminal` | A step arrived after the thread had ended. |
+
+<Note>
+  `before` rules that call `deny(...)` stop a step before it's recorded (via [`can`](/core-concepts/execution-waits)), so denials appear on the thread's `denials` (GraphQL `Thread.denials`), not here. `on` and thread-event checks calling `violate(...)` appear here and emit `rule.violated` notifications—see [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when) and [Subscribe to events](/core-concepts/notifications/subscribing).
+</Note>

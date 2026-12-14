@@ -7,9 +7,9 @@ description: JSON-only boundary rules, payload size caps, and handling large pay
 
 Only plain JSON crosses the boundary between rules, Threadify, and jobs:
 
-- Job input passed to `ctx.triggerJob(name, input)`
+- Job input passed to `ctx.triggerStep(name, input)`
 - Step results returned from `ctx.step(name, fn)`
-- Run results returned from `run(ctx)`
+- Run results returned by a trigger-only callback or a hosted job’s `run(ctx)`
 
 Functions, class prototypes, `Map`/`Set`, circular structures, and live database connections cannot be checkpointed.
 
@@ -39,7 +39,7 @@ When a job processes large files, PDFs, or bulk exports, store the blob in objec
 
 ```ts
 const exportRef = await ctx.step("upload_report", async () => {
-  const key = `reports/${ctx.input.orderId}.csv`;
+  const key = `reports/${ctx.input.workspaceId}.csv`;
   await s3.putObject(bucket, key, csvBytes);
   return { bucket, key, rows: rowCount };
 });

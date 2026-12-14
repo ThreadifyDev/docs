@@ -24,8 +24,8 @@ Threadify proves that the events, denials, and verdicts recorded on a thread mat
 
 Every process gets its own versioned TypeScript rulebook stored in your repository:
 
-- **Prevent bad actions before they execute:** `before` / `can` checks deny unauthorized steps (such as an AI agent issuing a refund over a threshold without manager approval) and record the `step_denied` event directly on the thread.
-- **Catch missing steps on deadlines:** Timing rules detect when a required step never arrives (for example, an approval or shipment missed its SLA) and trigger a durable escalation or remediation job.
+- **Prevent bad actions before they execute:** `before` / `can` checks deny unauthorized steps (such as an AI agent deploying to production without an approved change) and record the `step_denied` event directly on the thread.
+- **Catch missing steps on deadlines:** Timing rules detect when a required step never arrives (for example, access wasn't revoked within an hour of an employee leaving) and trigger a durable escalation or remediation job.
 - **Deterministic verdicts, non-deterministic actors:** Rulebooks stay deterministic and replayable without forcing AI agents or human operators into a rigid workflow graph.
 - **Version traceability:** Each thread records the rulebook version that judged it, so auditors can always trace a verdict back to the exact rule code in Git.
 
@@ -35,7 +35,7 @@ See [Creating rulebooks](/core-concepts/creating-rulebooks) and [Rulebook rules]
 
 Before publishing a new rulebook or changing a threshold, test it against real production threads. Operations, risk, and engineering teams can review exactly which past threads would have passed, been blocked, or fired a violation — before enforcing a single rule live.
 
-See [Working with rulebooks](/core-concepts/working-with-rulebooks).
+See [Write and use a rulebook](/core-concepts/creating-rulebooks#write-test-and-publish).
 
 ## 3. Tamper-evident cryptographic proof
 
@@ -54,7 +54,7 @@ See [Integrity verification](/things-to-know/hash-chain) for the full verificati
 
 ## 4. Incident forensics when things go wrong
 
-When a payout misfires, an agent loops, or a customer disputes an action, the thread gives you one complete record:
+When a deploy goes wrong, an agent loops, or a customer disputes an action, the thread gives you one complete record:
 
 - **Who acted and when:** Every step records its actor, actor service, external references, and timestamp.
 - **What was blocked or violated:** Denials (`step_denied`) and rule violations (`validation_result`) sit inline in the same hash-chained ledger.

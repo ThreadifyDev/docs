@@ -21,46 +21,43 @@
   },
   "navigation": [
     {
-      "group": "Introduction & Overview",
+      "group": "Get started",
       "pages": [
         "introduction",
-        "core-concepts/overview",
         "quickstart",
         "self-hosting",
-        "authentication",
+        "authentication"
+      ]
+    },
+    {
+      "group": "Capture",
+      "pages": [
+        "core-concepts/threads",
+        "core-concepts/tracking-workflows",
+        "core-concepts/ending-threads",
+        "core-concepts/data-retrieval/thread-chains",
+        "core-concepts/thread-collaboration/inviting-parties",
         {
-          "group": "Integrations & tools",
+          "group": "Sources",
           "pages": [
-            "connectors",
-            "core-concepts/webhooks",
-            "core-concepts/browser",
             "opentelemetry",
-            "core-concepts/mcp-integration",
-            "cli"
+            "core-concepts/browser",
+            "core-concepts/webhooks",
+            "connectors"
           ]
         }
       ]
     },
     {
-      "group": "Capturing workflows",
-      "pages": [
-        "core-concepts/threads",
-        "core-concepts/tracking-workflows",
-        "core-concepts/sub-steps",
-        "core-concepts/external-references",
-        "core-concepts/ending-threads"
-      ]
-    },
-    {
-      "group": "Refereeing workflows",
+      "group": "Rules",
       "pages": [
         "core-concepts/creating-rulebooks",
         "core-concepts/rulebook-rules",
-        "core-concepts/working-with-rulebooks"
+        "core-concepts/execution-waits"
       ]
     },
     {
-      "group": "React to workflows",
+      "group": "Act",
       "pages": [
         {
           "group": "Jobs",
@@ -70,15 +67,11 @@
             "core-concepts/hosted-jobs",
             "core-concepts/jobs/ctx-reference",
             "core-concepts/jobs/durability",
-            "core-concepts/jobs/writing-safe-steps",
             "core-concepts/jobs/limits",
             "core-concepts/jobs/troubleshooting"
           ]
         },
-        "core-concepts/execution-waits",
-        "core-concepts/notifications/subscribing",
-        "core-concepts/notifications/handling",
-        "core-concepts/notifications/unsubscribing"
+        "core-concepts/notifications/subscribing"
       ]
     },
     {
@@ -91,43 +84,23 @@
       ]
     },
     {
-      "group": "Miscellaneous",
+      "group": "Read and integrate",
       "pages": [
-        "core-concepts/handling-failures",
-        "core-concepts/idempotency",
-        {
-          "group": "Collaborating across teams",
-          "pages": [
-            "core-concepts/thread-collaboration/inviting-parties",
-            "core-concepts/thread-collaboration/joining-threads"
-          ]
-        },
-        {
-          "group": "Reading threads",
-          "pages": [
-            "core-concepts/data-retrieval/getting-threads",
-            "core-concepts/data-retrieval/querying-steps",
-            "core-concepts/data-retrieval/validation-results",
-            "core-concepts/data-retrieval/thread-chains"
-          ]
-        },
-        {
-          "group": "Operate & govern",
-          "pages": [
-            "personal-ai-gateway",
-            "plans-and-limits",
-            "things-to-know/compliance",
-            "things-to-know/access-levels",
-            "things-to-know/hash-chain",
-            "troubleshooting"
-          ]
-        }
+        "core-concepts/data-retrieval/getting-threads",
+        "core-concepts/mcp-integration",
+        "api-reference/overview",
+        "cli"
       ]
     },
     {
-      "group": "GraphQL API",
+      "group": "Operate",
       "pages": [
-        "api-reference/overview"
+        "things-to-know/access-levels",
+        "things-to-know/hash-chain",
+        "things-to-know/compliance",
+        "personal-ai-gateway",
+        "plans-and-limits",
+        "troubleshooting"
       ]
     }
   ],
@@ -188,7 +161,7 @@
     },
     {
       "source": "/core-concepts/references",
-      "destination": "/core-concepts/external-references"
+      "destination": "/core-concepts/threads#references"
     },
     {
       "source": "/core-concepts/steps",
@@ -208,7 +181,7 @@
     },
     {
       "source": "/things-to-know/overview",
-      "destination": "/core-concepts/overview"
+      "destination": "/introduction"
     },
     {
       "source": "/api-reference/entity-profile-queries",
@@ -229,6 +202,54 @@
     {
       "source": "/api-reference/integrity-verification",
       "destination": "/api-reference/overview"
+    },
+    {
+      "source": "/core-concepts/external-references",
+      "destination": "/core-concepts/threads#references"
+    },
+    {
+      "source": "/core-concepts/handling-failures",
+      "destination": "/core-concepts/tracking-workflows#failures-and-retries"
+    },
+    {
+      "source": "/core-concepts/sub-steps",
+      "destination": "/core-concepts/tracking-workflows#sub-steps"
+    },
+    {
+      "source": "/core-concepts/idempotency",
+      "destination": "/core-concepts/tracking-workflows#idempotency"
+    },
+    {
+      "source": "/core-concepts/working-with-rulebooks",
+      "destination": "/core-concepts/creating-rulebooks"
+    },
+    {
+      "source": "/core-concepts/notifications/handling",
+      "destination": "/core-concepts/notifications/subscribing#acknowledge"
+    },
+    {
+      "source": "/core-concepts/notifications/unsubscribing",
+      "destination": "/core-concepts/notifications/subscribing#unsubscribe"
+    },
+    {
+      "source": "/core-concepts/thread-collaboration/joining-threads",
+      "destination": "/core-concepts/thread-collaboration/inviting-parties#join-a-thread"
+    },
+    {
+      "source": "/core-concepts/jobs/writing-safe-steps",
+      "destination": "/core-concepts/jobs/durability#writing-safe-steps"
+    },
+    {
+      "source": "/core-concepts/overview",
+      "destination": "/introduction"
+    },
+    {
+      "source": "/core-concepts/data-retrieval/querying-steps",
+      "destination": "/core-concepts/data-retrieval/getting-threads#steps"
+    },
+    {
+      "source": "/core-concepts/data-retrieval/validation-results",
+      "destination": "/core-concepts/data-retrieval/getting-threads#verdicts"
     }
   ]
 }

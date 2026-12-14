@@ -1,9 +1,9 @@
 ---
 title: Subscribe to events
-description: React in your code when steps succeed or fail, rules are broken, or threads finish.
+description: React in your code when steps succeed or fail, rules are broken, or threads finish; acknowledge each delivery and unsubscribe when done.
 ---
 
-Subscribe on a connection to receive real-time events for threads your service participates in. Every delivery must be [acknowledged](/core-concepts/notifications/handling).
+Subscribe on a connection to receive real-time events for threads your service participates in. Every delivery must be [acknowledged](#acknowledge). Subscriptions are for reacting in your own code; for durable fixes that must finish, let a rule trigger a [job](/core-concepts/jobs/overview) instead.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -14,13 +14,13 @@ connection.subscribe('thread.completed', (notification) => {
 });
 
 // Step events: event, step name, and handler
-connection.subscribe('step.failed', 'payment_processed', (notification) => {
-  console.error('Payment failed:', notification.message);
+connection.subscribe('step.failed', 'workspace_provisioned', (notification) => {
+  console.error('Provisioning failed:', notification.message);
   notification.ack();
 });
 
 // Scoped to one rulebook: rulebook@step
-connection.subscribe('rule.violated', 'refund_review@refund', (notification) => {
+connection.subscribe('rule.violated', 'production-changes@prod:deploy', (notification) => {
   console.error('Rule broken:', notification.message);
   notification.ack();
 });
@@ -33,13 +33,13 @@ err := conn.Subscribe(ctx, "thread.completed", "", func(n *threadify.Notificatio
 })
 
 // Step events
-err = conn.Subscribe(ctx, "step.failed", "payment_processed", func(n *threadify.Notification) {
-    fmt.Println("Payment failed:", n.Message)
+err = conn.Subscribe(ctx, "step.failed", "workspace_provisioned", func(n *threadify.Notification) {
+    fmt.Println("Provisioning failed:", n.Message)
     n.Ack()
 })
 
 // Scoped to one rulebook: rulebook@step
-err = conn.Subscribe(ctx, "rule.violated", "refund_review@refund", func(n *threadify.Notification) {
+err = conn.Subscribe(ctx, "rule.violated", "production-changes@prod:deploy", func(n *threadify.Notification) {
     fmt.Println("Rule broken:", n.Message)
     n.Ack()
 })
@@ -49,8 +49,8 @@ def on_completed(notification):
     print("Thread completed", notification.thread_id)
     notification.ack()
 
-def on_payment_failed(notification):
-    print("Payment failed:", notification.message)
+def on_provisioning_failed(notification):
+    print("Provisioning failed:", notification.message)
     notification.ack()
 
 def on_rule_broken(notification):
@@ -58,8 +58,8 @@ def on_rule_broken(notification):
     notification.ack()
 
 connection.subscribe("thread.completed", on_completed)
-connection.subscribe("step.failed", "payment_processed", on_payment_failed)
-connection.subscribe("rule.violated", "refund_review@refund", on_rule_broken)
+connection.subscribe("step.failed", "workspace_provisioned", on_provisioning_failed)
+connection.subscribe("rule.violated", "production-changes@prod:deploy", on_rule_broken)
 ```
 </CodeGroup>
 
@@ -95,3 +95,64 @@ connection.subscribe("rule.violated", "refund_review@refund", on_rule_broken)
 ## Backpressure (`maxInFlight`)
 
 By default, up to `10` unacknowledged notifications can be in flight before the Engine pauses delivery. Increase up to `100` via `maxInFlight` in your [connection options](/core-concepts/threads#connection-options).
+
+## Acknowledge
+
+Call `ack()` only after your handler finishes; unacknowledged notifications are redelivered.
+
+<CodeGroup>
+```javascript JavaScript
+connection.subscribe('rule.violated', 'workspace_provisioned', async (notification) => {
+  try {
+    await pauseWelcomeEmails(notification.threadId);
+    notification.ack();
+  } catch {
+    // Omit ack to trigger redelivery.
+  }
+});
+```
+```go Go
+err := conn.Subscribe(ctx, "rule.violated", "workspace_provisioned", func(n *threadify.Notification) {
+    if err := pauseWelcomeEmails(n.ThreadID); err != nil {
+        return // Omit Ack to trigger redelivery.
+    }
+    n.Ack()
+})
+```
+```python Python
+def on_violation(notification):
+    try:
+        pause_welcome_emails(notification.thread_id)
+        notification.ack()
+    except Exception:
+        pass  # Omit ack to trigger redelivery.
+
+connection.subscribe("rule.violated", "workspace_provisioned", on_violation)
+```
+</CodeGroup>
+
+- **Retry window:** Unacknowledged notifications retry after `30s`, up to **3 total deliveries**, then drop. Log handler failures that give up.
+- **At-least-once delivery:** Lost acks can cause duplicates; deduplicate with `notificationId` (`NotificationID` / `notification_id`).
+- **Side effects:** Pass your downstream system's idempotency key when you send emails, call webhooks or change other systems.
+
+## Unsubscribe
+
+Remove handlers for an event (and optional step) so the Engine stops delivering it:
+
+<CodeGroup>
+```javascript JavaScript
+connection.unsubscribe('step.success', 'welcome_sent');
+connection.unsubscribe('thread.completed');
+```
+```go Go
+err := conn.Unsubscribe(ctx, "step.success", "welcome_sent")
+err = conn.Unsubscribe(ctx, "thread.completed", "")
+```
+```python Python
+connection.unsubscribe("step.success", "welcome_sent")
+connection.unsubscribe("thread.completed")
+```
+</CodeGroup>
+
+- Calling `unsubscribe` repeatedly, or for an inactive subscription, is a safe no-op.
+- Closing the connection clears all active subscriptions.

@@ -1,140 +1,74 @@
 ---
 title: Hosted jobs
-description: Run durable, checkpointed TypeScript jobs (@threadify/jobs) triggered asynchronously by rulebooks.
+description: Write durable, checkpointed TypeScript jobs (@threadify/jobs) that run inside Threadify, call HTTP, Fused and Nango, and ship with the CLI.
 ---
 
-Hosted jobs let Threadify execute durable, non-blocking side effects—calling external HTTP APIs or [Fused](/connectors#fused) operations—when a rulebook calls `ctx.triggerJob(name, input)`.
+Hosted jobs run inside Threadify's sandbox when a rule calls `ctx.triggerStep(name, input)`. Use them for work that has to happen even when your app is down, or that only talks to other systems: paging on-call, opening an incident, calling a partner's API through [Fused, Nango](/connectors) or plain HTTP. For work that needs your own service's code or database, register a [trigger-only step](/core-concepts/jobs/app-jobs).
 
-A job is extra work you ask the Engine to do. It is not how your app hears about verdicts: subscribers receive every step's validation result through the SDK, whether or not a rule triggers a job.
+Rulebooks stay pure, synchronous and pinned per thread. Jobs run separately, with retries, backoff, restart resumption and their own versions, so you can fix an outbound integration without touching rulebooks that threads are already running on.
 
-Rulebooks remain pure, synchronous, and version-pinned per thread; jobs run asynchronously out of process with automatic retries, backoff, restart resumption, and independent versioning so you can hotfix outbound integrations without mutating in-flight rulebook rulebooks.
+## How a run works
 
-## How it fits together
+1. A rule calls `ctx.triggerStep("open_incident", { workspaceId })` (see [Trigger from a rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome)).
+2. The trigger is saved with the ruling, so it can't be lost.
+3. The Engine's job runner runs `threadify/jobs/open_incident.job.ts` in a bounded QuickJS sandbox.
+4. Every side effect runs inside `ctx.step(...)`, which checkpoints its result on the thread ledger with a deterministic `Idempotency-Key`. On retry or Engine restart, finished steps replay from the ledger without calling out again.
+5. When the run finishes for good, the Engine records `$job.completed` or `$job.failed` on the thread for rules to judge.
 
-1. A **rulebook** evaluates a step, timer (`after`), thread end (`$thread.*`), or job outcome (`$job.*`) and calls `ctx.triggerJob("refund_and_notify", { orderId, chargeId })`.
-2. The trigger intent is persisted transactionally alongside the ruling so it cannot be lost.
-3. The Engine's job runner executes `threadify/jobs/refund_and_notify.job.ts` inside a bounded QuickJS sandbox.
-4. Every side effect runs inside `ctx.step(...)`, which checkpoints its result on the thread ledger with a deterministic `Idempotency-Key`. On retry or Engine restart, completed steps replay from the ledger without re-running external calls.
-5. When the run finishes for good, the Engine publishes `$job.completed` or `$job.failed` back onto the thread so rulebooks can react or escalate.
+## Write a hosted job
 
-<Note>
-  **Rulebooks are the only trigger for jobs.** Inbound webhooks contribute steps onto threads, and jobs cannot trigger other jobs directly—to chain jobs, record a step or react to `$job.completed` / `$job.failed` in a rulebook.
-</Note>
-
-## Authoring a job
-
-Create jobs under `threadify/jobs/*.job.ts` importing `@threadify/jobs`:
+Create jobs under `threadify/jobs/*.job.ts`, importing `@threadify/jobs`:
 
 ```ts
 import { job } from "@threadify/jobs";
 
-export default job("refund_and_notify", {
-  description: "Refund a disputed charge via Fused and open a tracking issue",
+export default job("open_incident", {
+  description: "Open a Jira incident for a stuck workspace and tell on-call",
   async run(ctx) {
-    const refund = await ctx.step(
-      "create_stripe_refund",
+    const issue = await ctx.step(
+      "incident_opened",
       async () => {
-        const res = await ctx.fused("createRefund", {
-          charge: String(ctx.input.chargeId),
+        const res = await ctx.fused("createIssue", {
+          project: "OPS",
+          summary: `Workspace ${String(ctx.input.workspaceId)} failed to provision`,
         });
-        if (!res.ok) throw new Error(`Fused createRefund failed (${res.status})`);
-        return { refundId: String((res.data as any)?.id ?? "") };
+        if (!res.ok) throw new Error(`Fused createIssue failed (${res.status})`);
+        const issueKey = String((res.data as any)?.key ?? "");
+        if (!issueKey) throw new Error("Fused createIssue returned no issue key");
+        return { issueKey };
       },
       {
-        refs: (res) => (res.refundId ? { stripe_refund_id: res.refundId } : {}),
+        refs: (res) => ({ jira_issue: res.issueKey }),
       },
     );
 
-    await ctx.step("notify_ops", async () => {
-      const res = await ctx.http(ctx.secret("OPS_WEBHOOK_URL")!, {
+    await ctx.step("on_call_alerted", async () => {
+      const res = await ctx.http(ctx.secret("ONCALL_WEBHOOK_URL")!, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: { orderId: ctx.input.orderId, refundId: refund.refundId },
+        body: { workspaceId: ctx.input.workspaceId, issue: issue.issueKey },
       });
-      if (!res.ok) throw new Error(`Slack webhook failed (${res.status})`);
+      if (!res.ok) throw new Error(`On-call webhook failed (${res.status})`);
       return { notified: true };
     });
   },
 });
 ```
 
-## JobContext API
+- **`ctx.step`** checkpoints each call. If the run retries after `incident_opened` succeeded, the issue isn't created twice.
+- **`refs`** attaches the Jira issue key to the thread. When Jira later sends a webhook carrying only that key, your [`@threadify/webhooks`](/core-concepts/webhooks) handler can put it back on the same thread.
+- **`ctx.http`, `ctx.fused`, `ctx.nango` and `ctx.secret`** are the hosted-only helpers. Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
 
-| Member | Signature / Type | Details |
-| --- | --- | --- |
-| `runId` | `string` | Unique job run ID. |
-| `input` | `Readonly<Record<string, Json>>` | Structured payload passed from `ctx.triggerJob(name, input)`. |
-| `trigger` | `JobTriggerInfo` | Triggering thread, rulebook, rule name, and step metadata. |
-| `thread` | `ThreadSnapshot` | Read-only snapshot of the triggering thread (`id`, `rulebook`, `status`, `refs`, `steps`, `step(name)`, `has(name)`, `succeeded(name)`). |
-| `secret(name)` | `(string) => string \| undefined` | Reads an Engine-configured secret from the job allowlist. |
-| `step(name, fn, opts?)` | `Promise<T>` | Checkpointed step. Replays the persisted result on retry/restart without re-running `fn()`. |
-| `http(url, opts?)` | `Promise<JobHttpResponse<T>>` | Outbound HTTP request (`http://` or `https://`). **Must be called inside `ctx.step(...)`.** |
-| `fused(op, input?, opts?)` | `Promise<JobFusedResponse<T>>` | Executes an operation on the team's connected [Fused App](/connectors#fused). **Must be called inside `ctx.step(...)`.** |
-
-### `ctx.step` options & attaching thread refs
-
-| Option | Type | Purpose |
-| --- | --- | --- |
-| `context` | `(res: T) => Record<string, Json>` | Shapes the step context written to the thread ledger (defaults to the step return value). |
-| `refs` | `(res: T) => Record<string, string>` | Attaches business refs to the thread atomically with the step (e.g. `stripe_refund_id`, `jira_issue`). Reserved prefixes `threadify.` and `linkedThread:` are rejected. |
-| `privateKeys` | `readonly string[]` | Marks listed context keys as private in step metadata. |
-
-Attaching external IDs with `refs` closes the loop with [inbound webhooks](/core-concepts/webhooks): when Stripe or Jira sends a webhook hours later carrying only that external ID, your `@threadify/webhooks` handler automatically stitches it back onto the original thread.
-
-### `ctx.fused` options & editor autocomplete
-
-When a Fused App is connected for your team, `threadify job init` downloads `.threadify/types/fused-operations.d.ts` from the App's OpenAPI 3.1 spec so operation names, inputs, and outputs autocomplete in your editor.
-
-```ts
-await ctx.fused("listIssues", { project: "OPS" }, {
-  selector: { end_user_ref: String(ctx.input.customerId), auth_type: "oauth" },
-  pagination: { max_pages: 3 },
-});
-```
-
-- `selector`: routes multi-user/bucket credentials (`connection_id`, `end_user_ref`, `auth_type`, `auth_name`).
-- `pagination`: `{ max_pages }` for paginated Fused operations.
-- `targets`, `selectors`, `target_pagination`: routing options for Fused Unified Operations.
-- `idempotencyKey`: optional override (defaults to a deterministic per-run, per-step key).
-
-## Triggering & observing outcomes in rulebooks
-
-Running `threadify rule setup`, `threadify job init`, or `threadify job sync` generates `.threadify/types/rulebook-jobs.d.ts`, giving `ctx.triggerJob(...)` autocomplete inside rulebooks.
-
-```ts
-import { rulebook, buildRule } from "@threadify/rules";
-
-export default rulebook("orders", [
-  buildRule("Start refund job on dispute", {
-    on: "charge_disputed",
-    check({ step, triggerJob }) {
-      triggerJob("refund_and_notify", {
-        orderId: String(step?.context.orderId ?? ""),
-        chargeId: String(step?.context.chargeId ?? ""),
-      });
-    },
-  }),
-  buildRule("Escalate failed refund job", {
-    on: "$job.failed",
-    severity: "critical",
-    check({ job, violate, triggerJob }) {
-      if (job?.name === "refund_and_notify") {
-        violate(`Refund job failed after ${job.attempts} attempts: ${job.error}`);
-        triggerJob("page_oncall", { runId: job.runId });
-      }
-    },
-  }),
-]);
-```
-
-## CLI lifecycle
+## Test and ship with the CLI
 
 | Command | Purpose |
 | --- | --- |
-| `threadify job init [name]` | Scaffolds `threadify/jobs/<name>.job.ts` and installs `.threadify/jobs.d.ts` + `.threadify/types/fused-operations.d.ts`. Omit `<name>` to refresh types in-place. |
+| `threadify job init [name]` | Scaffolds `threadify/jobs/<name>.job.ts` and installs `.threadify/jobs.d.ts` + `.threadify/types/fused-operations.d.ts`. Omit `<name>` to refresh types in place. |
 | `threadify job test <file>` | Dry-runs the job against a synthetic or live `--thread-id` context. Simulates outbound calls by default; pass `--mock-http`, `--mock-fused <json-file>`, `--live-http`, or `--live-fused`. |
 | `threadify job diff [file \| a@1 a@2]` | Diffs local source against remote versions. |
-| `threadify job sync [file \| folder]` | Compiles locally via embedded `esbuild` and uploads a `draft` version (`--publish` promotes `live`; `--team <slug>` scopes for admins). |
+| `threadify job sync [file \| folder]` | Compiles locally with embedded `esbuild` and uploads a `draft` version (`--publish` promotes it to `live`; `--team <slug>` scopes it for admins). |
 | `threadify job publish <name> --version N` | Promotes an existing draft version to `live`. |
-| `threadify job runs [name]` | Inspects run history (`--thread-id`, `--status`, `--limit`). |
-| `threadify job graph` | Visualizes rulebook → rule → `ctx.triggerJob` → job → step edges and flags unreferenced jobs. |
+| `threadify job runs [name]` | Shows run history (`--thread-id`, `--status`, `--limit`). |
+| `threadify job graph` | Shows rulebook → rule → `ctx.triggerStep` → job → step edges and flags unreferenced jobs. |
+
+Dry runs simulate Nango calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango` or `liveNango: true` (see [Connectors](/connectors#job-actions)).

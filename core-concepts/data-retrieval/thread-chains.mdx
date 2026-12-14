@@ -1,9 +1,9 @@
 ---
 title: Linked threads
-description: Link related threads, such as a parent order and its shipments, and read them as a chain.
+description: Link related threads, such as a release and the deploys it starts, read them as a chain, and use the links in rules.
 ---
 
-Keep each thread scoped to one run and link related threads—such as an order and the shipment threads it spawns.
+Keep each thread scoped to one run and link related threads, such as a release and the per-service deploy threads it starts.
 
 ## Link a thread
 
@@ -11,19 +11,19 @@ Call `linkThread` on the child thread with the parent's ID and an optional relat
 
 <CodeGroup>
 ```javascript JavaScript
-const shipment = await connection.thread(`shipment:${shipmentId}`);
-await shipment.linkThread(order.id, 'parent');
+const deploy = await connection.thread(`deploy:${service}-${version}`);
+await deploy.linkThread(release.id, 'parent');
 ```
 ```go Go
-shipment, err := conn.Thread(ctx, "shipment:"+shipmentID)
+deploy, err := conn.Thread(ctx, "deploy:"+service+"-"+version)
 if err != nil {
     return err
 }
-err = shipment.LinkThread(ctx, order.ThreadID, "parent")
+err = deploy.LinkThread(ctx, release.ThreadID, "parent")
 ```
 ```python Python
-shipment = await connection.thread(f"shipment:{shipment_id}")
-await shipment.link_thread(order.thread_id, "parent")
+deploy = await connection.thread(f"deploy:{service}-{version}")
+await deploy.link_thread(release.thread_id, "parent")
 ```
 </CodeGroup>
 
@@ -33,10 +33,10 @@ Start from any root thread to fetch it and its linked descendants:
 
 <CodeGroup>
 ```javascript JavaScript
-const chain = await connection.getThreadChain(order.id, 3);
+const chain = await connection.getThreadChain(release.id, 3);
 ```
 ```go Go
-chain, err := conn.GetThreadChain(ctx, order.ThreadID, 3)
+chain, err := conn.GetThreadChain(ctx, release.ThreadID, 3)
 if err != nil {
     return err
 }
@@ -45,7 +45,7 @@ for _, t := range chain {
 }
 ```
 ```python Python
-chain = await connection.get_thread_chain(order.thread_id, max_depth=3)
+chain = await connection.get_thread_chain(release.thread_id, max_depth=3)
 for t in chain:
     print(t.id, t.status)
 ```
@@ -54,6 +54,28 @@ for t in chain:
 - Returns the root thread first, followed by linked children nearest-first.
 - `maxDepth` accepts `1`–`10` (defaults to `3`).
 - Traversal goes downward only (parent → children), cycles are visited once, and new links appear within a few seconds.
+
+## Use links in rules
+
+Rules can read linked threads too. `ctx.thread.parent()`, `ctx.thread.children(rulebook?)` and `ctx.thread.child(rulebook?)` load relatives lazily during a check (up to 16 lookups per evaluation), so a release rule can require every service deploy to finish:
+
+```typescript
+import { buildRule } from "@threadify/rules";
+
+export const allDeploysHealthy = buildRule("Every deploy in the release is healthy", {
+  on: "release_completed",
+  check(ctx) {
+    const unhealthy = ctx.thread
+      .children("production-changes")
+      .filter((d) => !d.succeeded("health_check_passed"));
+    if (unhealthy.length > 0) {
+      ctx.violate(`${unhealthy.length} deploy(s) in this release failed their health check.`);
+    }
+  },
+});
+```
+
+See the [rule reference](/core-concepts/rulebook-rules#thread-and-step-api) for the full thread API.
 
 ## SDK methods
 

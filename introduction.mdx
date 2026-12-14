@@ -1,20 +1,43 @@
 ---
 title: Introduction
-description: Record how your services and agents execute work, check it against your rules, and see the history in one place.
+description: Threadify is process assurance. Capture every step of a process across services, agents and people, judge it with rules as code, act on what goes wrong, and see the patterns.
 ---
 
-Threadify records each run of a process as a **thread** — capturing what your services and AI agents did, what data they reported, and whether it followed your rules. Your systems keep executing the work; Threadify records, validates, and gates it.
+Threadify records each run of a process as a **thread**: every step your services, AI agents, webhooks and people took, the data they reported, and how your rules judged it. Your systems keep doing the work. Threadify makes sure it happened, and happened right.
 
-- **Record:** Send steps from the SDK or point an OpenTelemetry exporter at your Engine.
-- **Check:** Author a rulebook defining allowed steps, order, ownership, and data constraints.
-- **Gate:** Ask Threadify before a risky action (such as issuing a refund or invoking an agent tool) and proceed only if allowed.
+| Pillar | What you do | Start here |
+| --- | --- | --- |
+| **Capture** | Send steps from the SDK, OpenTelemetry, inbound webhooks or the browser, all onto one thread per run | [Threads](/core-concepts/threads), [Record steps](/core-concepts/tracking-workflows) |
+| **Rules** | Write the process's rules in TypeScript: stop a step before it runs, steer the next one, catch what never happened | [Write and use a rulebook](/core-concepts/creating-rulebooks), [Check before acting](/core-concepts/execution-waits) |
+| **Act** | Let a rule queue a step in your service or a hosted job in Threadify | [Trigger-only steps](/core-concepts/jobs/app-jobs), [Hosted jobs](/core-concepts/hosted-jobs), [Subscribe to events](/core-concepts/notifications/subscribing) |
+| **Profiles** | See patterns across many runs for each agent, customer, integration or service | [Entity profiles](/entity-profiles/overview) |
 
-Threadify runs as a self-hosted **Engine** serving the dashboard and APIs, backed by your PostgreSQL database.
+Threadify runs as an **Engine** that serves the dashboard and APIs, backed by PostgreSQL. Self-host it ([Run the Engine](/self-hosting)) or use Threadify Cloud. To try it, follow the [Quick start](/quickstart).
 
-| Next step | Description |
+## The pieces
+
+| Concept | What it is |
 | --- | --- |
-| [Quick start](/quickstart) | Record your first thread in minutes |
-| [How Threadify works](/core-concepts/overview) | Threads, steps, rulebooks, and execution waits |
-| [Self-hosting](/self-hosting) | Deploy the Engine and connect PostgreSQL |
-| [Write a rulebook](/core-concepts/creating-rulebooks) | Define the rules a run must follow |
-| [Check before acting](/core-concepts/execution-waits) | Block actions the rulebook disallows |
+| [Thread](/core-concepts/threads) | One run of a process, such as one customer onboarding or one production deploy |
+| [Step](/core-concepts/tracking-workflows) | One operation in that run, with its outcome and context |
+| [Reference](/core-concepts/threads#references) | Your own ID attached to a thread, such as `workspace_id` |
+| [Rulebook](/core-concepts/creating-rulebooks) | The rules every step of a run is judged against |
+| [`can` / `waitFor`](/core-concepts/execution-waits) | `can` asks whether a step may run next; `waitFor` waits until a step happened and was judged correct |
+| [Job](/core-concepts/jobs/overview) | A durable action a rule triggers, with retries and checkpoints, recorded back on the thread |
+| [Notification](/core-concepts/notifications/subscribing) | A live step or verdict event your code can react to |
+| [Entity profile](/entity-profiles/overview) | Metrics and history across threads for one agent, customer, integration or service |
+| [Ledger](/things-to-know/hash-chain) | Every step and verdict, hash-chained and signed so anyone can verify nothing changed |
+
+## Recording is not the same as passing
+
+Threadify tracks three separate facts for every step:
+
+1. **Recorded:** reporting a step returns as soon as it's stored.
+2. **Outcome:** the status you reported (`success`, `failed`, or `error`).
+3. **Verdict:** whether the step followed your rules, judged right after it's recorded.
+
+A failed provisioning attempt can satisfy the rules, while a successful deploy can break them (for example, shipping without an approved change). To wait for the verdict, request [synchronous validation](/core-concepts/execution-waits#after-reporting-the-outcome).
+
+## Threadify doesn't run your process
+
+Your services and agents do the work; Threadify judges it. A verdict on a recorded step can flag a problem but can't undo it, so to stop an action before it happens, [call `can` first](/core-concepts/execution-waits) and don't act if it's denied. When something does go wrong, a rule can trigger a [job](/core-concepts/jobs/overview) to fix it.

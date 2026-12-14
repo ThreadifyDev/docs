@@ -1,34 +1,25 @@
 ---
 title: Troubleshooting jobs
-description: Diagnose common issues with hosted jobs and app jobs.
+description: Diagnose skipped triggers, offline workers, retries and registration issues.
 ---
 
-## Run is marked `skipped` ("job does not exist")
+## Run is marked `skipped`
 
-**Cause:** A rule called `ctx.triggerJob("name", ...)` for a name that is neither a live hosted job nor a registered app job in the triggering thread's team.
+Check the name in `ctx.triggerStep(name, input)` against the registrations in the triggering thread’s team.
 
-**Fix:**
-- For **app jobs**, ensure at least one instance of your service has connected with `jobs: [myJob]` so the Engine records its registration.
-- For **hosted jobs**, ensure the job is synced and published to `live` (`threadify job sync --publish`).
-- Run `threadify rule sync` or `threadify rule test` — the CLI warns when a rulebook references an unknown job name.
+- For a [trigger-only step](/core-concepts/jobs/app-jobs), connect the service at least once with the step in `steps` (JavaScript or Python) or `WithSteps` (Go). Defining the function alone leaves it unregistered.
+- For a [hosted job](/core-concepts/hosted-jobs), publish a live version with `threadify job sync --publish`.
+- Check the CLI warnings from `threadify rule test` or `threadify rule sync` for unknown names.
 
-## App job stays `queued` and eventually times out
+## A trigger-only step stays `queued`
 
-**Cause:** The job was registered previously, but **no worker instance is currently online** (or all connected instances are busy at their `jobConcurrency` limit).
+The Engine knows the step but needs an available worker. In **Jobs**, check the online worker count and **Last seen**. Keep the service’s connection open and use an API key from the triggering thread’s team.
 
-**Fix:**
-- Open the **Jobs** page in the dashboard and check the **Online workers** count and **Last seen** timestamp.
-- Verify the service is connected with an API key belonging to the same team as the triggering thread.
-- Increase `jobConcurrency` or run additional instances of the service.
+If workers are busy, run additional instances or adjust `stepConcurrency` in JavaScript, `step_concurrency` in Python or `WithStepConcurrency` in Go. If the run reaches its deadline first, the Engine emits `$job.failed`.
 
-## `connect()` throws a job name conflict error
+## Registration reports a name conflict
 
-**Cause:** Registration failed because:
-1. A hosted job with the same name already exists in the workspace, **or**
-2. Another team already owns an app job with that name, **or**
-3. A different service registered the same job name with a different `inputSchema`.
-
-**Fix:** Choose a unique job name, remove the conflicting definition, or align the `inputSchema` across services that share the job.
+Check whether a hosted job or another team owns the name. If multiple instances share a step, register the same input schema on each. Choose a different name for a different action.
 
 ## Version mismatch flagged on a run
 

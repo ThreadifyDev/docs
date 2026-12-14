@@ -1,11 +1,11 @@
 ---
-title: Write a rulebook
-description: Define TypeScript rules that check steps, enforce prerequisites, and validate thread outcomes.
+title: Write and use a rulebook
+description: Write TypeScript rules for a process, test them on past threads, publish them, and see which rules run when.
 ---
 
-A rulebook is a TypeScript file using `@threadify/rules`, compiled by the CLI and executed deterministically inside the Engine's sandbox. Scope each rulebook to one business process (such as `refund_review`).
+A rulebook is a TypeScript file using `@threadify/rules`. The CLI compiles it and the Engine runs it deterministically in a sandbox. Scope each rulebook to one process, such as `production-changes` for deploys or `customer-onboarding` for new workspaces.
 
-## CLI workflow
+## Write, test and publish
 
 Manage rulebooks from your repository with the [Threadify CLI](/cli):
 
@@ -17,89 +17,93 @@ Manage rulebooks from your repository with the [Threadify CLI](/cli):
 | `threadify rule sync [file \| dir]` | Compiles and uploads a new immutable `draft` version (`--publish` goes `live`). |
 | `threadify rule pull [name]` | Downloads rulebooks from the Engine into your repository. |
 | `threadify rule share <name>` | Shares a rulebook with specific teams (`--teams`), every team (`--engine`, admin-only), or makes it `--private`. |
-| `threadify rule deprecate <name>` | Marks or clears a deprecation notice (`--message`, optional `--date YYYY-MM-DD`, or `--clear`). |
+| `threadify rule deprecate <name>` | Marks or clears a deprecation notice (`--message`, optional `--date YYYY-MM-DD`, or `--remove`). |
 | `threadify rule delete <name>` | Deletes a rulebook or `--version N` (refused while active importers exist). |
 
 ```sh
-threadify rule init refund_review
+threadify rule init production-changes
 threadify login --url https://threadify.example.com
-threadify rule test ./threadify/rulebooks/refund_review.rulebook.ts --since 7d
-threadify rule diff ./threadify/rulebooks/refund_review.rulebook.ts
-threadify rule sync ./threadify/rulebooks/refund_review.rulebook.ts
+threadify rule test ./threadify/rulebooks/production-changes.rulebook.ts --since 7d
+threadify rule diff ./threadify/rulebooks/production-changes.rulebook.ts
+threadify rule sync ./threadify/rulebooks/production-changes.rulebook.ts --publish
 ```
 
 <Note>
-  Connected rule commands automatically install `.threadify/rules.d.ts` and `.threadify/types/rulebook-jobs.d.ts` for editor autocomplete (run `threadify rule setup` to refresh manually). You can also draft in the dashboard (**Rulebooks → Write code** or **Generate from threads**, which mines finished threads into compiled, backtested start/order/owner/detail/completion and `after` timing rules), then copy or save the draft.
+  Connected rule commands install `.threadify/rules.d.ts` and `.threadify/types/rulebook-jobs.d.ts` for editor autocomplete (run `threadify rule setup` to refresh them). You can also draft in the dashboard (**Rulebooks → Write code**, or **Generate from threads**, which mines finished threads into compiled, backtested start, order, owner, detail, completion and `after` timing rules), then copy or save the draft.
 </Note>
 
 ## Example
 
-Save this as `threadify/rulebooks/refund_review.rulebook.ts`:
+Save this as `threadify/rulebooks/production-changes.rulebook.ts`. It governs an AI release agent shipping to production:
 
 ```ts
-import { rulebook, buildRule } from "@threadify/rules";
+import { rulebook, buildRule, threadify } from "@threadify/rules";
 
 export default rulebook(
-  "refund_review",
+  "production-changes",
   [
-    buildRule("Approval requires a reference", {
-      description: "Every refund approval must include the original payment reference.",
-      on: "approval",
-      severity: "critical",
-      check({ step, violate }) {
-        if (!step || !String(step.context.reference ?? "").trim()) {
-          violate("reference must not be empty");
-        }
+    buildRule("Point the agent at approval", {
+      description: "After a deploy request, the next step should be an approved change.",
+      on: "deploy_requested",
+      check({ next }) {
+        next("change_approved", {
+          mode: threadify.GUIDED,
+          reason: "Production deploys need an approved change first.",
+        });
       },
     }),
 
-    buildRule("Gate refund on approval", {
-      description: "Block refund execution until approval succeeds.",
-      before: "refund",
-      check({ thread, deny }) {
-        if (!thread.succeeded("approval")) {
-          deny("approval must succeed before refund");
-        }
-      },
-    }),
-
-    buildRule("Validate refund payload", {
-      description: "Refund must match approval reference and carry valid amount, currency, and receipt.",
-      on: "refund",
+    buildRule("Approval names a change and a second person", {
+      description: "Every approval cites a change ticket, and the requester can't approve their own deploy.",
+      on: "change_approved",
       severity: "critical",
-      check({ thread, step, violate, closeThread }) {
+      check({ thread, step, violate }) {
         if (!step) return;
-        const approval = thread.step("approval");
-        const issues: string[] = [];
-        if (!approval || approval.status !== "success") {
-          issues.push("approval must succeed before refund");
-        } else if (step.context.reference !== approval.context.reference) {
-          issues.push("refund reference must equal approval.reference");
+        const request = thread.step("deploy_requested");
+        if (!/^CHG-[0-9]+$/.test(String(step.context.ticket ?? ""))) {
+          violate("Approval must cite a change ticket (CHG-1234).");
+        } else if (request && step.context.approver === request.context.requestedBy) {
+          violate("The requester approved their own deploy.");
         }
-        if (!(Number(step.context.amount) > 0)) {
-          issues.push("amount must be greater than 0");
-        }
-        if (!["GBP", "USD", "EUR"].includes(String(step.context.currency ?? ""))) {
-          issues.push("currency must be GBP, USD, or EUR");
-        }
-        if (!/^RF-[0-9]{8}$/.test(String(step.context.receipt ?? ""))) {
-          issues.push("receipt must match ^RF-[0-9]{8}$");
-        }
-        if (issues.length > 0) {
-          violate(`Invalid refund payload: ${issues.join("; ")}`, { evidence: { issues } });
-          return;
-        }
-        closeThread("Refund validated", { status: "completed" });
       },
     }),
 
-    buildRule("Approval SLA", {
-      description: "Flag threads waiting more than 30 minutes after approval without a refund.",
-      after: { step: "approval", wait: "30m" },
+    buildRule("No production deploy without approval", {
+      description: "Answer can('prod:deploy') with a denial until the change is approved.",
+      before: "prod:deploy",
+      severity: "critical",
+      check({ thread, deny }) {
+        if (!thread.succeeded("change_approved")) {
+          deny("Get the change approved before deploying to production.");
+        }
+      },
+    }),
+
+    buildRule("Roll back a failed health check", {
+      description: "A failed health check is a violation and starts the rollback job.",
+      on: "health_check_failed",
+      severity: "critical",
+      check({ thread, violate, triggerStep }) {
+        violate("Health check failed after deploy.");
+        triggerStep("rollback_deploy", { release: thread.refs.release });
+      },
+    }),
+
+    buildRule("Close when healthy", {
+      on: "health_check_passed",
+      check({ closeThread }) {
+        closeThread("Deployed and healthy", { status: "completed" });
+      },
+    }),
+
+    buildRule("Escalate a stalled approval", {
+      description: "Page on-call if nobody approves within 4 hours.",
+      after: { step: "deploy_requested", wait: "4h" },
       severity: "warning",
-      check({ thread, violate }) {
-        if (!thread.succeeded("refund")) {
-          violate("Refund not recorded within 30m of approval");
+      check({ thread, violate, triggerStep }) {
+        if (!thread.succeeded("change_approved")) {
+          violate("Release has waited 4 hours for approval.");
+          triggerStep("page_on_call", { release: thread.refs.release });
         }
       },
     }),
@@ -108,29 +112,103 @@ export default rulebook(
 );
 ```
 
-## When checks happen
+Register [`rollback_deploy` in your service](/core-concepts/jobs/durability#timeouts-retries-and-non-retryable-errors) and publish `page_on_call` as a [hosted job](/core-concepts/hosted-jobs) before using this example. A rule queues each action by its registered name.
 
-| Primitive | Runs when | Actions |
+Inside a rule, `thread.step("deploy_requested")` reads the latest recorded request. In application code, [`thread.step(name, callback)`](/core-concepts/tracking-workflows) runs and records new work.
+
+People are identified by context fields (`requestedBy`, `approver`) rather than `step.actor`, which is the API key that reported the step. Every trigger, context field and option is listed in the [rule reference](/core-concepts/rulebook-rules).
+
+## Which rules run when
+
+| Trigger | Runs when | What it can do |
 | --- | --- | --- |
-| `before` | Your code calls [`can`](/core-concepts/execution-waits) (supports exact names and `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation |
-| `on` (`$thread.started`) | Thread is created | `next(steps, { mode?, reason? })` sets initial expected next step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` |
-| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerJob(name, input?)` |
-| `after` | A delay (`100ms`–`7d`) elapses from thread start or a matching step while active | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerJob(name, input?)` |
-| `on` (`$thread.*`) | Thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerJob(name, input?)` |
-| `on` (`$job.*`) | A triggered [hosted job](/core-concepts/hosted-jobs) finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `triggerJob(name, input?)` |
-| `steps` (`RulebookOptions`) | Before any step enters the thread or runs `can` | Restricts allowed steps (`threadify.ALL`, `threadify.DECLARED`, or glob list), drops noisy steps (`ignore` / `onUnknown: threadify.IGNORE` into capped `omittedSteps`), or rejects unlisted steps (`onUnknown: threadify.DENY`) |
-| `maxDuration` | Thread stays active longer than `100ms`–`7d` | Engine records a timeout violation and auto-closes the thread to `"closed"` |
+| `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation |
+| `on` (`$thread.started`) | The thread is created | `next(steps, { mode?, reason? })` sets the first expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` |
+| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
+| `after` | A delay (`100ms`–`7d`) passes after thread start or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
+| `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerStep(name, input?)` |
+| `on` (`$job.*`) | A [job](/core-concepts/jobs/overview) triggered on the thread finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `triggerStep(name, input?)` |
+| `steps` (rulebook option) | Before any step enters the thread or runs `can` | Restricts allowed steps (`threadify.ALL`, `threadify.DECLARED`, or a glob list), drops noisy steps (`ignore` / `onUnknown: threadify.IGNORE`), or rejects unlisted steps (`onUnknown: threadify.DENY`) |
+| `maxDuration` (rulebook option) | The thread stays active longer than `100ms`–`7d` | The Engine records a timeout violation and closes the thread as `"closed"` |
 
-## Versioning, sharing & team ownership
+Three things follow from this table:
 
-- **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote to `testing` or `live` in **Rulebooks**, via API, or with `--publish`). Active threads stay pinned to their starting version.
-- **Shared rulebooks:** Pass `{ imports: ["payments", "fraud@3"] }` to `rulebook(...)` to reuse rules across processes. Cross-team imports require the imported rulebook to be shared (`teams` or admin-only `engine`; default is `private`). Sharing grants read-only access for imports and backtesting only — it never grants thread visibility, never changes who acts, and shared-rule `ctx.triggerJob` calls for owning-team jobs are skipped on importer threads.
-- **Deprecation & unsharing:** Owners (or admins) can deprecate a rulebook (`threadify rule deprecate` or in the dashboard) with a notice and optional date before unsharing. Unsharing (or narrowing sharing) blocks new threads and publishing for teams that lost access until they remove the import, while threads already running finish cleanly.
-- **Delete protection:** A rulebook (or version) cannot be deleted while any active importer (`live`, `testing`, or `draft`) still imports it (`409 rulebook_has_importers`); remove the imports first.
-- **Team scope:** Non-admins sync into their own team; admins default to **Default** unless passing `--team <slug>`.
-- **Moving teams:** Threads inherit both the starting service's team and the rulebook's team. Admins can reassign a rulebook via **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
+- **Only `before` rules can stop a step.** `on` and `after` rules judge what already happened; they record violations, steer with `next`, close threads and trigger jobs. To stop a step, call `can` first.
+- **`can` runs `before` rules only,** after checking that the thread is active, that the step is allowed by `steps`, and that it satisfies any STRICT `next`. An earlier violation doesn't block `can` by itself. A `before` rule that should refuse after a violation has to check for it. See [What `can` checks](/core-concepts/execution-waits#what-can-checks).
+- **`waitFor` runs no rules.** It reads verdicts that `on` rules already recorded. See [Wait for what happened](/core-concepts/execution-waits#wait-for-what-happened-waitfor).
 
-## Next
+## Use it on a thread
 
-- [Rule reference](/core-concepts/rulebook-rules): complete `@threadify/rules` API and sandbox rules.
-- [Use a rulebook](/core-concepts/working-with-rulebooks): start a thread against a published rulebook.
+Attach the published rulebook when you create the thread. Every service that resumes the thread by key inherits it.
+
+<CodeGroup>
+```javascript JavaScript
+const thread = await connection.thread('deploy:api-v2.4', {
+  label: 'Deploy api v2.4',
+  rulebook: 'production-changes',
+  refs: { release: 'api-v2.4' },
+});
+
+await thread.step('deploy_requested', ctx => {
+  ctx.addContext({ environment: 'production' });
+  ctx.success('Requested');
+  ctx.waitFor();
+});
+```
+```go Go
+thread, err := conn.Thread(ctx, "deploy:api-v2.4", threadify.ThreadOptions{
+    Label:    "Deploy api v2.4",
+    Rulebook: "production-changes",
+    Refs:     map[string]string{"release": "api-v2.4"},
+})
+if err != nil {
+    return err
+}
+
+err = thread.Step("deploy_requested").WithOptions(threadify.ReportOptions{WaitFor: true}).
+    Run(ctx, func(step *threadify.StepContext) error {
+        step.AddContext(map[string]any{"environment": "production"})
+        step.Success("Requested")
+        return nil
+    })
+if err != nil {
+    return err
+}
+```
+```python Python
+thread = await connection.thread("deploy:api-v2.4", {
+    "label": "Deploy api v2.4",
+    "rulebook": "production-changes",
+    "refs": {"release": "api-v2.4"},
+})
+
+async with thread.step("deploy_requested", wait_for=True) as ctx:
+    ctx.add_context({"environment": "production"})
+    ctx.success("Requested")
+```
+</CodeGroup>
+
+### Choose a version
+
+| `rulebook` value | Behavior |
+| --- | --- |
+| `'production-changes'` | Pins to the latest `live` version when the thread is created. |
+| `'production-changes:2'` | Pins to version `2`. |
+| Omitted on resume | Reuses the thread's stored rulebook version. |
+
+Active threads keep their pinned version after newer versions are published. Passing a different rulebook or version when resuming a thread is rejected.
+
+### When a step breaks a rule
+
+- **With synchronous validation:** The SDK call throws with the violation attached.
+- **Without synchronous validation:** The call returns as soon as the step is stored, and the step is flagged ([Recording is not the same as passing](/introduction#recording-is-not-the-same-as-passing)). Inspect it in the dashboard, [read its verdicts](/core-concepts/data-retrieval/getting-threads#verdicts), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated`.
+- **Ending the thread:** A thread with a rulebook ends when a rule calls `closeThread(...)`, `maxDuration` passes, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
+
+## Versions, sharing and team ownership
+
+- **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote it to `testing` or `live` in **Rulebooks**, through the API, or with `--publish`). Active threads stay pinned to the version they started on.
+- **Shared rules:** Pass `{ imports: ["change-management", "security-baseline@3"] }` to `rulebook(...)` to reuse rules across processes. Cross-team imports need the imported rulebook to be shared (`teams`, or admin-only `engine`; the default is `private`). Sharing grants read-only access for imports and backtesting only: it never grants thread visibility or changes who acts, and a shared rule's `ctx.triggerStep` calls for the owning team's jobs are skipped on importers' threads.
+- **Deprecation and unsharing:** Owners (or admins) can deprecate a rulebook (`threadify rule deprecate` or the dashboard) with a notice and optional date before unsharing. Unsharing, or narrowing sharing, blocks new threads and publishing for teams that lost access until they remove the import. Threads already running finish cleanly.
+- **Delete protection:** A rulebook (or version) can't be deleted while an active importer (`live`, `testing`, or `draft`) still imports it (`409 rulebook_has_importers`). Remove the imports first.
+- **Team scope:** Non-admins sync into their own team; admins default to **Default** unless they pass `--team <slug>`.
+- **Moving teams:** Threads inherit both the starting service's team and the rulebook's team. Admins can reassign a rulebook with **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.

@@ -18,7 +18,7 @@ Every user and every service account belongs to **one team**.
 
 - **Default team:** Created automatically (`slug: default`); can be renamed, never deleted. Admins always belong to `Default` and can see across all teams (with optional team filters).
 - **Scoped visibility:** Non-admin users and service accounts only see their own team's threads, rulebooks, and entity profile types — plus rulebooks explicitly shared with their team (`teams`) or whole engine (`engine`) for imports and backtesting. Rulebook sharing never grants access to another team's threads.
-- **Thread membership:** A thread belongs to the creating team, its rulebook's owning team (if attached), and any team that joins via an [invitation token](/core-concepts/thread-collaboration/joining-threads). Cross-team joins by `threadId` fail with `invite_required`.
+- **Thread membership:** A thread belongs to the creating team, its rulebook's owning team (if attached), and any team that joins via an [invitation token](/core-concepts/thread-collaboration/inviting-parties#join-a-thread). Cross-team joins by `threadId` fail with `invite_required`.
 - **Deleted teams:** Deleting a non-default team reassigns its people, service accounts, rulebooks, and profile types to another team (`Default` if unspecified). Existing threads keep their original team list, making threads from only the deleted team **admin-only**.
 
 ## App-level roles
@@ -58,6 +58,6 @@ Assigned per thread at runtime:
 | `observer` | Read-only | Critical, timeout, and retry-limit violations |
 | `external` | Read own data, write steps | Own step outcomes only |
 
-The creating service is `owner`. Services joining via an [invitation token](/core-concepts/thread-collaboration/joining-threads) receive the token's access level (and add their team to the thread); same-team services joining by ID receive `participant`.
+The creating service is `owner`. Services joining via an [invitation token](/core-concepts/thread-collaboration/inviting-parties#join-a-thread) receive the token's access level (and add their team to the thread); same-team services joining by ID receive `participant`.
 
 Thread access levels and rulebook roles are independent: a `participant` needs the matching rulebook role to report a role-restricted step. See [Authentication](/authentication) to manage users and keys.

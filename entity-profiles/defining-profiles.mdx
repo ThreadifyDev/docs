@@ -8,7 +8,7 @@ Store profile types as TypeScript files under `threadify/profiles/<slug>.profile
 ## Scaffold & sign in
 
 ```sh
-threadify profile init customers
+threadify profile init agents
 threadify login --url https://threadify.example.com
 ```
 
@@ -19,34 +19,45 @@ threadify login --url https://threadify.example.com
 ```ts
 import { profile, query, agg, col, and, view } from "@threadify/profiles";
 
-const dailyRefundVolume = query
-  .steps("issue_refund")
-  .where(and(col.status.eq("success"), col.context("currency").eq("USD")))
+const dailyProductionDeploys = query
+  .steps("prod:deploy")
+  .where(and(col.status.eq("success"), col.context("environment").eq("production")))
   .select({
     period: col.thread.createdAt.bucket("day"),
-    value: agg.sum(col.contextNumber("amount")),
+    value: agg.count(),
   })
   .groupBy("period")
   .orderBy("period", "asc");
 
-export default profile("customers", {
-  name: "Customers",
-  description: "Customer delivery and refund health",
-  refs: ["customer_id", "crm_contact_id"],
+const topBrokenRules = query
+  .violations()
+  .select({ label: col.rule, value: agg.count() })
+  .groupBy("label")
+  .orderBy("value", "desc")
+  .limit(5);
+
+export default profile("agents", {
+  name: "AI agents",
+  description: "How often each agent ships to production, and which rules it trips",
+  refs: ["agent_id"],
   metrics: {
-    daily_refund_volume: {
-      label: "Daily refund volume (USD)",
-      unit: "USD",
-      query: dailyRefundVolume,
+    daily_production_deploys: {
+      label: "Production deploys per day",
+      query: dailyProductionDeploys,
+    },
+    top_broken_rules: {
+      label: "Rules it breaks most",
+      query: topBrokenRules,
     },
   },
   overview: view({
-    title: "Customer Overview",
+    title: "Agent overview",
     range: "30d",
     columns: 2,
     blocks: [
-      { source: "totalDeliveries", title: "Total deliveries" },
-      { metric: "daily_refund_volume", display: "line" },
+      { source: "totalDeliveries", title: "Total runs" },
+      { metric: "daily_production_deploys", display: "line" },
+      { metric: "top_broken_rules", display: "bar" },
       { source: "details", title: "Profile details" },
     ],
   }),
@@ -57,11 +68,11 @@ export default profile("customers", {
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `slug` (1st arg) | Yes | Lowercase identifier (`[a-z0-9_-]+`, max 100 chars), e.g. `"customers"` |
+| `slug` (1st arg) | Yes | Lowercase identifier (`[a-z0-9_-]+`, max 100 chars), e.g. `"agents"` |
 | `name` | Yes | Display name shown in the dashboard (1–255 chars) |
 | `description` | No | Summary of the entity (max 500 chars) |
 | `refs` | Yes | 1–5 unique thread reference keys (prefer durable IDs over mutable values like emails) |
-| `metrics` | No | Map of metric keys to [query or template metrics](/entity-profiles/metrics-and-views) |
+| `metrics` | No | Map of metric keys to [metric queries](/entity-profiles/metrics-and-views) |
 | `overview` | No | Dashboard layout built with [`view(...)`](/entity-profiles/metrics-and-views#overview-layouts) |
 
 <Note>
@@ -82,19 +93,19 @@ export default profile("customers", {
 
 ```sh
 # Backtest against historical threads (read-only)
-threadify profile test threadify/profiles/customers.profile.ts --ref CUST-001 --range 30d --show-sql
+threadify profile test threadify/profiles/agents.profile.ts --ref release-bot --range 30d --show-sql
 
 # Compare local edits or stored versions
-threadify profile diff threadify/profiles/customers.profile.ts
-threadify profile diff customers@1 customers@2
+threadify profile diff threadify/profiles/agents.profile.ts
+threadify profile diff agents@1 agents@2
 
 # Upload a draft, then promote to live (or pass --publish)
-threadify profile sync threadify/profiles/customers.profile.ts
-threadify profile publish customers --version 1
+threadify profile sync threadify/profiles/agents.profile.ts
+threadify profile publish agents --version 1
 
 # Sync an entire folder in CI, or pull remote definitions
 threadify profile sync threadify/profiles --yes
-threadify profile pull customers
+threadify profile pull agents
 ```
 
 - **Atomic promotion:** Publishing a version updates the profile type's `refs`, `metrics`, and `overview` in one transaction.
