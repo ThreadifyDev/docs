@@ -76,7 +76,7 @@ In order, `can`:
 1. **Refuses if the thread isn't active.** Ended threads accept no steps.
 2. **Checks step scope.** If the rulebook restricts steps (`steps.allow`) and this one isn't allowed, `can` denies with rule `$steps.allow`.
 3. **Checks pending STRICT steps.** If an earlier rule called `next(..., { mode: threadify.STRICT })` and this step doesn't match, `can` denies with rule `$next.strict`.
-4. **Runs the `before` rules that match this step,** giving them the whole thread plus the `context` you sent. Any `deny` refuses the step.
+4. **Runs the `before` rules that match this step,** giving them the whole thread, the `context` you sent, and any [entity profile metrics](/core-concepts/rulebook-rules#read-entity-profiles) they read. Any `deny` refuses the step. With profile enforcement on, a profile read that can't finish in time makes `can` return `unavailable`.
 5. **Reserves the step** if nothing denied it.
 
 `can` never runs `on` or `after` rules, and an earlier violation on the thread doesn't block it by itself. Anything `can` should refuse has to be expressed as a `before` rule, a step scope, or a STRICT `next`. A `before` rule can look backwards over the whole thread, for example `thread.succeeded("change_approved")`. See [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when).

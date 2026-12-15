@@ -159,6 +159,7 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | Member | Type / Signature | Details |
 | --- | --- | --- |
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
+| `profiles` | `KnownProfiles` | Published [entity profile](/entity-profiles/overview) metrics for the entities this thread references: `profiles.<slug>.<metric>.within("7d")` or `.allTime()`. **`before` rules only.** See [Read entity profiles](#read-entity-profiles). |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
 | `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
 | `job` | `JobOutcome \| null` | Finished run details (`name`, `kind`, `runId`, `version`, `workerVersion`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`, `output`) for `$job.*` rules; `null` otherwise. |
@@ -205,6 +206,52 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 <Tip>
   For separation-of-duties checks across users sharing an API key, store human or business actor IDs in `step.context` rather than comparing `step.actor`.
 </Tip>
+
+## Read entity profiles
+
+A `before` rule can ask about history across many threads, such as how many of this agent's deploys failed their health check this week, by reading a published [entity profile](/entity-profiles/overview) metric. One thread can't answer that on its own.
+
+First, define the metric in a profile. Rules can read one scalar `agg.count()` or `agg.countDistinct(...)` over `query.steps(...)`:
+
+```ts
+import { profile, query, agg } from "@threadify/profiles";
+
+export default profile("agents", {
+  name: "AI agents",
+  refs: ["agent_id"],
+  metrics: {
+    failed_health_checks: {
+      label: "Deploys that failed their health check",
+      query: query.steps("health_check_failed").select({ count: agg.count() }),
+    },
+  },
+});
+```
+
+Then read it in a `before` rule:
+
+```ts
+import { buildRule } from "@threadify/rules";
+
+export const reviewFailingAgents = buildRule("Agents with failing deploys need a human", {
+  before: "prod:deploy",
+  check({ profiles, thread, deny }) {
+    const failures = profiles.agents.failed_health_checks.within("7d");
+    if (failures >= 3 && !thread.succeeded("human_review")) {
+      deny(`This agent's deploys failed ${failures} health checks in 7 days. A human review is required first.`);
+    }
+  },
+});
+```
+
+- **Which entity:** the Engine matches the thread's [references](/core-concepts/threads#references) to the profile's `refs`, so a thread that should be judged by `agents` needs an `agent_id` reference.
+- **Windows:** `.within("24h")` or `.within("7d")` takes positive whole hours or days, up to 3,650 days; `.allTime()` covers all retained history. The window ends at decision time, includes both ends, and uses each step's last update time.
+- **What counts:** committed steps only. A step still being judged isn't counted until its verdict is saved.
+- **Literal reads only:** write `profiles.<slug>.<metric>.within("<window>")` with literal names and a literal window. Publishing the rulebook extracts every read, checks it against the profile and the profile's team, and pins the profile version. Dynamic access, such as `profiles[slug]` or passing `profiles` to a function, is rejected.
+- **Recorded for replay:** the values a rule saw are saved with the decision and exposed as `Thread.profileDecisions` in GraphQL, so audits and replays use the same inputs. Your own code can read the same metrics through the GraphQL `profileValues` query.
+- **Observe first:** profile-backed decisions run in observation mode by default (`RULES_PROFILE_DECISIONS=observe`). Would-be denials are recorded as `observed_denied`, but the step is allowed. Review them, then set `RULES_PROFILE_DECISIONS=enforce`. Ordinary rules enforce in both modes.
+- **When a read can't finish:** in enforce mode, if a profile read can't complete within its budget (250 ms by default), `can` returns `unavailable`, so don't act. A real zero is a count, not an error.
+- **Concurrency:** each `can` reads a consistent snapshot of committed activity. Two threads checking the same entity at the same moment can both see the same count, so a limit such as "at most 3" can be exceeded by simultaneous requests.
 
 ## Sandbox constraints
 

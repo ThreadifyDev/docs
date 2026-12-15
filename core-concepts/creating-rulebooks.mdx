@@ -122,7 +122,7 @@ People are identified by context fields (`requestedBy`, `approver`) rather than 
 
 | Trigger | Runs when | What it can do |
 | --- | --- | --- |
-| `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation |
+| `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation; reads [entity profile](/core-concepts/rulebook-rules#read-entity-profiles) metrics through `profiles` |
 | `on` (`$thread.started`) | The thread is created | `next(steps, { mode?, reason? })` sets the first expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` |
 | `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
 | `after` | A delay (`100ms`–`7d`) passes after thread start or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |

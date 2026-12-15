@@ -7,26 +7,22 @@ Custom metrics in `.profile.ts` use the `@threadify/profiles` fluent query build
 
 ## Read a metric in a rulebook
 
-A published metric such as `refund_count` can count distinct threads with successful refunds.
+A `before` rule can read a published metric to decide whether a step may run. For example, a profile keyed on `agent_id` can count each agent's failed health checks:
 
 ```ts
-import { query, col, agg } from "@threadify/profiles";
+import { query, agg } from "@threadify/profiles";
 
 const metrics = {
-  refund_count: {
-    label: "Refunded orders",
-    query: query.steps("issue_refund")
-      .where(col.status.eq("success"))
-      .select({ count: agg.countDistinct(col.threadId) }),
+  failed_health_checks: {
+    label: "Deploys that failed their health check",
+    query: query.steps("health_check_failed").select({ count: agg.count() }),
   },
 };
 ```
 
-Use `profiles.customers.refund_count.within("45d")` in a `before` check, or `.allTime()` for all retained steps. The Engine matches the thread's customer ref and counts finalized steps by their last update time. You can also read the same metric through the GraphQL `profileValues` query and store the returned version, `asOf`, and values in your application.
+A rule then reads `profiles.agents.failed_health_checks.within("7d")`, or `.allTime()` for all retained steps. Rules can read one scalar `agg.count()` or `agg.countDistinct(...)` over `query.steps(...)`. You can read the same metric from your own code with the GraphQL `profileValues` query, and store the returned version, `asOf` and values alongside your decision.
 
-Rulebook reads support scalar step counts and distinct counts. Profile-backed checks run in observation mode by default. Set `RULES_PROFILE_DECISIONS=enforce` to enable enforcement.
-
-Each `can` check reads a snapshot of committed activity, so concurrent threads can see the same count for an entity.
+Windows, observation and enforce modes, replay and concurrency are covered in [Read entity profiles](/core-concepts/rulebook-rules#read-entity-profiles).
 
 ## Query roots & clauses
 
