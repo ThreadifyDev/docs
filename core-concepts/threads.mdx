@@ -110,7 +110,7 @@ Options apply on creation only and are ignored on resume (use [`addRefs()`](#ref
 
 ### Thread key rules
 
-- **Scoped per team:** Keys are unique per team (the `Default` team keeps legacy unscoped IDs).
+- **Scoped per team:** Keys are unique per team (the `Default` team uses unscoped keys).
 - **Format:** Trimmed, non-empty, and up to 1024 UTF-8 bytes.
 - **Concurrent creates:** Simultaneous `thread()` calls with the same new key in one team return the same thread.
 - **Terminal threads:** Ended threads cannot reopen or accept steps. Use a new key for another run (for example `workspace:acme:retry-1`).

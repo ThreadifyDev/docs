@@ -69,7 +69,7 @@ async with thread.step("sso_configured"):
 - If reporting fails, the SDK never reruns your work or sends a second outcome. A crash before exit leaves no step in Threadify. A delivery timeout can leave the outcome uncertain.
 
 <Note>
-SDK 0.7 removes manual step completion and the separate `record` method. For a single operation, [give the connection a thread key or an existing ID](/core-concepts/threads#record-one-step-by-key). Only an explicit `thread()` call opens a thread before the work begins.
+For a single operation, [pass a thread key or existing ID directly to `connection.step(...)`](/core-concepts/threads#record-one-step-by-key). Call `connection.thread(...)` when you want to open a thread handle upfront.
 </Note>
 
 ## Context

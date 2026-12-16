@@ -3,7 +3,7 @@ title: OpenTelemetry
 description: Run the standalone threadify-otel collector binary to filter OpenTelemetry spans locally and forward workflow steps to your Threadify Engine.
 ---
 
-OpenTelemetry ingestion runs as a lightweight, standalone add-on binary (`threadify-otel`) rather than inside the core Threadify Engine. Run `threadify-otel` next to your services or downstream of an OpenTelemetry Collector to receive OTLP/gRPC and OTLP/HTTP traces, strip noise and PII locally using version-controlled TOML policies, and forward only selected workflow steps to your Threadify Engine over gRPC (`threadify.v1.ThreadifyService`).
+OpenTelemetry ingestion runs via the standalone `threadify-otel` bridge binary. Run `threadify-otel` next to your services or downstream of an OpenTelemetry Collector to receive OTLP/gRPC and OTLP/HTTP traces, strip noise and PII locally using version-controlled TOML policies, and forward only selected workflow steps to your Threadify Engine over gRPC (`threadify.v1.ThreadifyService`).
 
 Report each operation once (either as a span through `threadify-otel` or as a direct SDK step, not both).
 

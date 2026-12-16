@@ -98,10 +98,6 @@ The Engine serves native gRPC and gRPC-Web on the same port (`8081`) as its dash
 - **Exact origin:** `server.browser_origin` must exactly match the browser URL (`localhost` and `127.0.0.1` are distinct origins). Changes to `config.yaml` require a restart.
 - **Access logs:** Exclude `X-Threadify-Session` from reverse-proxy access logs—it is an active bearer session token.
 
-<Note>
-Legacy `registry.license_key` and `registry.browser_origin` keys are removed—use top-level `license_key` and `server.browser_origin`.
-</Note>
-
 ## Runtime tuning & environment overrides
 
 In addition to core URL and database settings, you can tune runtime mode, gRPC SDK session limits, embedded NATS bounds, PostgreSQL pooling, and rulebook profile decisions via `config.yaml` or environment variables:
