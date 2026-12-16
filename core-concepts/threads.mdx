@@ -9,7 +9,7 @@ To have Threadify judge each step against your rules, [attach a rulebook](#attac
 
 ## Connect to your Engine
 
-Open one connection at service startup and reuse it across threads. Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key), and an optional service name.
+Open one connection at service startup and reuse it across threads. Server SDKs connect over native HTTP/2 gRPC (`threadify.v1.ThreadifyService`). Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key), and an optional service name.
 
 <CodeGroup>
 ```javascript JavaScript
@@ -61,7 +61,6 @@ await connection.close()
 | — | `WithLogger` | `logger` | — | Custom structured logger |
 | `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/triggered-steps) to register at startup |
 | `stepConcurrency` | `WithStepConcurrency` | `step_concurrency` | `10` | Concurrent triggered runs per connection (`1`–`100`) |
-| `transport` | `WithTransport` | `transport` | `"websocket"` | Use `"grpc"` for native gRPC |
 
 <Tip>
 For one operation, [pass your thread key directly to the step](#record-one-step-by-key). The Engine receives the key and the outcome together when the work finishes.

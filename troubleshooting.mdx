@@ -19,7 +19,7 @@ description: Fixes for the problems people hit most often.
 ## Browser sign-in fails
 
 - Set `server.browser_origin` to the exact URL in the address bar (including `https://`).
-- Serve the dashboard at the hostname root and forward WebSocket upgrades.
+- Serve the dashboard at the hostname root and enable HTTP/2 gRPC / gRPC-Web proxying (preserve streaming and gRPC trailers).
 - Use one consistent hostname (`localhost` and `127.0.0.1` are separate origins).
 - Non-owner users must be invited first from **Settings → Members**.
 

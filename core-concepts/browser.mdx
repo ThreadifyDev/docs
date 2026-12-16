@@ -59,7 +59,7 @@ const workspaceKey = `workspace:${workspaceId}`;
 | `thread_ids` | Up to `32` existing thread IDs the grant may write to. |
 | `ttl_seconds` | `1` to `300` seconds. The SDK automatically renews before expiry via `getAccessToken`. |
 
-The Engine rejects `/v1/browser-tokens` requests that include a browser `Origin` header or use a human API key. Browser WebSockets require `https://` (`wss://`) outside loopback.
+The Engine rejects `/v1/browser-tokens` requests that include a browser `Origin` header or use a human API key. Browser gRPC-Web connections require `https://` outside loopback.
 
 ## Recording steps
 
@@ -118,7 +118,7 @@ capture.stop();
 
 | Method | Parameters | Notes |
 | --- | --- | --- |
-| `ThreadifyBrowser.connect(engineUrl, opts)` | `getAccessToken` (required), `graphqlUrl`, `serviceName`, `debug` | Connects over WSS and auto-renews grants before expiry. |
+| `ThreadifyBrowser.connect(engineUrl, opts)` | `getAccessToken` (required), `graphqlUrl`, `serviceName`, `debug` | Connects over gRPC-Web (HTTPS) and auto-renews grants before expiry. |
 | `conn.step(key, name, fn)` | Granted thread key, step name and callback | Creates or resumes the thread in the final report. |
 | `conn.step({ threadId }, name, fn)` | Granted or opened thread ID, step name and callback | Reports on an existing thread. |
 | `thread.step(name, fn)` | Step name and callback | Reports when the callback finishes. |

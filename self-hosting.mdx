@@ -3,7 +3,7 @@ title: Run the Engine
 description: Install the Threadify Engine, connect PostgreSQL, and open the dashboard.
 ---
 
-The Threadify Engine is a single binary serving the dashboard, SDK WebSockets, GraphQL (`/graphql`), and MCP (`/mcp`). It bundles an embedded NATS broker and stores all state in PostgreSQL—no Redis or external queue required. For OpenTelemetry ingestion, run the optional standalone [`threadify-otel`](/opentelemetry) binary alongside your services.
+The Threadify Engine is a single binary serving the dashboard, SDK gRPC / gRPC-Web (`/threadify.v1.ThreadifyService/`), GraphQL (`/graphql`), and MCP (`/mcp`). It bundles an embedded NATS broker and stores all state in PostgreSQL—no Redis or external queue required. For OpenTelemetry ingestion, run the optional standalone [`threadify-otel`](/opentelemetry) binary alongside your services.
 
 ## Prerequisites
 
@@ -87,7 +87,7 @@ THREADIFY_BROWSER_ORIGIN=https://threadify.example.com
 ```
 </CodeGroup>
 
-- **Reverse proxy:** Terminate TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and forward WebSocket upgrades (`Upgrade` / `Connection` headers).
+- **Reverse proxy:** Terminate TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and enable HTTP/2 (including HTTP/2 / `h2c` upstream for native gRPC SDKs) with streaming and gRPC trailers preserved (disable response buffering and avoid short fixed timeouts for long waits and `Watch` streams). Browser gRPC-Web unary requests also work over HTTP/1.1.
 - **Exact origin:** `server.browser_origin` must exactly match the browser URL (`localhost` and `127.0.0.1` are distinct origins). Changes to `config.yaml` require a restart.
 
 <Note>
