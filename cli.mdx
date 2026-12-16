@@ -154,7 +154,7 @@ threadify threads delete --rulebook customer-onboarding --before 2026-01-01T00:0
 
 ## AI Agent (`threadify agent`)
 
-Starts an interactive REPL—or runs a single-shot prompt with `--once`—against the Engine's [AI assistant](/personal-ai-gateway) using read-only local repository tools (including Mermaid, BPMN, and PDF inspection/search). Proposed `.rulebook.ts` files are compiled locally via embedded `esbuild` before writing, and scoped Threadify instrumentation or code changes are produced as standard `git apply`-compatible `.patch` files you can preview, open in your editor (`o`), save (`s`), apply (`y`), decline (`n`), or revert with `/undo` (without `git`, confirmed changes are written directly). Ephemeral agent sessions are automatically deleted when the CLI exits.
+Starts an interactive REPL—or runs a single-shot prompt with `--once`—against the Engine's [AI assistant](/personal-ai-gateway) using read-only local repository tools (including Mermaid, BPMN, and PDF inspection/search, plus read-only local HTTP `GET` via `fetch_url` for exact `http://`/`https://` URLs you paste in your own messages). Proposed `.rulebook.ts` files are compiled locally via embedded `esbuild` before writing, and scoped Threadify instrumentation or code changes are produced as standard `git apply`-compatible `.patch` files you can preview, open in your editor (`o`), save (`s`), apply (`y`), decline (`n`), or revert with `/undo` (without `git`, confirmed changes are written directly). Ephemeral agent sessions are automatically deleted when the CLI exits.
 
 <CodeGroup>
 

@@ -11,27 +11,23 @@ Every Threadify Engine exposes a built-in stateless Streamable HTTP MCP server a
 | --- | --- |
 | Transport | Streamable HTTP (stateless) |
 | Endpoint | `POST https://threadify.example.com/mcp` |
-| API key auth | `X-API-Key: YOUR_ENGINE_API_KEY` |
-| OAuth / Bearer auth | `Authorization: Bearer <token>` (metadata at `/.well-known/oauth-protected-resource/mcp`) |
+| OAuth 2.1 (recommended) | Automatic discovery via `/.well-known/oauth-protected-resource/mcp` + RFC 7591 Dynamic Client Registration (`POST /oauth/register`) with PKCE `S256` |
+| API key auth | `X-API-Key: YOUR_ENGINE_API_KEY` (for headless, CI, or shared service-account agents) |
 
-Use a read-only [service account API key](/authentication#create-an-api-key) for shared assistants. Every MCP call runs with the caller's RBAC permissions and team scope.
+With OAuth, MCP clients register dynamically and open your browser to approve read-only MCP access (`query.execution.read`) — no static key needed. Every MCP call runs with the caller's live RBAC permissions and team scope, and tokens can be revoked anytime from connected apps. For headless or shared assistants, use a read-only [service account API key](/authentication#create-an-api-key).
 
-## Client configuration
+## Client configuration (OAuth — zero keys)
 
 <CodeGroup>
 ```sh Claude Code
-claude mcp add --transport http threadify https://threadify.example.com/mcp \
-  --header "X-API-Key: ${THREADIFY_API_KEY}"
+claude mcp add --transport http threadify https://threadify.example.com/mcp
 ```
 
 ```json Cursor (.cursor/mcp.json)
 {
   "mcpServers": {
     "threadify": {
-      "url": "https://threadify.example.com/mcp",
-      "headers": {
-        "X-API-Key": "${env:THREADIFY_API_KEY}"
-      }
+      "url": "https://threadify.example.com/mcp"
     }
   }
 }
@@ -40,10 +36,25 @@ claude mcp add --transport http threadify https://threadify.example.com/mcp \
 ```toml Codex (~/.codex/config.toml)
 [mcp_servers.threadify]
 url = "https://threadify.example.com/mcp"
-http_headers = { "X-API-Key" = "${THREADIFY_API_KEY}" }
 ```
 
 ```json Generic MCP JSON
+{
+  "mcpServers": {
+    "threadify": {
+      "type": "http",
+      "url": "https://threadify.example.com/mcp"
+    }
+  }
+}
+```
+</CodeGroup>
+
+## API key configuration (headless / service accounts)
+
+For non-interactive environments, pass `X-API-Key`:
+
+```json
 {
   "mcpServers": {
     "threadify": {
@@ -56,7 +67,6 @@ http_headers = { "X-API-Key" = "${THREADIFY_API_KEY}" }
   }
 }
 ```
-</CodeGroup>
 
 ## Tools
 
