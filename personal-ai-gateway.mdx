@@ -1,24 +1,36 @@
 ---
 title: AI assistant
-description: Turn on the dashboard's AI assistant and connect it to Ollama or your own model gateway.
+description: Enable the Engine's AI assistant with your Threadify license, Ollama, or your own OpenAI-compatible gateway.
 ---
 
-The Engine includes an optional AI assistant that reads threads, explains runs, and helps author rulebooks. It works with Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
+The Engine includes an optional AI assistant that reads threads, explains runs, drafts rulebooks, and powers the terminal [`threadify agent`](/cli) workflow. Out of the box it uses your Threadify license and prepaid AI credits through Registry's `/api/ai/v1` gateway, or you can point it at Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
 
 ## Enable the assistant
 
-1. Add an `ai:` block to `config.yaml` (see below).
-2. Start the Engine with `--with-agent` (in Docker, pass `serve --with-agent` after the image name and mount `/data` so `/data/agent` persists):
+Start the Engine with `--with-agent` (or `THREADIFY_WITH_AGENT=true`). In Docker, pass `serve --with-agent` after the image name (or set `THREADIFY_WITH_AGENT=true` in `threadify.env`) and mount `/data` so `/data/agent` persists:
 
 ```sh
-threadify serve --config ./config.yaml --with-agent
+threadify-engine serve --config ./config.yaml --with-agent
 ```
 
-The first start downloads and verifies the pinned runtime; subsequent starts reuse it. If the assistant is unavailable, the rest of the Engine keeps running normally.
+- **Default license-backed gateway:** When `--with-agent` is enabled with no custom `ai.gateway.*` settings, the Engine automatically authenticates with your `license_key` and prepaid AI credits against Registry's consolidated `/api/ai/v1` gateway (default model `threadify-agent`).
+- **First start:** Downloads and verifies the pinned agent runtime into the cache directory; subsequent starts reuse it. If the assistant is unavailable, the rest of the Engine keeps running normally.
+- **Terminal workflow:** Once enabled on the Engine, run [`threadify agent`](/cli) from any local repository to inspect code/docs (Mermaid, BPMN, PDF), compile proposed `.rulebook.ts` files locally, and review `.patch` diffs.
 
 ## Gateway configuration
 
+Configure the gateway in `config.yaml`, via environment variables, or live at runtime without restarting the Engine.
+
 <CodeGroup>
+```yaml Threadify license (explicit)
+ai:
+  enabled: true
+  gateway:
+    auth: threadify_license
+    # Optional overrides (default: Registry /api/ai/v1 and threadify-agent)
+    # model: threadify-agent
+    # cli_model: your-cli-model-id
+```
 ```yaml Ollama
 ai:
   enabled: true
@@ -32,6 +44,7 @@ ai:
   gateway:
     base_url: https://ai.example.com/v1
     model: your-model-id
+    cli_model: your-cli-model-id
     api_key_env: THREADIFY_AI_GATEWAY_KEY
 ```
 ```yaml TLS / mTLS gateway
@@ -47,23 +60,40 @@ ai:
 ```
 </CodeGroup>
 
-| Field | Notes |
-| --- | --- |
-| `base_url` | API prefix (usually `/v1`), without `/chat/completions`. No redirects or HTTP proxy env vars are used. |
-| `model` | Exact model ID supporting function calling. |
-| `api_key_env` | Optional env var name holding the gateway key (must be non-empty if set). Your Threadify license is never sent. |
-| `tls.ca_file` | PEM CA bundle for private CAs. Relative paths resolve from `config.yaml`. |
-| `tls.cert_file` / `tls.key_file` | Unencrypted PEM client cert and key for mTLS. Combinable with `api_key_env`. |
+| YAML field | Environment variable | Notes |
+| --- | --- | --- |
+| `--with-agent` flag | `THREADIFY_WITH_AGENT` | `true` or `1` enables the bundled local agent at startup. |
+| `ai.enabled` | `THREADIFY_AI_ENABLED` | `true` / `false`. Disables the assistant completely when `false`. |
+| `ai.gateway.auth` | `THREADIFY_AI_GATEWAY_AUTH` | `threadify_license` (uses your Threadify license via Registry `/api/ai/v1`) or `custom` (default whenever `base_url` or custom gateway fields are set; never sends your license). |
+| `ai.gateway.base_url` | `THREADIFY_AI_GATEWAY_URL` | API prefix (usually `/v1`), without `/chat/completions`. No redirects or HTTP proxy env vars are used. |
+| `ai.gateway.model` | `THREADIFY_AI_GATEWAY_MODEL` | Exact model ID supporting function calling (defaults to `threadify-agent` for `threadify_license`). |
+| `ai.gateway.cli_model` | `THREADIFY_AI_GATEWAY_CLI_MODEL` | Optional default model override for CLI [`threadify agent`](/cli) sessions (CLI `--model` / `THREADIFY_CLI_AGENT_MODEL` / `THREADIFY_AGENT_MODEL` still take precedence per invocation). |
+| `ai.gateway.api_key_env` | `THREADIFY_AI_GATEWAY_API_KEY_ENV` | Env var name holding the custom gateway bearer key (must be non-empty if set). Your Threadify license is never sent to custom gateways. |
+| `ai.gateway.tls.ca_file` | `THREADIFY_AI_GATEWAY_CA_FILE` | PEM CA bundle for private CAs. Relative paths resolve from `config.yaml`. |
+| `ai.gateway.tls.cert_file` / `key_file` | `THREADIFY_AI_GATEWAY_CERT_FILE` / `THREADIFY_AI_GATEWAY_KEY_FILE` | Unencrypted PEM client cert and key for mTLS. Combinable with `api_key_env`. |
 
-Restart the Engine after editing `ai:` settings or rotating keys/certificates.
+YAML values support `$VAR:default` expansion, and `THREADIFY_AI_GATEWAY_*` environment variables fill any unset YAML fields. Restart the Engine after editing `config.yaml` or rotating file-based keys/certificates.
+
+### Live configuration (Dashboard & CLI)
+
+Admins can also configure, test, and update the bundled agent live without restarting the Engine via **Settings → AI** in the dashboard or the `threadify ai` CLI commands. Saved overrides are persisted in PostgreSQL (with bearer API keys and mTLS client keys encrypted at rest) and take precedence over `config.yaml` / environment defaults:
+
+```sh
+threadify ai status
+printf '%s' "$GATEWAY_KEY" | threadify ai set \
+  --enabled true \
+  --base-url https://ai.example.com/v1 \
+  --model your-model-id \
+  --api-key-stdin
+threadify ai test
+threadify ai reset   # Clears saved DB overrides and falls back to config.yaml / env defaults
+```
 
 <Note>
 Inside Docker, `127.0.0.1` refers to the container itself. Use a container-resolvable hostname to reach Ollama on the host, and use in-container paths for certs.
 </Note>
 
 ## External server & air-gapped install
-
-Use `--with-agent` **or** an external agent URL (`ai.agent.url` / `THREADIFY_AGENT_URL`), never both; set `ai.enabled: false` to disable completely.
 
 <CodeGroup>
 ```yaml External agent server
@@ -73,31 +103,36 @@ ai:
 ```
 ```sh Air-gapped / pre-installed runtime
 # Online: pre-download runtime cache
-threadify agent install-runtime --agent-cache-dir /var/lib/threadify/agent
+threadify-engine agent install-runtime --agent-cache-dir /var/lib/threadify/agent
 
 # Offline: install from the matching Engine release archive
-threadify agent install-runtime \
+threadify-engine agent install-runtime \
   --agent-cache-dir /var/lib/threadify/agent \
   --agent-runtime-archive /path/to/runtime.tar.gz
 
 # Start Engine using the cache (or set THREADIFY_AGENT_CACHE_DIR)
-threadify serve --config ./config.yaml --with-agent --agent-cache-dir /var/lib/threadify/agent
+threadify-engine serve --config ./config.yaml --with-agent --agent-cache-dir /var/lib/threadify/agent
 ```
 </CodeGroup>
 
+- **Startup conflict rules:** The Engine rejects conflicting configurations before opening databases or downloading files:
+  - Do not combine `--with-agent` (or `THREADIFY_WITH_AGENT=true`) with `ai.enabled: false` (or `THREADIFY_AI_ENABLED=false`).
+  - Do not combine `--with-agent` with an external `ai.agent.url` / `THREADIFY_AGENT_URL`, or run `--with-agent` in `writer` mode (`--mode writer`).
+  - Do not combine `ai.gateway.auth: threadify_license` with `ai.gateway.api_key_env`.
 - **External server:** Configure model keys and certs on the agent server itself — the Engine never forwards them.
 - **Conversations:** Stored in memory and cleared on restart (saved rulebooks persist in Threadify). Use sticky sessions behind a load balancer.
 
 ## Verify & troubleshoot
 
-Open a thread in the dashboard and ask: `Summarize this thread's status. Don't change anything.`
+Run `threadify ai status` and `threadify ai test`, or open a thread in the dashboard and ask: `Summarize this thread's status. Don't change anything.`
 
 | Symptom | Check |
 | --- | --- |
-| No AI UI in dashboard | Started with `--with-agent` or `ai.agent.url` set, and `ai.enabled` is not `false` |
+| No AI UI in dashboard | Started with `--with-agent` / `THREADIFY_WITH_AGENT=true` or `ai.agent.url` set, and `ai.enabled` is not `false` |
+| Startup config conflict | Check for `--with-agent` paired with `ai.enabled: false`, `ai.agent.url`, or `--mode writer`, or `auth: threadify_license` paired with `api_key_env` |
 | Connection refused | Gateway host/port reachable from the Engine (check Docker networking) |
 | HTTP 404 | `base_url` ends at `/v1` without `/chat/completions` |
-| HTTP 401 / 403 | `api_key_env` value, client cert, and gateway access policy |
+| HTTP 401 / 403 | `api_key_env` / saved key value, client cert, gateway access policy, or prepaid license credits when using `threadify_license` |
 | TLS error | CA trust, hostname match, cert expiry, permissions, and cert/key pair |
 | Tool calls fail | Selected model supports OpenAI-compatible function calling |
 | Assistant unavailable | Runtime cache directory is writable; fix setup error and restart Engine |

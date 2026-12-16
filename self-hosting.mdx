@@ -49,8 +49,9 @@ Set your Engine's public URL, browser origin, database, and license via `config.
 | --- | --- | --- |
 | `license_key` | `THREADIFY_LICENSE_KEY` | Required. License key from your Threadify account. |
 | `postgres.url` | `POSTGRES_URL` | Required. PostgreSQL DSN (use `sslmode=require` for remote databases). |
-| `server.public_url` | `THREADIFY_PUBLIC_URL` | Public address for SDKs, OTLP, and MCP; live-editable in **Settings → Engine**. |
+| `server.public_url` | `THREADIFY_PUBLIC_URL` | Public address for SDKs, `threadify-otel`, and MCP; live-editable in **Settings → Engine** (`engineSettings.endpoints` advertises `http`, `grpc`, `graphql`, and `mcp`). |
 | `server.browser_origin` | `THREADIFY_BROWSER_ORIGIN` | Exact origin users open in their browser for sign-in (HTTPS required outside loopback). |
+| `server.host` | `SERVER_HOST` | Bind interface (default `0.0.0.0`). |
 | `server.port` | `SERVER_PORT` / `PORT` | Listen port (default `8081`). |
 | `security.signing_master_key` | `THREADIFY_SIGNING_MASTER_KEY` | Optional. Encrypts hybrid PQ signing key seeds at rest in PostgreSQL (AES-256-GCM). |
 
@@ -66,8 +67,8 @@ server:
 
 postgres:
   url: "$POSTGRES_URL"
-  max_connections: 25
-  max_idle_connections: 5
+  max_connections: 40
+  max_idle_connections: 10
 
 security:
   # Optional: encrypt signing key seeds at rest
@@ -87,27 +88,50 @@ THREADIFY_BROWSER_ORIGIN=https://threadify.example.com
 ```
 </CodeGroup>
 
-- **Reverse proxy:** Terminate TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and enable HTTP/2 (including HTTP/2 / `h2c` upstream for native gRPC SDKs) with streaming and gRPC trailers preserved (disable response buffering and avoid short fixed timeouts for long waits and `Watch` streams). Browser gRPC-Web unary requests also work over HTTP/1.1.
+### Reverse proxy & transport requirements
+
+The Engine serves native gRPC and gRPC-Web on the same port (`8081`) as its dashboard, GraphQL, and MCP endpoints—**no separate Envoy or gRPC-Web translation proxy is required**.
+
+- **TLS & HTTP/2:** Terminate public TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and enable HTTP/2 both client-to-proxy and proxy-to-Engine (`h2c` cleartext HTTP/2 upstream on a trusted internal network) for native gRPC SDKs and `threadify-otel`. Browser gRPC-Web unary requests also work over HTTP/1.1 between proxy and Engine.
+- **Required headers & CORS:** Preserve `Origin`, `Content-Type`, `X-Grpc-Web`, `Grpc-Timeout`, and `X-Threadify-Session`, and let the Engine answer `OPTIONS` CORS preflight requests directly.
+- **Streaming & timeouts:** Preserve streaming responses and gRPC trailers, disable response buffering for `Watch` streams, and raise proxy response timeouts well past 30 seconds for long execution waits and notification/job streams.
 - **Exact origin:** `server.browser_origin` must exactly match the browser URL (`localhost` and `127.0.0.1` are distinct origins). Changes to `config.yaml` require a restart.
+- **Access logs:** Exclude `X-Threadify-Session` from reverse-proxy access logs—it is an active bearer session token.
 
 <Note>
 Legacy `registry.license_key` and `registry.browser_origin` keys are removed—use top-level `license_key` and `server.browser_origin`.
 </Note>
 
+## Runtime tuning & environment overrides
+
+In addition to core URL and database settings, you can tune runtime mode, gRPC SDK session limits, embedded NATS bounds, PostgreSQL pooling, and rulebook profile decisions via `config.yaml` or environment variables:
+
+| YAML key | Environment variable | Default / Values |
+| --- | --- | --- |
+| `runtime_mode` | `--mode` flag | `combined` (default), `engine`, or `writer` (split `engine`/`writer` modes require `nats.mode: external`; `writer` requires `archiver.enabled: true`). |
+| `sdk.max_in_flight_max` | — | `100` — hard ceiling on concurrent in-flight SDK calls per session. |
+| `sdk.max_in_flight_default` | — | `10` — default concurrent in-flight SDK calls per session. |
+| `sdk.read_deadline_seconds` | — | `60` — per-session gRPC SDK read deadline in seconds. |
+| `nats.mode` / `nats.url` | `NATS_MODE` / `NATS_URL` | `embedded` (default) or `external` (`nats://...`). |
+| `nats.store_dir` | `NATS_STORE_DIR` | `data/jetstream` (Docker image sets `/data/jetstream`). |
+| `nats.*_bytes` | `NATS_MAX_MEMORY_BYTES`, `NATS_MAX_STORE_BYTES`, `NATS_ARCHIVAL_MAX_BYTES`, `NATS_NOTIFICATIONS_MAX_BYTES`, `NATS_DLQ_MAX_BYTES` | Embedded JetStream memory (`64 MiB`), store (`8 GiB`), archival (`8 MiB`), notifications (`32 MiB`), and DLQ (`16 MiB`) ceilings. |
+| `postgres.max_connections` / `max_idle_connections` | `POSTGRES_MAX_CONNECTIONS` / `POSTGRES_MAX_IDLE_CONNECTIONS` | `40` / `10` — PostgreSQL connection pool limits. |
+| `rules.profile_decisions` | `RULES_PROFILE_DECISIONS` | `observe` (default; records profile denials without blocking `can`) or `enforce`. |
+
 ## Keep your data
 
-Back up PostgreSQL as usual and persist the embedded JetStream directory:
+Back up PostgreSQL as usual and persist the embedded JetStream directory (and optional AI agent cache):
 
-| Deployment | JetStream path |
+| Deployment | Persistent paths |
 | --- | --- |
 | Binary | `data/jetstream` (beside the `threadify-engine` binary) |
-| Docker | `/data` (mount a persistent volume) |
+| Docker | Mount a persistent volume at `/data` — stores embedded JetStream in `/data/jetstream` (`NATS_STORE_DIR`) and the optional AI agent runtime cache in `/data/agent` (`THREADIFY_AGENT_CACHE_DIR`). |
 
 If you set `THREADIFY_SIGNING_MASTER_KEY`, store it in your secret manager so the Engine can decrypt signing keys across restarts. See [Hash chain](/things-to-know/hash-chain) for verification details.
 
 ## Replicas & external NATS
 
-Multiple Engine replicas—or split `--mode engine` and `--mode writer` processes—must share PostgreSQL and an external NATS JetStream server:
+Multiple Engine replicas—or split `--mode engine` and `--mode writer` (`runtime_mode`) processes—must share PostgreSQL and an external NATS JetStream server:
 
 ```yaml
 nats:
@@ -115,8 +139,20 @@ nats:
   url: "nats://nats.example.com:4222"
 ```
 
-- Start the optional dashboard AI assistant with `--with-agent` (see [AI assistant](/personal-ai-gateway)).
-- Ready-to-use deployment templates for Hostlier, Coolify, Vercel Containers, and Cloudflare Containers live in `deploy/` in the Engine repository.
+- **Session affinity is required across replicas:** `X-Threadify-Session` sessions live in memory on the Engine replica that accepted `Connect`. Every subsequent RPC and the `Watch` stream for that session must route to that same replica (calls routed elsewhere fail with `RPC session missing or expired`).
+- **Avoid L7 per-request HTTP/2 balancing & cookie-only affinity:** Per-request HTTP/2 load-balancing breaks affinity even over a single connection, and hashing only `X-Threadify-Session` is insufficient because the initial `Connect` request has no session header. Cross-origin browser gRPC-Web clients also send `credentials: 'omit'` (omitting cookies), so cookie-only sticky sessions will not work. Assign clients a stable per-replica Engine URL, or configure an ingress that tracks the replica selected during `Connect` and pins subsequent `X-Threadify-Session` calls to it.
+- **AI assistant:** Start the optional bundled AI assistant with `--with-agent` or `THREADIFY_WITH_AGENT=true` (see [AI assistant](/personal-ai-gateway)).
+
+### Deployment templates (`deploy/`)
+
+Ready-to-use deployment templates live in `deploy/` in the Engine repository:
+
+| Template | Stack & Notes |
+| --- | --- |
+| `deploy/hostlier` (`.hostlier`) | Hostlier v2 manifest with persistent `/data` storage and Hostlier-managed PostgreSQL by default, plus a commented-out bundled PostgreSQL 16 sidecar option. |
+| `deploy/coolify` (`docker-compose.yml`) | Coolify Docker Compose stack bundling Threadify Engine with PostgreSQL 16 and automatic Coolify domain/DB wiring. |
+| `deploy/vercel` (`Dockerfile.vercel`, `vercel.json`) | Stateless Fluid Compute container targeting external PostgreSQL 16+ (auto-binds `$PORT`; pair with external NATS for JetStream persistence). |
+| `deploy/cloudflare` (`Dockerfile`, `wrangler.jsonc`) | Cloudflare Containers behind a Worker + Durable Object proxy targeting external PostgreSQL 16+ (sleeps when idle; use external NATS for persistence or multi-instance scaling). |
 
 ## Verify
 

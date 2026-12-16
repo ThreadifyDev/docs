@@ -159,6 +159,8 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | Member | Type / Signature | Details |
 | --- | --- | --- |
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
+| `require.has(name)` | `(string) => boolean` | Returns `true` if any step with `name` was recorded (like `thread.has(name)`) and tracks the evaluated dependency. **`before` and `on` (step) rules only**; combine with `deny()` or `violate()` to enforce. |
+| `require.succeeded(name)` | `(string) => boolean` | Returns `true` when the latest report for `name` succeeded (like `thread.succeeded(name)`) and tracks the evaluated dependency. **`before` and `on` (step) rules only**; combine with `deny()` or `violate()` to enforce. |
 | `profiles` | `KnownProfiles` | Published [entity profile](/entity-profiles/overview) metrics for the entities this thread references: `profiles.<slug>.<metric>.within("7d")` or `.allTime()`. **`before` rules only.** See [Read entity profiles](#read-entity-profiles). |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
 | `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |

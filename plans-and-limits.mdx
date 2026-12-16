@@ -16,7 +16,7 @@ Plans never charge per thread or token and do not cap thread count — history r
 
 ## Reaching a limit
 
-- **HTTP `429 Too Many Requests`:** Returned when RPS or monthly bandwidth is exceeded. RPS bursts recover as traffic drops; exhausted bandwidth resets next UTC month or on upgrade.
+- **HTTP `429 Too Many Requests` / gRPC `RESOURCE_EXHAUSTED`:** Returned when RPS or monthly bandwidth is exceeded (HTTP requests receive `429 Too Many Requests`; native gRPC and gRPC-Web calls receive gRPC `RESOURCE_EXHAUSTED`). RPS bursts recover as traffic drops; exhausted bandwidth resets next UTC month or on upgrade.
 - **Dashboard access:** Signed-in dashboard users bypass RPS limits (so you can investigate during spikes), though dashboard traffic still counts toward bandwidth. Sessions opened with **Sign in with API key** share that key's limits.
 - **Live updates:** Plan changes sync to running Engines within minutes with no restart required.
 

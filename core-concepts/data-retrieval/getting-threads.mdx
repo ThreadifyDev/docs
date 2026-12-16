@@ -75,7 +75,7 @@ first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 | Get by ID | `conn.getThread(id)` | `conn.GetThread(ctx, id)` | `await conn.get_thread(id)` | Fetch one recorded thread |
 | List by ref | `conn.getThreadsByRef(ref, opts?)` | `conn.GetThreadsByRef(ctx, ref, query...)` | `await conn.get_threads_by_ref(ref, **filters)` | Fetch matching threads |
 | First match | `conn.getThreadByRef(ref)` | `conn.GetThreadByRef(ctx, ref)` | `await conn.get_thread_by_ref(ref)` | First matching thread, or null/nil/None |
-| Status | `status` | `RefQuery.Status` | `status` | `active`, `completed`, `failed`, or `cancelled` |
+| Status | `status` | `RefQuery.Status` | `status` | `active`, `completed`, `closed`, `failed`, or `cancelled` |
 | Time range | `startedAfter`, `startedBefore` | `StartedAfter`, `StartedBefore` | `started_after`, `started_before` | ISO 8601 timestamps |
 | Pagination | `limit`, `offset` | `Limit`, `Offset` | `limit`, `offset` | Page size (default 50, max 100) and offset |
 
@@ -84,7 +84,7 @@ first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 | JavaScript | Go (`ArchivedThread`) | Python (`ArchivedThread`) | Meaning |
 | --- | --- | --- | --- |
 | `id` | `ID` | `id` | Thread ID |
-| `status` | `Status` | `status` | `active`, `completed`, `failed`, or `cancelled` |
+| `status` | `Status` | `status` | `active`, `completed`, `closed`, `failed`, or `cancelled` |
 | `rulebookName`, `rulebookVersion` | `RulebookName`, `RulebookVersion` | `rulebook_name`, `rulebook_version` | Rulebook name and version, if any |
 | `refs` | `Refs` | `refs` | Attached external references |
 | `startedAt`, `completedAt` | `StartedAt`, `CompletedAt` | `started_at`, `completed_at` | ISO 8601 timestamps |

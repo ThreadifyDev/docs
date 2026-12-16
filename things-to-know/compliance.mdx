@@ -64,6 +64,6 @@ When a deploy goes wrong, an agent loops, or a customer disputes an action, the 
 ## 5. Access control, privacy, and deployment
 
 - **Least-privilege RBAC and team isolation:** Users and service accounts are scoped to teams and roles (`viewer`, `member`, `admin`, `reader`, `ci_deployer`, `thread_operator`, `thread_cleaner`, `thread_manager`). Cross-team thread access requires an explicit invitation token. See [Roles and access](/things-to-know/access-levels).
-- **Private fields:** Sensitive properties marked private on step context are excluded from AI assistant context and exports while still remaining protected in the ledger.
+- **Private fields:** Regular SDK `addContext` does not have private keys — keep secrets out of step context. `privateKeys` applies to hosted and triggered job step checkpoints (`ctx.step(..., { privateKeys })`, marking specified keys private in step metadata) and to rulebook draft and backtest redaction (`rulebookDraft` / `rulebookTest`). See [The ctx reference](/core-concepts/jobs/ctx-reference).
 - **Retention vs. immutability:** Authorized roles and retention policies can delete entire threads when required (for example, right-to-erasure workflows), while editing or removing individual events inside a surviving thread immediately breaks verification.
 - **Self-host in your own infrastructure:** Run the Threadify Engine inside your own VPC and PostgreSQL cluster so sensitive process data never leaves your network. See [Self-hosting](/self-hosting).

@@ -1,7 +1,4 @@
 ---
-title: Trigger-only steps in your app
-description: Register a step once at startup and let a Threadify rule decide when your service should run it.
----
 title: Trigger-only steps
 description: Register a durable step in your service once at startup, and let a rule decide when to run it. Threadify queues, retries and records it.
 ---
@@ -115,7 +112,13 @@ The Engine queues the run and dispatches it to one connected instance. A success
 
 ## Graceful shutdown
 
-In JavaScript, call `await conn.close({ timeout: 10000 })` on `SIGTERM` / `SIGINT`. The SDK stops accepting new runs, waits up to `timeout` ms for in-flight runs to finish, and sends `job_release` for any still running so another instance resumes them immediately without burning an attempt.
+On `SIGTERM` / `SIGINT`, drain the connection before exiting:
+
+- **JavaScript:** `await conn.close({ timeout: 10000 })` (`timeout` in ms, default `5000`)
+- **Python:** `await conn.close(timeout=10.0)` (`timeout` in seconds, default `5.0`)
+- **Go:** `conn.Shutdown(ctx)` (pass a context with your drain deadline)
+
+The SDK stops accepting new runs, waits up to the drain deadline for in-flight runs to finish, and sends a gRPC `JobRelease` for any still running so another instance resumes them immediately without burning an attempt.
 
 ## When no instance is online
 

@@ -92,17 +92,19 @@ When a Fused App is connected for your team, `threadify job init` downloads `.th
 ```ts
 const issues = await ctx.step("issues_loaded", async () => {
   const res = await ctx.fused("listIssues", { project: "OPS" }, {
-    selector: { end_user_ref: String(ctx.input.accountId), auth_type: "oauth" },
-    pagination: { max_pages: 3 },
+    selector: { endUserRef: String(ctx.input.accountId), authType: "oauth" },
+    pagination: { maxPages: 3 },
   });
   if (!res.ok) throw new Error(`Fused listIssues failed (${res.status})`);
   return res.data;
 });
 ```
 
-- `selector`: routes multi-user or bucket credentials (`connection_id`, `end_user_ref`, `auth_type`, `auth_name`).
-- `pagination`: `{ max_pages }` for paginated Fused operations.
-- `targets`, `selectors`, `target_pagination`: routing options for Fused Unified Operations.
+- `selector`: routes connected-user or runtime credentials (`endUserRef`, `authType`, `authName`, `resourceId`, `environment`).
+- `bucketId`: optional runtime Fused bucket UUID override.
+- `pagination`: `{ maxPages }` for paginated physical Fused operations.
+- `targets`, `selectors`, `targetPagination`: routing and per-target pagination options for Fused Unified Operations.
+- `timeoutMs`: optional timeout override in milliseconds.
 - `idempotencyKey`: optional override (defaults to a deterministic per-run, per-step key).
 
 ### Nango call example

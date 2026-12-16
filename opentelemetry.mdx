@@ -14,25 +14,22 @@ Install `threadify-otel` directly through the Threadify CLI (or download the sta
 ```sh
 # 1. Install the standalone threadify-otel binary
 threadify otel install
+threadify-otel version
 
 # 2. Generate a starter threadify-otel.toml config (includes threadify/otel/*.toml)
 threadify-otel init
 
-# Optional: scaffold per-service TOML files in threadify/otel/
-threadify-otel init --service payments
+# Optional: scaffold per-service TOML files in threadify/otel/ (positional or --service)
+threadify-otel init payments
 
-# 3. Start receiving OTLP/gRPC (:4317) and OTLP/HTTP (:4318)
-threadify-otel start
-```
-
-You can also invoke `threadify-otel` directly without the CLI:
-
-```sh
-threadify-otel init
-threadify-otel init --service payments
+# 3. Validate your TOML policy config
 threadify-otel validate --config threadify-otel.toml
+
+# 4. Start receiving OTLP/gRPC (:4317) and OTLP/HTTP (:4318, including GET /healthz)
 threadify-otel start --config threadify-otel.toml
 ```
+
+Pass a positional service name (`threadify-otel init <service>`) or `--service <name>` to create a service-scoped file in `threadify/otel/`. The HTTP listener also exposes `GET /healthz` on `:4318` for liveness checks.
 
 ### Credentials
 
@@ -144,7 +141,7 @@ Bridge-level fields (`[listen]`, `engine_url`, `api_key`, `use_workflow_run_id`,
 
 ### Inspecting discovered operations
 
-While `threadify-otel` is running, inspect its loopback admin API (`127.0.0.1:4319`) via the CLI:
+While `threadify-otel` is running, inspect its loopback admin API (`127.0.0.1:4319`) via `threadify-otel` (pass `--admin-url` if you bound `[listen].admin` to a different address):
 
 ```sh
 # Check health, Engine gRPC connection status, and span counters
@@ -153,6 +150,7 @@ threadify-otel status
 # List operations observed in the last 24h (with seen attribute names and capture status)
 threadify-otel operations
 threadify-otel operations --json
+threadify-otel status --admin-url http://127.0.0.1:4319
 ```
 
 HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` header reporting how many spans in the request were dropped locally.

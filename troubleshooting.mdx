@@ -8,9 +8,10 @@ description: Fixes for the problems people hit most often.
 | Symptom | Cause & fix |
 | --- | --- |
 | `429 Too Many Requests` | Hit a [plan limit](/plans-and-limits) (or a reverse proxy rate limit). If the dashboard also returns `429`, monthly bandwidth is exhausted; signed-in dashboard users bypass RPS limits. |
-| OTLP `401 Unauthorized` | Send an Engine API key in `X-API-Key` — your license key will not authenticate API requests. |
+| `threadify-otel` auth or forwarding errors | `threadify-otel` accepts local unauthenticated OTLP on `:4317` / `:4318` and authenticates to the Engine over gRPC using its configured Engine API key (never your license key). Run `threadify-otel status` to check `connected` and `last_error` for gRPC `Unauthenticated` or connection errors, then verify `--key`, `THREADIFY_API_KEY`, or `threadify login`. |
 | OTLP `415 Unsupported Media Type` | `threadify-otel` accepts OTLP/HTTP protobuf (`Content-Type: application/x-protobuf` on `:4318/v1/traces`) and OTLP/gRPC (`:4317`). JSON is not accepted. |
-| OTLP `200` but spans missing | A `200` response can include partial-success rejections; inspect the OTLP response body and Engine logs. |
+| OTLP `200` but spans missing | `threadify-otel` is **default-deny**: spans are dropped locally unless ticked in `[[rows]]`, matched by `[advanced] include`, or marked in code (e.g. `threadify.step_name`). Check the `X-Threadify-Filtered-Spans` response header on `:4318/v1/traces`, run `threadify-otel operations` to inspect seen operations and capture status, and run `threadify-otel status` (plus OTLP partial-success responses and Engine logs) for forwarding errors. |
+| `RPC session missing or expired` or gRPC proxy errors | Check your reverse proxy and multi-replica routing: enable cleartext HTTP/2 (`h2c`) upstream for native gRPC, preserve `Origin`, `Content-Type`, `X-Grpc-Web`, `Grpc-Timeout`, and `X-Threadify-Session` (and let the Engine answer `OPTIONS` preflights), preserve streaming/trailers without short timeouts, and pin all calls for an `X-Threadify-Session` (including `Watch`) to the same Engine replica that accepted `Connect` (avoid per-request L7 HTTP/2 balancing and cookie-only affinity for cross-origin browser gRPC-Web). See [Run the Engine](/self-hosting). |
 | No threads in dashboard / AI | Verify you're targeting the right Engine, the API key is active with `thread.read`, no filters (team, time, rulebook, actor) hide results, and wait a few seconds for archival. |
 | One run split into many threads | Set a shared `threadify.thread_key` (or `workflow.run_id`) on every span in the run. Already-split threads stay split. See [Choose the thread identity](/opentelemetry#thread-identity-and-completion). |
 | `invite_required` on join | Joining by `threadId` works only within the same team. Mint and redeem an [invitation token](/core-concepts/thread-collaboration/inviting-parties#join-a-thread) for cross-team joins. |
@@ -19,7 +20,7 @@ description: Fixes for the problems people hit most often.
 ## Browser sign-in fails
 
 - Set `server.browser_origin` to the exact URL in the address bar (including `https://`).
-- Serve the dashboard at the hostname root and enable HTTP/2 gRPC / gRPC-Web proxying (preserve streaming and gRPC trailers).
+- Serve the dashboard at the hostname root, enable HTTP/2 (`h2c` upstream for native gRPC) with streaming and gRPC trailers preserved, preserve `Origin`, `Content-Type`, `X-Grpc-Web`, `Grpc-Timeout`, and `X-Threadify-Session`, and let the Engine answer `OPTIONS` CORS preflights.
 - Use one consistent hostname (`localhost` and `127.0.0.1` are separate origins).
 - Non-owner users must be invited first from **Settings → Members**.
 
@@ -32,8 +33,10 @@ A wait timeout never grants permission — do not execute the gated action.
 - **Post-step validation wait:** If the error includes a `stepId`, call `waitFor(step, { stepId })` with it instead of re-reporting the step.
 - **`can` before an action:** Retry with the same `invocationId` so you don't reserve the step twice. See [Recovery](/core-concepts/execution-waits#recovery).
 
-## Check Engine / CLI version
+## Check Engine, CLI & OTel versions
 
 ```sh
+threadify-engine --version
 threadify --version
+threadify-otel version
 ```

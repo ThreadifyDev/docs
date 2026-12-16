@@ -48,3 +48,32 @@ const exportRef = await ctx.step("upload_report", async () => {
 ## Causation depth guard
 
 To prevent accidental infinite loops (`job A → step → rule → job B → ...`), Threadify stops job-triggered chains at causation depth **5** and marks deeper triggers as `skipped`.
+
+## Hosted job secrets and HTTP egress
+
+Hosted jobs read secrets via `ctx.secret(name)` and make outbound calls via `ctx.http(url, options?)`. Configure both under `jobs:` in `config.yaml`:
+
+```yaml
+jobs:
+  secrets:
+    PAGERDUTY_TOKEN: "pd-token"
+  allowed_secret_env:
+    - SLACK_WEBHOOK_URL
+  share_global_secrets: false        # default: false (default team only)
+  team_secrets:
+    payments:
+      STRIPE_KEY: "sk_live_..."
+  http:
+    allowed_hosts:                   # default: [] (any public host; private ranges blocked)
+      - "api.partner.example.com"
+      - "*.internal.example.com"
+    team_allowed_hosts:
+      payments:
+        - "billing.internal"
+    allow_private_networks: false    # default: false
+```
+
+- **`jobs.secrets` & `jobs.allowed_secret_env`:** Installation-wide secrets and allowlisted Engine process environment variables. Only jobs in the default team can read them unless `jobs.share_global_secrets: true` (default `false`).
+- **`jobs.team_secrets`:** Per-team secrets keyed by team slug or ID (checked before global secrets).
+- **`jobs.http.allowed_hosts` & `jobs.http.team_allowed_hosts`:** Hostnames, wildcards (`*.example.com`), IPs, or CIDRs (`10.0.0.0/8`). Public hosts are allowed by default when no allowlist applies to a team; once any allowlist applies, `ctx.http` may only call matching hosts.
+- **`jobs.http.allow_private_networks`:** Defaults to `false` (loopback, private RFC 1918/ULA, CGNAT, and link-local addresses are blocked unless explicitly allowlisted). Set `true` on self-hosted Engines inside a trusted network to permit loopback and private-range addresses for allowed hosts. Cloud metadata addresses (such as `169.254.169.254`) are always blocked.

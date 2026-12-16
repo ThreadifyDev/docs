@@ -46,7 +46,7 @@ threadify threads close --id THREAD_ID --status completed --reason "Done"
 ```
 ```bash REST API
 curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/end \
-  -H "Authorization: Bearer $THREADIFY_API_KEY" \
+  -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"status":"cancelled","reason":"Stuck job"}'
 ```
