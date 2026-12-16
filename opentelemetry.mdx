@@ -85,6 +85,14 @@ engine_url = "https://threadify.example.com"
 include = ["threadify/otel/*.toml"]
 use_workflow_run_id = true
 
+# Optional global correlation across all spans (including [advanced] matches and unticked parent spans)
+thread_key_attributes = ["order.id", "app.order_id"]
+thread_key_name = "order"
+
+# Optional opt-in correlation via the X-Threadify-Thread-Key HTTP header / gRPC metadata
+# (off by default — only use when each OTLP request belongs to a single session/run)
+# use_thread_key_header = true
+
 strip_attributes = [
   "http.request.header.authorization",
   "http.request.header.cookie",
@@ -116,11 +124,12 @@ exclude = ["GET /healthz", "internal.*"]
 
 ### Per-service TOML files
 
-Split large or multi-service configs into separate files under `threadify/otel/` (or any `include` glob). Setting `service = "..."` at the top of a service file is optional; when set, every `[[rows]]` entry inherits that service, and any `strip_attributes`, `[refs]`, or `[advanced]` rules in that file apply **only** to that service (merged with global defaults):
+Split large or multi-service configs into separate files under `threadify/otel/` (or any `include` glob). Setting `service = "..."` at the top of a service file is optional; when set, every `[[rows]]` entry inherits that service, and any `thread_key_attributes`, `thread_key_name`, `strip_attributes`, `[refs]`, or `[advanced]` rules in that file apply **only** to that service (merged with global defaults):
 
 ```toml
 # threadify/otel/payments.toml
 service = "payments"
+thread_key_attributes = ["payment.order_id"]
 strip_attributes = ["card.last4"]
 
 [refs]
@@ -137,7 +146,7 @@ rulebook = "refund_review"
 exclude = ["GET /payments/health*"]
 ```
 
-Bridge-level fields (`[listen]`, `engine_url`, `api_key`, `use_workflow_run_id`, `include`) belong only in the root `threadify-otel.toml`. Send `SIGHUP` to a running `threadify-otel` process to hot-reload `threadify-otel.toml` and all included/folder files without dropping connections.
+Bridge-level fields (`[listen]`, `engine_url`, `api_key`, `use_workflow_run_id`, `use_thread_key_header`, `include`) belong only in the root `threadify-otel.toml`. Send `SIGHUP` to a running `threadify-otel` process to hot-reload `threadify-otel.toml` and all included/folder files without dropping connections.
 
 ### Inspecting discovered operations
 
@@ -161,9 +170,9 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 
 | Attribute | Purpose |
 | --- | --- |
-| `threadify.thread_token` | Signed invitation token to join another team's or partner's thread |
-| `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`) |
-| `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped); on the span itself it also marks the span |
+| `threadify.thread_token` | Signed invitation token to join another team's or partner's thread (marks spans on span or resource) |
+| `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`; marks spans on span or resource) |
+| `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped; marks spans on span or resource) |
 | `threadify.rulebook` | Rulebook to enforce (`name` or `name:version`) on thread start |
 | `threadify.step_name` | Step name for the span; on the span itself it also marks the span so it is captured without a `[[rows]]` rule |
 | `threadify.label` | Human-readable thread label (defaults to root span name) |
@@ -177,7 +186,7 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 
 ### Mark spans in code
 
-Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span. Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.rulebook` marks the span for capture even without a matching `[[rows]]` entry in `threadify-otel.toml` (unless explicitly excluded by a `ticked = false` rule).
+Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span—or set `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token` on the OpenTelemetry Resource (for example via `OTEL_RESOURCE_ATTRIBUTES`). Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.rulebook`, as well as resource-level `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token`, marks the span for capture even without a matching `[[rows]]` entry in `threadify-otel.toml` (unless explicitly excluded by a `ticked = false` rule).
 
 <CodeGroup>
 ```javascript JavaScript
@@ -225,7 +234,10 @@ Spans are correlated into a thread using the first matching identifier:
 3. `threadify.thread_key` — team-scoped key following [SDK thread key rules](/core-concepts/threads#thread-key-rules); interoperates with SDK `connection.thread(key)` calls using the same key.
 4. `workflow.run_id` — team-scoped fallback when `use_workflow_run_id` is `true` (default).
 5. The matching `[[rows]]` rule's `thread_key_attribute` (for example `workspace.id = acme` becomes `workspace:acme`).
-6. Span `trace_id` — default fallback (`trace:<trace_id>`).
+6. Service-scoped `thread_key_attributes` (in `threadify/otel/<service>.toml`), then global `thread_key_attributes` (in `threadify-otel.toml`). Evaluated on every span—including `[advanced] include` matches and unticked parent spans—so child spans in the same trace inherit the key. Set `thread_key_name` to normalize different attribute names (such as `order.id` and `app.order_id`) to one canonical `<name>:<value>` prefix.
+7. Same-trace key cache — sibling spans in a single-key trace follow that trace's bound key (10-minute in-memory LRU).
+8. Opt-in `X-Threadify-Thread-Key` HTTP header / `x-threadify-thread-key` gRPC metadata (`use_thread_key_header = true` in root `threadify-otel.toml`, off by default) — merges all captured spans in an OTLP request into one thread when no span/resource/trace key matched (still enforces default-deny capture). When `thread_key_name` is set, raw values are prefixed once (`<name>:<value>`). Only enable when each OTLP export request belongs to a single session/run, because batched OTel SDK exporters can mix unrelated traces in one request.
+9. Span `trace_id` — default fallback (`trace:<trace_id>`).
 
 - **Single-trace threads without a rulebook:** Auto-complete when the root span arrives.
 - **Multi-trace keyed runs:** Stay open until a span sets `threadify.run.complete: true`.
