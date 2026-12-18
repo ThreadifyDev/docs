@@ -23,19 +23,19 @@ Regular steps aren't covered: your code runs them and reports them once, so retr
 ## Timeouts, retries, and non-retryable errors
 
 ```ts
-import { step } from "@threadify/sdk";
+import { triggeredStep } from "@threadify/sdk";
 
-export const rollbackDeploy = step<{ release: string }>("rollback_deploy", async ctx => {
-  const res = await deployer.rollback(ctx.input.release, { idempotencyKey: ctx.run.id });
-  if (res.noPreviousRelease) {
-    ctx.failed("No previous release to roll back to");
-    return;
-  }
-  return { restored: res.restoredRelease };
-}, {
-  triggerOnly: true,
+export const rollbackDeploy = triggeredStep<{ release: string }>("rollback_deploy", {
   timeout: "5m",
   retries: { attempts: 3, backoff: "10s" },
+  async run(ctx) {
+    const res = await deployer.rollback(ctx.input.release, { idempotencyKey: ctx.run.id });
+    if (res.noPreviousRelease) {
+      ctx.failed("No previous release to roll back to");
+      return;
+    }
+    return { restored: res.restoredRelease };
+  },
 });
 ```
 

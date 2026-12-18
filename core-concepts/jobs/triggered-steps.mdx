@@ -13,16 +13,19 @@ Define the step next to the code it calls, outside the `threadify/` folder, and 
 
 <CodeGroup>
 ```ts TypeScript
-import { Threadify, step } from "@threadify/sdk";
+import { Threadify, triggeredStep } from "@threadify/sdk";
 import { provisioner } from "./provisioner.js";
 
-const provisionWorkspace = step<{ workspaceId: string }>("workspace_provisioned", async ctx => {
-  const workspace = await provisioner.create(ctx.input.workspaceId, {
-    idempotencyKey: ctx.run.id,
-  });
-  ctx.addContext({ region: workspace.region });
-  return { workspaceId: workspace.id };
-}, { triggerOnly: true, timeout: "10m" });
+const provisionWorkspace = triggeredStep<{ workspaceId: string }>("workspace_provisioned", {
+  timeout: "10m",
+  async run(ctx) {
+    const workspace = await provisioner.create(ctx.input.workspaceId, {
+      idempotencyKey: ctx.run.id,
+    });
+    ctx.addContext({ region: workspace.region });
+    return { workspaceId: workspace.id };
+  },
+});
 
 const conn = await Threadify.connect(engineUrl, apiKey, "provisioning", {
   steps: [provisionWorkspace],
@@ -30,16 +33,21 @@ const conn = await Threadify.connect(engineUrl, apiKey, "provisioning", {
 ```
 
 ```python Python
-from threadify import Threadify, step
+from threadify import Threadify, triggered_step
 from provisioning import provisioner
 
-@step("workspace_provisioned", trigger_only=True, timeout="10m")
-async def provision_workspace(ctx):
+async def handle_provision_workspace(ctx):
     workspace = await provisioner.create(
         ctx.input["workspaceId"], idempotency_key=ctx.run.id
     )
     ctx.add_context({"region": workspace.region})
     return {"workspaceId": workspace.id}
+
+provision_workspace = triggered_step(
+    "workspace_provisioned",
+    handle_provision_workspace,
+    timeout="10m",
+)
 
 async def connect_provisioning(engine_url, api_key):
     return await Threadify.connect(
@@ -48,10 +56,9 @@ async def connect_provisioning(engine_url, api_key):
 ```
 
 ```go Go
-provision := threadify.StepDefinition{
-    Name:        "workspace_provisioned",
-    TriggerOnly: true,
-    Timeout:     10 * time.Minute,
+provision := threadify.TriggeredStep{
+    Name:    "workspace_provisioned",
+    Timeout: 10 * time.Minute,
     Run: func(ctx *threadify.TriggeredStepContext) (any, error) {
         workspaceID, _ := ctx.Input["workspaceId"].(string)
         if workspaceID == "" {

@@ -58,15 +58,16 @@ const workspace = await ctx.step(
 The Engine saves a trigger-only callback’s JSON return value as the run output. A hosted job returns it from `run(ctx)`. In either case a `$job.completed` rule can read `ctx.job.output`.
 
 ```ts
-import { step } from "@threadify/sdk";
+import { triggeredStep } from "@threadify/sdk";
 
-export const provisionWorkspace = step<{ workspaceId: string }>(
+export const provisionWorkspace = triggeredStep<{ workspaceId: string }>(
   "workspace_provisioned",
-  async ctx => {
-    const workspace = await provisioner.create(ctx.input.workspaceId);
-    return { workspaceId: workspace.id };
+  {
+    async run(ctx) {
+      const workspace = await provisioner.create(ctx.input.workspaceId);
+      return { workspaceId: workspace.id };
+    },
   },
-  { triggerOnly: true },
 );
 ```
 

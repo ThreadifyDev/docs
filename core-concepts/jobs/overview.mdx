@@ -16,7 +16,7 @@ The dashboard and the `$job.completed` / `$job.failed` events call the last two 
 | | Regular step | Trigger-only step | Hosted job |
 |---|---|---|---|
 | **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerStep(name, input)` |
-| **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `step(name, fn, { triggerOnly: true })`, passed to `connect` in `steps` | `job(name, { run })` from `@threadify/jobs`, shipped with `threadify job sync` |
+| **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `triggeredStep(name, { run })`, passed to `connect` in `steps` | `job(name, { run })` from `@threadify/jobs`, shipped with `threadify job sync` |
 | **Runs in** | Your code, inline | Any connected instance of your service | Threadify's sandbox |
 | **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.http`, [Fused, Nango](/connectors), `ctx.secret` |
 | **If the process dies mid-way** | Nothing is reported (an `after` rule can catch the gap) | The run is already saved; another instance picks it up | The run resumes after an Engine restart |
