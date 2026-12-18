@@ -1,13 +1,11 @@
 ---
 title: Hosted jobs
-description: Write durable, checkpointed TypeScript jobs (@threadify/jobs) that run inside Threadify, call HTTP, Fused and Nango, and ship with the CLI.
+description: Run a fix inside Threadify when a rule fires, with retries and saved progress.
 ---
 
-Hosted jobs run inside Threadify's sandbox when a rule calls `ctx.triggerStep(name, input)`. Use them for work that has to happen even when your app is down, or that only talks to other systems: paging on-call, opening an incident, calling a partner's API through [Fused, Nango](/connectors) or plain HTTP. For work that needs your own service's code or database, register a [trigger-only step](/core-concepts/jobs/triggered-steps).
+A hosted job is a fix that runs inside Threadify when a rule asks for it, even if your app is down. Use one to page on-call, open an incident or call an API through [Fused, Nango](/connectors) or HTTP.
 
-Unlike a trigger-only step, a hosted job isn't recorded as a step under its own name: only the checkpoints you wrap in `ctx.step` land on the thread. To stop a run without retrying, throw `NonRetryableError`; any other error retries. See [how the three kinds differ](/core-concepts/jobs/overview#how-they-differ).
-
-Rulebooks stay pure, synchronous and pinned per thread. Jobs run separately, with retries, backoff, restart resumption and their own versions, so you can fix an outbound integration without touching rulebooks that threads are already running on.
+If the work needs your own code or database, use a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Compare the two](/core-concepts/jobs/overview#how-they-differ).
 
 ## How a run works
 
@@ -57,7 +55,9 @@ export default job("open_incident", {
 });
 ```
 
-- **`ctx.step`** checkpoints each call. If the run retries after `incident_opened` succeeded, the issue isn't created twice.
+- **`ctx.step`** checkpoints each call. If the run retries after `incident_opened` succeeded, the issue isn't created twice. Only these checkpoints appear on the thread, not the job itself.
+- **Errors** retry the run. Throw `NonRetryableError` to stop it instead.
+- **Jobs have their own versions,** so you can fix one without changing rulebooks that threads are already using.
 - **`refs`** attaches the Jira issue key to the thread. When Jira later sends a webhook carrying only that key, your [`@threadify/webhooks`](/core-concepts/webhooks) handler can put it back on the same thread.
 - **`ctx.http`, `ctx.fused`, `ctx.nango` and `ctx.secret`** are the hosted-only helpers. Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
 

@@ -73,7 +73,7 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | `threadify rule delete <name>` | `--version N`, `--yes`, `--json` | Deletes a rulebook or version; refused with active importers list while imported. |
 
 ```sh
-# Typical CI pipeline (requires `ci_deployer` or admin role for --publish)
+# Typical CI pipeline (needs a key that can update rulebooks, such as a `ci_deployer` service account)
 printf '%s' "$THREADIFY_API_KEY" | threadify login --url "$THREADIFY_API_URL" --api-key-stdin
 threadify rule test ./threadify/rulebooks/production-changes.rulebook.ts --since 7d --fail-on new-violations>0
 threadify rule sync ./threadify/rulebooks --publish --yes

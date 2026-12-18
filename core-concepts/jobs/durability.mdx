@@ -1,6 +1,6 @@
 ---
 title: Durability contract
-description: Exact guarantees, retries, timeouts and responsibilities for every triggered run: trigger-only steps and hosted jobs. Regular steps are not retried by Threadify.
+description: Exact guarantees, retries, timeouts and responsibilities for trigger-only steps and hosted jobs. Regular steps are not retried by Threadify.
 ---
 
 The Engine manages retries and timeouts for [trigger-only SDK steps](/core-concepts/jobs/triggered-steps) and [hosted jobs](/core-concepts/hosted-jobs). A successful SDK callback automatically saves its own checkpoint. In a hosted job, use `ctx.step` for each side effect.

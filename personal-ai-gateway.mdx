@@ -3,7 +3,7 @@ title: AI assistant
 description: Enable the Engine's AI assistant with your Threadify license, Ollama, or your own OpenAI-compatible gateway.
 ---
 
-The Engine includes an optional AI assistant that reads threads, explains runs, drafts rulebooks, and powers the terminal [`threadify agent`](/cli) workflow. Out of the box it uses your Threadify license and prepaid AI credits through Registry's `/api/ai/v1` gateway, or you can point it at Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
+The Engine includes an optional AI assistant that reads threads, explains runs, drafts rulebooks, and powers the terminal [`threadify agent`](/cli) workflow. Out of the box it uses your Threadify license and prepaid AI credits, or you can point it at Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling**.
 
 ## Enable the assistant
 
@@ -13,7 +13,7 @@ Start the Engine with `--with-agent` (or `THREADIFY_WITH_AGENT=true`). In Docker
 threadify-engine serve --config ./config.yaml --with-agent
 ```
 
-- **Default license-backed gateway:** When `--with-agent` is enabled with no custom `ai.gateway.*` settings, the Engine automatically authenticates with your `license_key` and prepaid AI credits against Registry's consolidated `/api/ai/v1` gateway (default model `threadify-agent`).
+- **Default license-backed gateway:** When `--with-agent` is enabled with no custom `ai.gateway.*` settings, the Engine automatically authenticates with your `license_key` and prepaid AI credits (default model `threadify-agent`).
 - **First start:** Downloads and verifies the pinned agent runtime into the cache directory; subsequent starts reuse it. If the assistant is unavailable, the rest of the Engine keeps running normally.
 - **Terminal workflow:** Once enabled on the Engine, run [`threadify agent`](/cli) from any local repository to inspect code/docs (Mermaid, BPMN, PDF), compile proposed `.rulebook.ts` files locally, and review `.patch` diffs.
 
@@ -27,7 +27,7 @@ ai:
   enabled: true
   gateway:
     auth: threadify_license
-    # Optional overrides (default: Registry /api/ai/v1 and threadify-agent)
+    # Optional overrides (default model: threadify-agent)
     # model: threadify-agent
     # cli_model: your-cli-model-id
 ```
@@ -64,7 +64,7 @@ ai:
 | --- | --- | --- |
 | `--with-agent` flag | `THREADIFY_WITH_AGENT` | `true` or `1` enables the bundled local agent at startup. |
 | `ai.enabled` | `THREADIFY_AI_ENABLED` | `true` / `false`. Disables the assistant completely when `false`. |
-| `ai.gateway.auth` | `THREADIFY_AI_GATEWAY_AUTH` | `threadify_license` (uses your Threadify license via Registry `/api/ai/v1`) or `custom` (default whenever `base_url` or custom gateway fields are set; never sends your license). |
+| `ai.gateway.auth` | `THREADIFY_AI_GATEWAY_AUTH` | `threadify_license` (uses your Threadify license and prepaid AI credits) or `custom` (default whenever `base_url` or custom gateway fields are set; never sends your license). |
 | `ai.gateway.base_url` | `THREADIFY_AI_GATEWAY_URL` | API prefix (usually `/v1`), without `/chat/completions`. No redirects or HTTP proxy env vars are used. |
 | `ai.gateway.model` | `THREADIFY_AI_GATEWAY_MODEL` | Exact model ID supporting function calling (defaults to `threadify-agent` for `threadify_license`). |
 | `ai.gateway.cli_model` | `THREADIFY_AI_GATEWAY_CLI_MODEL` | Optional default model override for CLI [`threadify agent`](/cli) sessions (CLI `--model` / `THREADIFY_CLI_AGENT_MODEL` / `THREADIFY_AGENT_MODEL` still take precedence per invocation). |

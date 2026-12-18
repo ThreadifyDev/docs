@@ -12,7 +12,7 @@ Your license includes a plan enforced across all traffic your Engine receives.
 | Requests per second | Incoming HTTP and gRPC requests |
 | Entity profiles | Total [entity profiles](/entity-profiles/overview) allowed |
 
-Plans never charge per thread or token and do not cap thread count — history retention is bounded only by your PostgreSQL storage.
+Plans never charge per thread or token and do not cap thread count. Threads are kept until you delete them, unless an admin sets **Thread retention** under **Settings → Engine**. That setting deletes ended threads older than the number of days you choose (`0` keeps them), starting with threads already past the limit. Active threads are never deleted by it.
 
 ## Reaching a limit
 

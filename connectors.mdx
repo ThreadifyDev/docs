@@ -1,16 +1,16 @@
 ---
 title: Connectors
-description: Connect OpenTelemetry, web apps, external providers (Fused and Nango), and inbound webhooks from Workspace Connectors.
+description: Bring in steps from OpenTelemetry, web apps and webhooks, and act through Fused and Nango.
 ---
 
-**Connectors** (`/u/connectors`) is where external systems connect into Threadify. The page stays organized into three functional tabs regardless of how many external providers you connect, plus a page for inbound webhooks:
+Open **Connectors** in the dashboard to connect Threadify to your other systems.
 
-| Tab | Path | Purpose |
-| --- | --- | --- |
-| **OpenTelemetry** | `/u/connectors?tab=opentelemetry` | Quick-start guide to install and run the standalone `threadify-otel` binary locally (`threadify otel install`, `threadify-otel.toml`) ([OpenTelemetry](/opentelemetry)). |
-| **Browser** | `/u/connectors?tab=browser` | How to connect a web app. Browser steps are declared in your code ([Browser SDK](/core-concepts/browser)), so there is nothing to configure here. |
-| **Providers** | `/u/connectors?tab=providers` | Catalog of external integration intermediaries (**Fused** and **Nango**). Clicking a provider opens its dedicated details page (`/u/connectors/providers/:provider`). |
-| **Inbound webhooks** (page) | `/u/connectors/webhooks` | Provider-agnostic view of all synced [`@threadify/webhooks`](/core-concepts/webhooks) handlers, connected event sources, available events, and emergency Pause/Resume controls. |
+| Connector | Use it to |
+| --- | --- |
+| **OpenTelemetry** | Turn spans from your services into steps with [`threadify-otel`](/opentelemetry) |
+| **Browser** | Record steps from a web app. You declare them in your code with the [browser SDK](/core-concepts/browser), so there's nothing to set up here |
+| **Providers** | Receive events and run actions through [Fused](#fused) or [Nango](#nango) |
+| **Inbound webhooks** | See, pause and resume the [webhook handlers](/core-concepts/webhooks) you've synced |
 
 ## Fused
 

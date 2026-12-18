@@ -1,35 +1,32 @@
 ---
 title: OpenTelemetry
-description: Run the standalone threadify-otel collector binary to filter OpenTelemetry spans locally and forward workflow steps to your Threadify Engine.
+description: Turn the OpenTelemetry spans you choose into Threadify steps.
 ---
 
-OpenTelemetry ingestion runs via the standalone `threadify-otel` bridge binary. Run `threadify-otel` next to your services or downstream of an OpenTelemetry Collector to receive OTLP/gRPC and OTLP/HTTP traces, strip noise and PII locally using version-controlled TOML policies, and forward only selected workflow steps to your Threadify Engine over gRPC (`threadify.v1.ThreadifyService`).
+Already sending traces? `threadify-otel` turns the spans you choose into Threadify steps. It runs next to your services or behind an OpenTelemetry Collector. You choose what to drop, such as noise and personal data, before anything reaches your Engine.
 
 Report each operation once (either as a span through `threadify-otel` or as a direct SDK step, not both).
 
 ## Install & quick start
 
-Install `threadify-otel` directly through the Threadify CLI (or download the standalone binary from the [threadify-cli releases](https://github.com/ThreadifyDev/cli/releases)):
-
 ```sh
-# 1. Install the standalone threadify-otel binary
+# 1. Install (needs the Threadify CLI)
 threadify otel install
-threadify-otel version
 
-# 2. Generate a starter threadify-otel.toml config (includes threadify/otel/*.toml)
+# 2. Create threadify-otel.toml
 threadify-otel init
 
-# Optional: scaffold per-service TOML files in threadify/otel/ (positional or --service)
-threadify-otel init payments
+# 3. Check the config and the connection to your Engine
+threadify-otel test --config threadify-otel.toml
 
-# 3. Validate your TOML policy config
-threadify-otel validate --config threadify-otel.toml
-
-# 4. Start receiving OTLP/gRPC (:4317) and OTLP/HTTP (:4318, including GET /healthz)
+# 4. Start receiving traces
 threadify-otel start --config threadify-otel.toml
 ```
 
-Pass a positional service name (`threadify-otel init <service>`) or `--service <name>` to create a service-scoped file in `threadify/otel/`. The HTTP listener also exposes `GET /healthz` on `:4318` for liveness checks.
+- **One file per service:** `threadify-otel init payments` creates one in `threadify/otel/`.
+- **Check the config only:** `threadify-otel validate --config threadify-otel.toml`.
+- **Ports:** gRPC on `:4317` and HTTP on `:4318`, with a health check at `GET /healthz` on `:4318`.
+- **Without the CLI:** download the binary from the [releases page](https://github.com/ThreadifyDev/cli/releases).
 
 ### Credentials
 
@@ -75,17 +72,19 @@ service:
 
 ## TOML configuration (`threadify-otel.toml` & `threadify/otel/*.toml`)
 
-`threadify-otel` is **default-deny**: nothing is forwarded to Threadify until you either tick it in `[[rows]]`, match it with `[advanced] include`, or explicitly mark the span in code. Dropped spans are counted in memory (attribute **names** only, never values) so you can discover operations before capturing them.
+`threadify-otel` is **default-deny**: nothing is forwarded to Threadify until you either tick it in `[[rows]]` (exact, trailing `*`, or `regex:<expr>`) or explicitly mark the span in code. Dropped spans are counted in memory (attribute **names** only, never values) so you can discover operations before capturing them.
+
+When running `threadify-otel` as a sidecar for a single service, set top-level `service = "..."` once in `threadify-otel.toml` so every `[[rows]]` entry inherits it automatically, and use top-level `exclude = [...]` to drop noisy or SDK-instrumented operations (overrides wildcard/regex `[[rows]]` and marked spans, while an exact `[[rows]]` entry still wins).
 
 When `--config` is omitted, `threadify-otel` loads `threadify-otel.toml` (and any `include` paths/globs) if present, or falls back to loading every `*.toml` file inside `threadify/otel/`. You can also point `--config` at a specific file or directory (`--config threadify/otel`).
 
 ```toml
 # threadify-otel.toml
 engine_url = "https://threadify.example.com"
-include = ["threadify/otel/*.toml"]
+service = "provisioning"
 use_workflow_run_id = true
 
-# Optional global correlation across all spans (including [advanced] matches and unticked parent spans)
+# Optional correlation across all spans (including unticked parent spans)
 thread_key_attributes = ["order.id", "app.order_id"]
 thread_key_name = "order"
 
@@ -100,6 +99,10 @@ strip_attributes = [
   "db.statement",
 ]
 
+# Drop unwanted operations locally (exact, single trailing *, or regex:<expr>).
+# Overrides wildcard/regex [[rows]] and marked spans; an exact [[rows]] entry still wins.
+exclude = ["GET /health*", "execute_tool payment_status", "regex:^internal\\."]
+
 [listen]
 grpc = ":4317"
 http = ":4318"
@@ -109,28 +112,39 @@ admin = "127.0.0.1:4319"
 [refs]
 "customer.id" = "customer_id"
 
+# Rows inherit top-level `service` automatically (exact, trailing *, or regex:<expr>)
 [[rows]]
-service = "provisioning"
 operation = "POST /workspaces"
 ticked = true
 step_name = "workspace_provisioned"
 thread_key_attribute = "workspace.id"
 rulebook = "customer-onboarding"
 
-[advanced]
-include = []
-exclude = ["GET /healthz", "internal.*"]
+[[rows]]
+operation = "execute_tool *"
+ticked = true
+step_name = "tool_call"
+rulebook = "customer-onboarding"
 ```
 
-### Per-service TOML files
+Capture precedence (highest first):
+1. **Exact `[[rows]]` entry** (`ticked = true` captures; `ticked = false` drops) — always wins, even over `exclude` and code markers.
+2. **Top-level `exclude`** (service-scoped or global, merged with legacy `[advanced].exclude`) — drops matching spans even when matched by wildcard/regex `[[rows]]` or code markers.
+3. **Wildcard or regex `[[rows]]` entry** (evaluated in config order).
+4. **Code-marked spans** (`threadify.*` attributes).
+5. **Legacy `[advanced].include`** (kept for backwards compatibility).
+6. **Default-deny** — everything else is dropped locally.
 
-Split large or multi-service configs into separate files under `threadify/otel/` (or any `include` glob). Setting `service = "..."` at the top of a service file is optional; when set, every `[[rows]]` entry inherits that service, and any `thread_key_attributes`, `thread_key_name`, `strip_attributes`, `[refs]`, or `[advanced]` rules in that file apply **only** to that service (merged with global defaults):
+### Per-service TOML files (multi-service bridges)
+
+When one `threadify-otel` instance serves multiple services, omit top-level `service` from the root `threadify-otel.toml` (so its `strip_attributes`, `exclude`, `thread_key_attributes`, and `[refs]` act as global defaults), add `include = ["threadify/otel/*.toml"]`, and create one file per service under `threadify/otel/`. Setting `service = "..."` at the top of each service file scopes its rows, `thread_key_attributes`, `thread_key_name`, `strip_attributes`, `exclude`, and `[refs]` **only** to that service (merged with global defaults):
 
 ```toml
 # threadify/otel/payments.toml
 service = "payments"
 thread_key_attributes = ["payment.order_id"]
 strip_attributes = ["card.last4"]
+exclude = ["GET /payments/health*"]
 
 [refs]
 "payment.id" = "payment_id"
@@ -141,9 +155,6 @@ ticked = true
 step_name = "issue_refund"
 thread_key_attribute = "order.id"
 rulebook = "refund_review"
-
-[advanced]
-exclude = ["GET /payments/health*"]
 ```
 
 Bridge-level fields (`[listen]`, `engine_url`, `api_key`, `use_workflow_run_id`, `use_thread_key_header`, `include`) belong only in the root `threadify-otel.toml`. Policy edits to `threadify-otel.toml` and included/folder TOML files hot-reload automatically within ~2 seconds of saving (sending `SIGHUP` also triggers an immediate reload) without dropping connections; restart only when changing `[listen]` ports or Engine credentials.
@@ -176,7 +187,7 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 | `threadify.rulebook` | Rulebook to enforce (`name` or `name:version`) on thread start |
 | `threadify.step_name` | Step name for the span; on the span itself it also marks the span so it is captured without a `[[rows]]` rule |
 | `threadify.label` | Human-readable thread label (defaults to root span name) |
-| `threadify.role` | Rulebook role reporting the step |
+| `threadify.role` | Label for the party reporting the step |
 | `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
 | `threadify.tags` | String or string array of thread tags |
 | `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
@@ -186,7 +197,7 @@ HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` he
 
 ### Mark spans in code
 
-Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span—or set `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token` on the OpenTelemetry Resource (for example via `OTEL_RESOURCE_ATTRIBUTES`). Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.rulebook`, as well as resource-level `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token`, marks the span for capture even without a matching `[[rows]]` entry in `threadify-otel.toml` (unless explicitly excluded by a `ticked = false` rule).
+Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span—or set `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token` on the OpenTelemetry Resource (for example via `OTEL_RESOURCE_ATTRIBUTES`). Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.rulebook`, as well as resource-level `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token`, marks the span for capture even without a matching `[[rows]]` entry in `threadify-otel.toml` (unless suppressed by an exact `ticked = false` rule or top-level `exclude`).
 
 <CodeGroup>
 ```javascript JavaScript
@@ -234,14 +245,14 @@ Spans are correlated into a thread using the first matching identifier:
 3. `threadify.thread_key` — team-scoped key following [SDK thread key rules](/core-concepts/threads#thread-key-rules); interoperates with SDK `connection.thread(key)` calls using the same key.
 4. `workflow.run_id` — team-scoped fallback when `use_workflow_run_id` is `true` (default).
 5. The matching `[[rows]]` rule's `thread_key_attribute` (for example `workspace.id = acme` becomes `workspace:acme`).
-6. Service-scoped `thread_key_attributes` (in `threadify/otel/<service>.toml`), then global `thread_key_attributes` (in `threadify-otel.toml`). Evaluated on every span—including `[advanced] include` matches and unticked parent spans—so child spans in the same trace inherit the key. Set `thread_key_name` to normalize different attribute names (such as `order.id` and `app.order_id`) to one canonical `<name>:<value>` prefix.
+6. Service-scoped `thread_key_attributes` (in a file with `service = "..."`), then global `thread_key_attributes` (in a root `threadify-otel.toml` without `service`). Evaluated on every span—including unticked parent spans—so child spans in the same trace inherit the key. Set `thread_key_name` to normalize different attribute names (such as `order.id` and `app.order_id`) to one canonical `<name>:<value>` prefix.
 7. Same-trace key cache — sibling spans in a single-key trace follow that trace's bound key (10-minute in-memory LRU).
 8. Opt-in `X-Threadify-Thread-Key` HTTP header / `x-threadify-thread-key` gRPC metadata (`use_thread_key_header = true` in root `threadify-otel.toml`, off by default) — merges all captured spans in an OTLP request into one thread when no span/resource/trace key matched (still enforces default-deny capture). When `thread_key_name` is set, raw values are prefixed once (`<name>:<value>`). Only enable when each OTLP export request belongs to a single session/run, because batched OTel SDK exporters can mix unrelated traces in one request.
 9. Span `trace_id` — default fallback (`trace:<trace_id>`).
 
 - **Single-trace threads without a rulebook:** Auto-complete when the root span arrives.
 - **Multi-trace keyed runs:** Stay open until a span sets `threadify.run.complete: true`.
-- **Threads with a rulebook, or with an explicit ID/token:** Never auto-complete on root export; threads with a rulebook finish when their terminal step passes.
+- **Threads with a rulebook, or with an explicit ID/token:** Never auto-complete on root export. Set `threadify.run.complete: true` on the final span, or let a rule [close the thread](/core-concepts/ending-threads).
 
 <Note>
 Spans arrive after execution and cannot block an action. To gate an operation before it runs, use [`can`](/core-concepts/execution-waits) from a Threadify SDK and attach `threadify.invocation_id` to the span.

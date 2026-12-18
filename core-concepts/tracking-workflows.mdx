@@ -72,6 +72,12 @@ async with thread.step("sso_configured"):
 For a single operation, [pass a thread key or existing ID directly to `connection.step(...)`](/core-concepts/threads#record-one-step-by-key). Call `connection.thread(...)` when you want to open a thread handle upfront.
 </Note>
 
+### Recording is not the same as passing
+
+Each step has an **outcome**, which you report, and a **verdict**, which says whether it followed your rules. They can differ: a deploy can succeed and still break a rule, because nobody approved it.
+
+Reporting a step returns as soon as it's stored, before the verdict. To wait for the verdict, use [synchronous validation](/core-concepts/execution-waits#after-reporting-the-outcome).
+
 ## Context
 
 `addContext` stores string key–value pairs that [rules](/core-concepts/rulebook-rules) and [entity profiles](/entity-profiles/overview) read. Call it several times before reporting to merge fields.
@@ -107,7 +113,7 @@ async with thread.step("region_checked") as ctx:
 ```
 </CodeGroup>
 
-- **A failed step isn't automatically a violation.** Rules decide what counts as wrong. See [Recording is not the same as passing](/introduction#recording-is-not-the-same-as-passing).
+- **A failed step isn't automatically a violation.** Rules decide what counts as wrong. See [Recording is not the same as passing](#recording-is-not-the-same-as-passing).
 - **Retrying with [`can`](/core-concepts/execution-waits):** Each reservation covers one attempt. Call `can` again before retrying (and record a new approval first if your `before` rules require one).
 - **Retrying without `can`:** Give each attempt its own [idempotency key](#idempotency), such as `provision:acme:attempt-2`, so retries aren't dropped as duplicates.
 - For automatic retries, register a [trigger-only step](/core-concepts/jobs/triggered-steps) on your service’s shared connection at startup. A rule queues it with `ctx.triggerStep(name, input)`. The Engine records the named step on success and tracks attempts in **Jobs**.

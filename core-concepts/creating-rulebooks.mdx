@@ -3,36 +3,60 @@ title: Write and use a rulebook
 description: Write TypeScript rules for a process, test them on past threads, publish them, and see which rules run when.
 ---
 
-A rulebook is a TypeScript file using `@threadify/rules`. The CLI compiles it and the Engine runs it deterministically in a sandbox. Scope each rulebook to one process, such as `production-changes` for deploys or `customer-onboarding` for new workspaces.
+A rulebook is a TypeScript file with the rules for one process, such as `customer-onboarding`. It lives in your repository, and the Engine runs it on every step.
+
+This one has a single rule: don't send the welcome email until the customer can log in.
+
+```ts
+import { rulebook, buildRule } from "@threadify/rules";
+
+export default rulebook("customer-onboarding", [
+  buildRule("Login before the welcome email", {
+    before: "welcome_sent",
+    check({ thread, deny }) {
+      if (!thread.succeeded("sso_configured"))
+        deny("Set up login first");
+    },
+  }),
+]);
+```
 
 ## Write, test and publish
 
-Manage rulebooks from your repository with the [Threadify CLI](/cli):
-
-| Command | Purpose |
-| --- | --- |
-| `threadify rule init <name>` | Scaffolds `threadify/rulebooks/<name>.rulebook.ts` offline (never overwrites). |
-| `threadify rule test <file>` | Backtests the rulebook against historical threads. |
-| `threadify rule diff [file]` | Diffs local code against the live or pinned Engine version. |
-| `threadify rule sync [file \| dir]` | Compiles and uploads a new immutable `draft` version (`--publish` goes `live`). |
-| `threadify rule pull [name]` | Downloads rulebooks from the Engine into your repository. |
-| `threadify rule share <name>` | Shares a rulebook with specific teams (`--teams`), every team (`--engine`, admin-only), or makes it `--private`. |
-| `threadify rule deprecate <name>` | Marks or clears a deprecation notice (`--message`, optional `--date YYYY-MM-DD`, or `--remove`). |
-| `threadify rule delete <name>` | Deletes a rulebook or `--version N` (refused while active importers exist). |
+With the [CLI](/cli) installed:
 
 ```sh
-threadify rule init production-changes
 threadify login --url https://threadify.example.com
-threadify rule test ./threadify/rulebooks/production-changes.rulebook.ts --since 7d
-threadify rule diff ./threadify/rulebooks/production-changes.rulebook.ts
-threadify rule sync ./threadify/rulebooks/production-changes.rulebook.ts --publish
+
+# Create threadify/rulebooks/customer-onboarding.rulebook.ts
+threadify rule init customer-onboarding
+
+# Try it on the last week of threads
+threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --since 7d
+
+# Make it live
+threadify rule sync ./threadify/rulebooks/customer-onboarding.rulebook.ts --publish
 ```
 
+Then [attach it to a thread](/core-concepts/threads#attach-a-rulebook). Without `--publish`, `rule sync` uploads a draft. Commands to compare, pull, share and delete rulebooks are in the [CLI reference](/cli).
+
 <Note>
-  Connected rule commands install `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, and `.threadify/types/rulebook-profiles.d.ts` (for entity profile types) for editor autocomplete—run `threadify rule setup` to generate or refresh them. You can also generate a starting draft in the dashboard via **Rulebooks → Generate from threads** (which mines finished threads into compiled, backtested start, order, owner, detail, completion and `after` timing rules) or preview drafts in the sidebar agent chat.
+  These commands also install types for autocomplete in your editor. Run `threadify rule setup` to refresh them.
 </Note>
 
-## Example
+## Draft a rulebook from past threads
+
+If you already record a process without a rulebook, let Threadify write the first draft:
+
+1. In the dashboard, open **Rulebooks → Generate from threads**.
+2. Filter to the finished threads you want to learn from. You need at least 20 by default, and it reads up to 500, newest first.
+3. Confirm which paths are right. Threadify asks you about any it isn't sure of.
+4. Review the TypeScript draft, which can cover the starting step, step order, who reports each step, required details, completion and `after` timing. Each draft is compiled and backtested.
+5. Save it as a draft, then run `threadify rule pull` to bring it into your repository.
+
+Nothing goes live until you publish it. You can also ask [`threadify agent`](/cli#ai-agent-threadify-agent) or the dashboard's AI assistant to draft one.
+
+## A fuller example
 
 Save this as `threadify/rulebooks/production-changes.rulebook.ts`. It governs an AI release agent shipping to production:
 
@@ -201,7 +225,7 @@ Active threads keep their pinned version after newer versions are published. Pas
 ### When a step breaks a rule
 
 - **With synchronous validation:** The SDK call throws with the violation attached.
-- **Without synchronous validation:** The call returns as soon as the step is stored, and the step is flagged ([Recording is not the same as passing](/introduction#recording-is-not-the-same-as-passing)). Inspect it in the dashboard, [read its verdicts](/core-concepts/data-retrieval/getting-threads#verdicts), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated`.
+- **Without synchronous validation:** The call returns as soon as the step is stored, and the step is flagged ([Recording is not the same as passing](/core-concepts/tracking-workflows#recording-is-not-the-same-as-passing)). Inspect it in the dashboard, [read its verdicts](/core-concepts/data-retrieval/getting-threads#verdicts), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated`.
 - **Ending the thread:** A thread with a rulebook ends when a rule calls `closeThread(...)`, `maxDuration` passes, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
 
 ## Versions, sharing and team ownership

@@ -1,16 +1,15 @@
 ---
 title: Roles and access
-description: Teams, Engine roles, service account roles, thread access levels, and rulebook roles.
+description: Teams, Engine roles, service account roles, and thread access levels.
 ---
 
-Four layers control visibility and permissions:
+Three layers control visibility and permissions:
 
 | Layer | Controls | Where it's set |
 | --- | --- | --- |
 | [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → Members**, **Developer → Service Accounts**, **Settings → Teams** |
 | [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → Members** or **Developer → Service Accounts** |
 | [Thread access level](#thread-access-levels) | What a service can do on one thread and which notifications it gets | Thread creation, join, or [invitation token](/core-concepts/thread-collaboration/inviting-parties) |
-| Rulebook role | Which party may report specific steps (e.g., `processor`) | `owner` rules inside a [rulebook](/core-concepts/creating-rulebooks) |
 
 ## Teams
 
@@ -55,9 +54,9 @@ Assigned per thread at runtime:
 | --- | --- | --- |
 | `owner` | Create, read, write, invite parties, end thread | All thread, step, and rule notifications |
 | `participant` | Read, write, end thread | Own step outcomes and own rule validations |
-| `observer` | Read-only | Critical, timeout, and retry-limit violations |
+| `observer` | Read-only | Critical rule violations |
 | `external` | Read own data, write steps | Own step outcomes only |
 
 The creating service is `owner`. Services joining via an [invitation token](/core-concepts/thread-collaboration/inviting-parties#join-a-thread) receive the token's access level (and add their team to the thread); same-team services joining by ID receive `participant`.
 
-Thread access levels and rulebook roles are independent: a `participant` needs the matching rulebook role to report a role-restricted step. See [Authentication](/authentication) to manage users and keys.
+The `role` you pass when creating or joining a thread (such as `implementation_partner`) is a label for that party. It doesn't grant or restrict anything: the access level does. To limit who may report a step, check `step.service` or `step.actor` in a [rule](/core-concepts/rulebook-rules#thread-and-step-api). See [Authentication](/authentication) to manage users and keys.

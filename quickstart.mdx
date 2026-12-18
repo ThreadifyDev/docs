@@ -1,13 +1,16 @@
 ---
 title: Quick start
-description: Connect an SDK to your Engine and record your first thread.
+description: Connect to your Engine, record two steps and see them in the dashboard.
 ---
 
-You need a running Engine and an API key. If you don't have them yet,
-[run the Engine](/self-hosting), sign in, and create a key under
-**Developer → API Keys**. Copy your Engine's address from **Settings → Engine**.
+You'll record one customer onboarding, then see it in the dashboard.
 
-## 1. Install the SDK
+You need two things first:
+
+- **Your Engine's address**, from **Settings → Engine**. No Engine yet? [Run one](/self-hosting).
+- **An API key**, from **Developer → API Keys**.
+
+## 1. Install
 
 <CodeGroup>
 ```bash JavaScript
@@ -21,11 +24,7 @@ pip install threadify-sdk
 ```
 </CodeGroup>
 
-| SDK | Requirements | OpenTelemetry |
-| --- | --- | --- |
-| **JavaScript / TypeScript** | ESM, CommonJS & types included (`@threadify/sdk/browser` for [browsers](/core-concepts/browser)) | Use standalone [`threadify-otel`](/opentelemetry) (`threadify otel install`) |
-| **Go** | Go 1.25+ (`context.Context` on calls; `time.Duration` timeouts) | Use standalone [`threadify-otel`](/opentelemetry) (`threadify otel install`) |
-| **Python** | Python 3.10+ (`asyncio`; snake_case methods; timeouts in seconds) | Use standalone [`threadify-otel`](/opentelemetry) (`threadify otel install`) |
+Go needs version 1.25 or later, and Python needs 3.10 or later.
 
 ## 2. Connect
 
@@ -60,14 +59,19 @@ connection = await Threadify.connect(
 ```
 </CodeGroup>
 
-## 3. Record your first step by key
+## 3. Record two steps
 
-Choose an application ID as the thread key. This example uses `workspace:acme`, for a new customer's onboarding. The SDK starts timing locally and sends one request when the callback or Python block exits. The Engine creates or resumes the thread and records the outcome. There is no preliminary thread lookup.
+Use an ID you already have as the **key**. Every step with the same key joins the same [thread](/core-concepts/threads), even from another service.
 
 <CodeGroup>
 ```javascript JavaScript
 await connection.step('workspace:acme', 'signup_completed', ctx => {
   ctx.addContext({ plan: 'team' });
+});
+
+await connection.step('workspace:acme', 'workspace_provisioned', ctx => {
+  // create the workspace here
+  ctx.addContext({ region: 'eu', seats: 40 });
 });
 ```
 ```go Go
@@ -77,85 +81,56 @@ if err := conn.Step("workspace:acme", "signup_completed").Run(ctx, func(step *th
 }); err != nil {
     log.Fatal(err)
 }
-```
-```python Python
-async with connection.step("workspace:acme", "signup_completed") as ctx:
-    ctx.add_context({"plan": "team"})
-```
-</CodeGroup>
 
-## 4. Continue with a thread handle
-
-Calling `thread()` makes a request immediately. Use the same key to get a handle for the onboarding you just recorded. You can then add more steps, [ask permission](/core-concepts/execution-waits) or finish the thread.
-
-<CodeGroup>
-```javascript JavaScript
-const thread = await connection.thread('workspace:acme');
-```
-```go Go
-thread, err := conn.Thread(ctx, "workspace:acme")
-if err != nil {
-    log.Fatal(err)
-}
-```
-```python Python
-thread = await connection.thread("workspace:acme")
-```
-</CodeGroup>
-
-Place your work inside the step. A normal return records success automatically. An exception or returned Go error records an error and propagates to the caller. Use `ctx.success` or `ctx.failed` for a custom outcome message. Both update the pending report without sending it early.
-
-<CodeGroup>
-```javascript JavaScript
-await thread.step('workspace_provisioned', ctx => {
-  ctx.addContext({ region: 'eu', seats: 40 });
-  ctx.success('Workspace ready');
-});
-```
-```go Go
-if err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+if err := conn.Step("workspace:acme", "workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+    // create the workspace here
     step.AddContext(map[string]any{"region": "eu", "seats": 40})
-    step.Success("Workspace ready")
     return nil
 }); err != nil {
     log.Fatal(err)
 }
 ```
 ```python Python
-async with thread.step("workspace_provisioned") as ctx:
+async with connection.step("workspace:acme", "signup_completed") as ctx:
+    ctx.add_context({"plan": "team"})
+
+async with connection.step("workspace:acme", "workspace_provisioned") as ctx:
+    # create the workspace here
     ctx.add_context({"region": "eu", "seats": 40})
-    ctx.success("Workspace ready")
 ```
 </CodeGroup>
 
-See [steps by key and by internal ID](/core-concepts/threads#record-one-step-by-key) for creation defaults, and [recording steps](/core-concepts/tracking-workflows) for examples that wrap application functions and return their results.
+If your code throws, the step is recorded as an error and the exception still reaches you.
 
-## 5. Finish the thread
-
-This thread has no rulebook, so you close it yourself:
+## 4. Finish
 
 <CodeGroup>
 ```javascript JavaScript
+const thread = await connection.thread('workspace:acme');
 await thread.complete('Onboarding finished');
 await connection.close();
 ```
 ```go Go
+thread, err := conn.Thread(ctx, "workspace:acme")
+if err != nil {
+    log.Fatal(err)
+}
 if _, err := thread.Complete(ctx, "Onboarding finished"); err != nil {
     log.Fatal(err)
 }
 ```
 ```python Python
+thread = await connection.thread("workspace:acme")
 await thread.complete("Onboarding finished")
 await connection.close()
 ```
 </CodeGroup>
 
-Open **Threads** in the dashboard to see it. New activity can take a few seconds
-to appear.
+Open **Threads** in the dashboard to see both steps. They can take a few seconds to appear.
 
 ## Next
 
-- [Register a trigger-only step](/core-concepts/jobs/triggered-steps) when a rule should start work in your service.
-- [Write a rulebook](/core-concepts/creating-rulebooks) so Threadify judges each run, and stops steps that break it.
-- [Send OpenTelemetry spans](/opentelemetry) instead of calling the SDK.
-- [Check before acting](/core-concepts/execution-waits) when your code needs permission first.
+- **[Write your first rule](/core-concepts/creating-rulebooks)** so Threadify checks each run.
+- **[Check before acting](/core-concepts/execution-waits)** to stop a step before it happens.
+- **[Record steps](/core-concepts/tracking-workflows)** covers failures, retries and sub-steps.
+- Already have traces or a web app? Use [OpenTelemetry](/opentelemetry) or the [browser SDK](/core-concepts/browser).

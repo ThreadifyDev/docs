@@ -3,7 +3,7 @@ title: Finish a thread
 description: End threads from the SDK, CLI, REST API, Dashboard, or rulebooks, and understand terminal statuses.
 ---
 
-Threads with a rulebook complete automatically when their terminal step passes. Threads without one remain `active` until ended by an SDK, CLI, API/Dashboard action, or rulebook.
+A thread stays `active` until something ends it: your code, the CLI, the REST API, the dashboard, or a rule in its [rulebook](/core-concepts/rulebook-rules). Passing a step never ends a thread by itself.
 
 ## SDK (`complete` / `cancel` / `close`)
 
@@ -33,7 +33,7 @@ await thread.close("Customer cancelled the signup")
 | Python | `thread.complete(reason?)` | `thread.close(reason?)` |
 
 <Note>
-A thread with a rulebook cannot be manually completed before reaching its terminal step. Once a thread enters any terminal status, it cannot reopen or accept new steps—use a new thread key for the next run.
+You can complete or cancel a thread with a rulebook at any point. To check that nothing was missed, add an `on: "$thread.completed"` rule. Once a thread has ended, it can't reopen or accept new steps, so use a new thread key for the next run.
 </Note>
 
 ## CLI, Dashboard & REST API
@@ -80,7 +80,7 @@ export default rulebook("customer-onboarding", [closeAbusiveSignup], { maxDurati
 | Status | Terminal | How it is reached |
 | --- | --- | --- |
 | `active` | No | Thread is open and accepting steps |
-| `completed` | Yes | Terminal rulebook step passed, SDK `complete()`, CLI/API `completed`, or `ctx.closeThread(..., { status: "completed" })` |
+| `completed` | Yes | SDK `complete()`, CLI/API `completed`, or `ctx.closeThread(..., { status: "completed" })` |
 | `closed` | Yes | Rulebook `maxDuration` timeout or `ctx.closeThread()` (default) |
 | `cancelled` | Yes | SDK `cancel()` / Python `close()`, CLI/API default (`cancelled`), or `ctx.closeThread(..., { status: "cancelled" })` |
 | `failed` | Yes | Thread terminated in a failed state |

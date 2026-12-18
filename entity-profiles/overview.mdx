@@ -1,11 +1,22 @@
 ---
 title: Entity profiles
-description: Follow one agent, customer, integration or service across every thread it appears in, with metrics and overview layouts defined as code.
+description: See how one agent, customer, vendor or service performs across every thread it appears in.
 ---
 
-An entity profile collects every thread sharing a reference—such as `agent_id` or `integration_id`—into one view of history, metrics, and delivery health without merging the threads themselves.
+A thread shows one run. An entity profile shows the pattern across many: every run for one agent, customer, vendor or service, with its history, violations and health.
 
-Profile types are versioned TypeScript files (`@threadify/profiles`) stored in your repository and synced with the [CLI](/cli).
+You choose what to group by, such as `agent_id`. This is a complete profile:
+
+```ts
+import { profile } from "@threadify/profiles";
+
+export default profile("agents", {
+  name: "AI agents",
+  refs: ["agent_id"],
+});
+```
+
+Add [your own metrics](/entity-profiles/metrics-and-views) when you need them.
 
 ## Quick workflow
 

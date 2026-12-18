@@ -3,14 +3,12 @@ title: Run the Engine
 description: Install the Threadify Engine, connect PostgreSQL, and open the dashboard.
 ---
 
-The Threadify Engine is a single binary serving the dashboard, SDK gRPC / gRPC-Web (`/threadify.v1.ThreadifyService/`), GraphQL (`/graphql`), and MCP (`/mcp`). It bundles an embedded NATS broker and stores all state in PostgreSQL—no Redis or external queue required. For OpenTelemetry ingestion, run the optional standalone [`threadify-otel`](/opentelemetry) binary alongside your services.
+The Engine is one program that runs the dashboard and the APIs. It keeps everything in PostgreSQL, so there's no Redis or queue to set up.
 
-## Prerequisites
+## Before you start
 
-- A Threadify license key ([sign up](https://threadify.dev/signup)).
-- PostgreSQL 16+ with credentials that can create tables.
-
-Hybrid post-quantum (`Ed25519 + ML-DSA-65`) signing keys are auto-generated in PostgreSQL on first boot, published at `/.well-known/threadify-keys.json`, and optionally encrypted at rest with `THREADIFY_SIGNING_MASTER_KEY`.
+- **A license key.** [Sign up](https://threadify.dev/signup) to get one.
+- **PostgreSQL 16 or later**, with a user that can create tables.
 
 ## Install & run
 
@@ -40,6 +38,17 @@ docker run -d --name threadify --restart unless-stopped \
 - **Platforms:** macOS ARM64, Linux AMD64/ARM64, and Windows AMD64 (Git Bash).
 - **Config resolution:** Pass `--config` explicitly; otherwise the Engine checks `CONFIG_PATH`, then `config/config.yaml`.
 - **Docker notes:** Pin a version tag instead of `latest`, mount custom configs at `/app/config/config.yaml`, and ensure bind mounts are writable by UID/GID `65532`.
+
+### What it serves
+
+| Address | For |
+| --- | --- |
+| `/` | Dashboard |
+| `/graphql` | [GraphQL API](/api-reference/overview) |
+| `/mcp` | [MCP server](/core-concepts/mcp-integration) for AI assistants |
+| `/threadify.v1.ThreadifyService/` | SDKs, over gRPC and gRPC-Web |
+
+To receive OpenTelemetry traces, run [`threadify-otel`](/opentelemetry) alongside your services.
 
 ## Domain and URL configuration
 

@@ -40,7 +40,7 @@ invitation = await thread.invite_party(
 | Option | JavaScript | Go (`InviteOptions`) | Python (`InviteOptions`) | Default | Description |
 | --- | --- | --- | --- | --- | --- |
 | Method | `thread.inviteParty(opts)` | `thread.InviteParty(ctx, opts)` | `await thread.invite_party(opts)` | — | Mint a signed invitation token |
-| Role | `role` | `Role` | `role` | required | Rulebook role (for example `implementation_partner`) |
+| Role | `role` | `Role` | `role` | required | Label for the party (for example `implementation_partner`) |
 | Access level | `accessLevel` | `AccessLevel` | `access_level` | `external` | Runtime permissions ([access levels](/things-to-know/access-levels#thread-access-levels)) |
 | Expiry | `expiresIn` | `ExpiresIn` | `expires_in` | `24h` | Token lifetime, up to `7d` |
 
@@ -100,7 +100,7 @@ team_thread = await connection.join(thread_id=thread_id, role="implementation_pa
 ```
 </CodeGroup>
 
-Once joined, record steps as usual. Your rulebook role decides which steps you can report, and your access level decides which notifications you get ([Roles and access](/things-to-know/access-levels)).
+Once joined, record steps as usual. Your access level decides what you can do on the thread and which notifications you get ([Roles and access](/things-to-know/access-levels#thread-access-levels)). The role is a label.
 
 ## Team isolation and OpenTelemetry
 

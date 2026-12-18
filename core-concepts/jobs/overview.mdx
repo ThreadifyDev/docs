@@ -1,15 +1,15 @@
 ---
 title: Steps, trigger-only steps and hosted jobs
-description: The three ways work lands on a thread. Steps your code runs now, trigger-only steps a rule runs in your service, and hosted jobs a rule runs in Threadify, and how to choose.
+description: Choose between a step your code runs, one a rule runs in your service, and a job a rule runs in Threadify.
 ---
 
-Everything that happens in a process lands on its thread as a **step**. What differs is **who decides when the work runs, where it runs, and who retries it**:
+There are three ways to run work on a thread. They differ in who decides when it runs, and where:
 
-- **Regular step:** your code decides. You wrap work your code is doing anyway in [`thread.step(name, fn)`](/core-concepts/tracking-workflows), and the SDK reports it once, when the callback exits. Threadify judges it but doesn't retry it.
-- **Trigger-only step:** a rule decides, and it runs in your service. You register [`step(name, fn, { triggerOnly: true })`](/core-concepts/jobs/triggered-steps) when your service connects; a rule calls `ctx.triggerStep(name, input)`; Threadify saves the run, sends it to one running instance, retries it until it finishes, and records the step when it succeeds.
-- **Hosted job:** a rule decides, and it runs in Threadify. You write [`job(name, { run })`](/core-concepts/hosted-jobs) under `threadify/jobs/` and ship it with the CLI; it runs in Threadify's sandbox, even when your app is down.
+- **[Regular step](/core-concepts/tracking-workflows):** your code decides, and it runs in your code.
+- **[Trigger-only step](/core-concepts/jobs/triggered-steps):** a rule decides, and it runs in your service. Threadify saves it and retries if it fails.
+- **[Hosted job](/core-concepts/hosted-jobs):** a rule decides, and it runs in Threadify, even when your app is down.
 
-Trigger-only steps and hosted jobs are both **triggered runs**. They share the trigger (`ctx.triggerStep`), the [durability contract](/core-concepts/jobs/durability), the `$job.completed` / `$job.failed` events and the **Jobs** page in the dashboard. The events and the dashboard say "job" for both.
+The dashboard and the `$job.completed` / `$job.failed` events call the last two **jobs**.
 
 ## How they differ
 

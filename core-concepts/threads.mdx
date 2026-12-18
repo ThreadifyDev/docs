@@ -9,7 +9,7 @@ To have Threadify judge each step against your rules, [attach a rulebook](#attac
 
 ## Connect to your Engine
 
-Open one connection at service startup and reuse it across threads. Server SDKs connect over native HTTP/2 gRPC (`threadify.v1.ThreadifyService`). Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key), and an optional service name.
+Open one connection when your service starts and reuse it. Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key) and a name for your service. Other settings are in [connection options](#connection-options).
 
 <CodeGroup>
 ```javascript JavaScript
@@ -49,18 +49,6 @@ connection = await Threadify.connect(
 await connection.close()
 ```
 </CodeGroup>
-
-### Connection options
-
-| JavaScript | Go | Python | Default | Purpose |
-| --- | --- | --- | --- | --- |
-| `maxInFlight` | `WithMaxInFlight` | `max_in_flight` | `10` | Max unacknowledged [notifications](/core-concepts/notifications/subscribing) (`1`–`100`) |
-| `debug` | `WithDebug` | `debug` | `false` | Log protocol messages |
-| — | `WithConnectTimeout` | `connect_timeout` | `10s` | Timeout to open the connection (fixed at `10s` in JS) |
-| — | `WithRequestTimeout` | — | `1s` | Default per-call timeout |
-| — | `WithLogger` | `logger` | — | Custom structured logger |
-| `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/triggered-steps) to register at startup |
-| `stepConcurrency` | `WithStepConcurrency` | `step_concurrency` | `10` | Concurrent triggered runs per connection (`1`–`100`) |
 
 <Tip>
 For one operation, [pass your thread key directly to the step](#record-one-step-by-key). The Engine receives the key and the outcome together when the work finishes.
@@ -106,7 +94,7 @@ Options apply on creation only and are ignored on resume (use [`addRefs()`](#ref
 | `refs` | `Refs` | `refs` | [References](#references) (string values only) |
 | `tags` | `Tags` | `tags` | Immutable filtering labels |
 | `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this thread |
-| `role` | `Role` | `role` | Rulebook role on this thread |
+| `role` | `Role` | `role` | Label for your service's part in the run (with a rulebook, defaults to the service name) |
 
 ### Thread key rules
 
@@ -298,3 +286,17 @@ If you already have an internal ID, use an explicit ID target. This requires an 
 
 - **Repeats:** Pass an explicit `idempotencyKey` when repeating the same step with identical context, or repeats are treated as [duplicates](/core-concepts/tracking-workflows#idempotency).
 - **Availability** — The Engine must support recording by key. The SDK never retries through a separate thread lookup. [Browser grants](/core-concepts/browser) need both `startThread` and `recordThreadEvent` on the permitted key.
+
+## Connection options
+
+Server SDKs connect over gRPC (HTTP/2).
+
+| JavaScript | Go | Python | Default | Purpose |
+| --- | --- | --- | --- | --- |
+| `maxInFlight` | `WithMaxInFlight` | `max_in_flight` | `10` | Max unacknowledged [notifications](/core-concepts/notifications/subscribing) (`1`–`100`) |
+| `debug` | `WithDebug` | `debug` | `false` | Log protocol messages |
+| — | `WithConnectTimeout` | `connect_timeout` | `10s` | Timeout to open the connection (fixed at `10s` in JS) |
+| — | `WithRequestTimeout` | — | `1s` | Default per-call timeout |
+| — | `WithLogger` | `logger` | — | Custom structured logger |
+| `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/triggered-steps) to register at startup |
+| `stepConcurrency` | `WithStepConcurrency` | `step_concurrency` | `10` | Concurrent triggered runs per connection (`1`–`100`) |
