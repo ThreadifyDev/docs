@@ -1,118 +1,119 @@
 {
-  "$schema": "https://mintlify.com/schema.json",
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
   "name": "Threadify Documentation",
-  "logo": {
-    "dark": "/logo-dark.svg",
-    "light": "/logo-light.svg"
-  },
-  "favicon": "/favicon.svg",
   "colors": {
     "primary": "#000000",
     "light": "#FFFFFF",
-    "dark": "#000000",
-    "anchors": {
-      "from": "#000000",
-      "to": "#666666"
+    "dark": "#000000"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo-light.svg",
+    "dark": "/logo-dark.svg"
+  },
+  "navbar": {
+    "primary": {
+      "type": "button",
+      "label": "Get a license",
+      "href": "https://threadify.dev/signup"
     }
   },
-  "topbarCtaButton": {
-    "name": "Get a license",
-    "url": "https://threadify.dev/signup"
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": [
+          "introduction",
+          "quickstart",
+          "self-hosting",
+          "authentication"
+        ]
+      },
+      {
+        "group": "Capture",
+        "pages": [
+          "core-concepts/threads",
+          "core-concepts/tracking-workflows",
+          "core-concepts/ending-threads",
+          "core-concepts/data-retrieval/thread-chains",
+          "core-concepts/thread-collaboration/inviting-parties",
+          {
+            "group": "Sources",
+            "pages": [
+              "opentelemetry",
+              "core-concepts/browser",
+              "core-concepts/webhooks",
+              "connectors"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Rules",
+        "pages": [
+          "core-concepts/creating-rulebooks",
+          "core-concepts/rulebook-rules",
+          "core-concepts/execution-waits"
+        ]
+      },
+      {
+        "group": "Act",
+        "pages": [
+          {
+            "group": "Triggered steps and jobs",
+            "pages": [
+              "core-concepts/jobs/overview",
+              "core-concepts/jobs/triggered-steps",
+              "core-concepts/hosted-jobs",
+              "core-concepts/jobs/ctx-reference",
+              "core-concepts/jobs/durability",
+              "core-concepts/jobs/limits",
+              "core-concepts/jobs/troubleshooting"
+            ]
+          },
+          "core-concepts/notifications/subscribing"
+        ]
+      },
+      {
+        "group": "Entity profiles",
+        "pages": [
+          "entity-profiles/overview",
+          "entity-profiles/defining-profiles",
+          "entity-profiles/metrics-and-views",
+          "entity-profiles/queries"
+        ]
+      },
+      {
+        "group": "Read and integrate",
+        "pages": [
+          "core-concepts/data-retrieval/getting-threads",
+          "core-concepts/mcp-integration",
+          "api-reference/overview",
+          "cli"
+        ]
+      },
+      {
+        "group": "Operate",
+        "pages": [
+          "things-to-know/access-levels",
+          "things-to-know/hash-chain",
+          "things-to-know/compliance",
+          "personal-ai-gateway",
+          "plans-and-limits",
+          "troubleshooting"
+        ]
+      }
+    ]
   },
-  "navigation": [
-    {
-      "group": "Get started",
-      "pages": [
-        "introduction",
-        "quickstart",
-        "self-hosting",
-        "authentication"
-      ]
-    },
-    {
-      "group": "Capture",
-      "pages": [
-        "core-concepts/threads",
-        "core-concepts/tracking-workflows",
-        "core-concepts/ending-threads",
-        "core-concepts/data-retrieval/thread-chains",
-        "core-concepts/thread-collaboration/inviting-parties",
-        {
-          "group": "Sources",
-          "pages": [
-            "opentelemetry",
-            "core-concepts/browser",
-            "core-concepts/webhooks",
-            "connectors"
-          ]
-        }
-      ]
-    },
-    {
-      "group": "Rules",
-      "pages": [
-        "core-concepts/creating-rulebooks",
-        "core-concepts/rulebook-rules",
-        "core-concepts/execution-waits"
-      ]
-    },
-    {
-      "group": "Act",
-      "pages": [
-        {
-          "group": "Triggered steps and jobs",
-          "pages": [
-            "core-concepts/jobs/overview",
-            "core-concepts/jobs/triggered-steps",
-            "core-concepts/hosted-jobs",
-            "core-concepts/jobs/ctx-reference",
-            "core-concepts/jobs/durability",
-            "core-concepts/jobs/limits",
-            "core-concepts/jobs/troubleshooting"
-          ]
-        },
-        "core-concepts/notifications/subscribing"
-      ]
-    },
-    {
-      "group": "Entity profiles",
-      "pages": [
-        "entity-profiles/overview",
-        "entity-profiles/defining-profiles",
-        "entity-profiles/metrics-and-views",
-        "entity-profiles/queries"
-      ]
-    },
-    {
-      "group": "Read and integrate",
-      "pages": [
-        "core-concepts/data-retrieval/getting-threads",
-        "core-concepts/mcp-integration",
-        "api-reference/overview",
-        "cli"
-      ]
-    },
-    {
-      "group": "Operate",
-      "pages": [
-        "things-to-know/access-levels",
-        "things-to-know/hash-chain",
-        "things-to-know/compliance",
-        "personal-ai-gateway",
-        "plans-and-limits",
-        "troubleshooting"
-      ]
+  "footer": {
+    "socials": {
+      "website": "https://threadify.dev",
+      "github": "https://github.com/ThreadifyDev"
     }
-  ],
-  "footerSocials": {
-    "website": "https://threadify.dev",
-    "github": "https://github.com/ThreadifyDev"
   },
   "search": {
     "prompt": "Ask me anything about Threadify..."
-  },
-  "api": {
-    "maintainOrder": true
   },
   "redirects": [
     {
