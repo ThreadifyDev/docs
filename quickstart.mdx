@@ -1,16 +1,87 @@
 ---
 title: Quick start
-description: Connect to your Engine, record two steps and see them in the dashboard.
+description: Set Threadify up with our agent, your own coding agent, or by hand.
 ---
 
-You'll record one customer onboarding, then see it in the dashboard.
+An agent can do the setup for you: it reads your repo, adds the steps and drafts your first rulebook. Use ours, bring your own, or [do it by hand](#set-up-by-hand).
 
-You need two things first:
+You need **an Engine**. Its address is in **Settings → Engine**. No Engine yet? [Run one](/self-hosting).
 
-- **Your Engine's address**, from **Settings → Engine**. No Engine yet? [Run one](/self-hosting).
-- **An API key**, from **Developer → API Keys**.
+## Set up with the Threadify agent
 
-## 1. Install
+Your Engine needs [the agent turned on](/personal-ai-gateway). It uses prepaid [AI credits](/plans-and-limits), or your own AI gateway.
+
+### 1. Install the CLI and sign in
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ThreadifyDev/cli/main/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+threadify login --url https://threadify.example.com
+```
+
+### 2. Point it at your repo
+
+```sh
+cd your-repo
+threadify agent "Help me instrument my first workflow"
+```
+
+It shows each change as a diff and asks before it writes anything or runs a command. Read each diff before you press `y`.
+
+### 3. Ask for a rule
+
+In the same session, say what can go wrong, in plain words:
+
+```text
+A workspace can be ready while the customer still can't log in. Draft a rulebook that catches it.
+```
+
+The rulebook is saved in your repo. To upload it as a draft, run `threadify rule sync`. [Publish it](/core-concepts/creating-rulebooks) when you're happy with it. Then [see your first run](#see-your-first-run).
+
+## Bring your own agent
+
+Already use Claude Code, Codex, Copilot or Cursor? Teach it Threadify with the CLI. You don't need Threadify AI credits.
+
+### 1. Install the skills
+
+[Install the CLI and sign in](#1-install-the-cli-and-sign-in), then run:
+
+```sh
+threadify skills install --agent all
+```
+
+To install them for one agent, replace `all` with `claude`, `codex`, `copilot` or `cursor`.
+
+### 2. Ask it to set Threadify up
+
+Open your agent in your repo and ask:
+
+```text
+Use the Threadify skills to record one workflow in this repo, then draft a rulebook for it.
+```
+
+Your agent uses the CLI to test and upload rulebooks, with your sign-in and permissions.
+
+<Note>
+Only need an assistant that answers questions about your runs? Connect it over [MCP](/core-concepts/mcp-integration). MCP is read-only: it can't change anything on your Engine.
+</Note>
+
+## See your first run
+
+The code your agent added reads your Engine's address and an API key from the environment. Create a key in **Developer → API Keys**, then run your app and go through the workflow once:
+
+```sh
+export THREADIFY_ENGINE_URL=https://threadify.example.com
+export THREADIFY_API_KEY=...
+```
+
+Open **Threads** in the dashboard to see each step. They can take a few seconds to appear.
+
+## Set up by hand
+
+Record one customer onboarding with an SDK. You need your Engine's address, and an API key from **Developer → API Keys**.
+
+### Install
 
 <CodeGroup>
 ```bash JavaScript
@@ -26,7 +97,7 @@ pip install threadify-sdk
 
 Go needs version 1.25 or later, and Python needs 3.10 or later.
 
-## 2. Connect
+### Connect
 
 <CodeGroup>
 ```javascript JavaScript
@@ -59,7 +130,7 @@ connection = await Threadify.connect(
 ```
 </CodeGroup>
 
-## 3. Record two steps
+### Record two steps
 
 Use an ID you already have as the **key**. Every step with the same key joins the same [thread](/core-concepts/threads), even from another service.
 
@@ -102,7 +173,7 @@ async with connection.step("workspace:acme", "workspace_provisioned") as ctx:
 
 If your code throws, the step is recorded as an error and the exception still reaches you.
 
-## 4. Finish
+### Finish
 
 <CodeGroup>
 ```javascript JavaScript
