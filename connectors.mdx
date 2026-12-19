@@ -10,14 +10,14 @@ Open **Connectors** in the dashboard to connect Threadify to your other systems.
 | **OpenTelemetry** | Turn spans from your services into steps with [`threadify-otel`](/opentelemetry) |
 | **Browser** | Record steps from a web app. You declare them in your code with the [browser SDK](/core-concepts/browser), so there's nothing to set up here |
 | **Providers** | Receive events and run actions through [Fused](#fused) or [Nango](#nango) |
-| **Inbound webhooks** | See, pause and resume the [webhook handlers](/core-concepts/webhooks) you've synced |
+| **Inbound webhooks** | See, pause and resume the [webhook handlers](/connectors/webhooks) you've synced |
 
 ## Fused
 
 Connecting a **Fused Engine App** (`/u/connectors/providers/fused`) unlocks both:
 
 1. **Outbound job calls (`ctx.fused`)**: Invoke any operation exposed by your Fused App from [hosted jobs](/core-concepts/hosted-jobs) (see [`ctx.fused` options](/core-concepts/jobs/ctx-reference#fused-call-options)) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
-2. **Inbound webhook streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress) straight into [`@threadify/webhooks`](/core-concepts/webhooks) handlers with typed `event.body` schemas from OpenAPI 3.1 `webhooks`.
+2. **Inbound webhook streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress) straight into [`@threadify/webhooks`](/connectors/webhooks) handlers with typed `event.body` schemas from OpenAPI 3.1 `webhooks`.
 
 ### Connecting a Fused App
 
@@ -99,6 +99,9 @@ export default webhook("nango-hubspot", {
   on: ["nango.forward"],
   handle(event) {
     const payload = event.body.payload as Record<string, unknown>;
+    // Nango sends every integration's events here, so skip the rest.
+    if (event.body.providerConfigKey !== "hubspot") return { skip: "not a HubSpot event" };
+    if (!payload.objectId) return { skip: "no objectId" };
     return {
       thread: { ref: "crm_account_id", value: String(payload.objectId) },
       step: "crm_account_updated",

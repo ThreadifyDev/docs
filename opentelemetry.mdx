@@ -234,7 +234,7 @@ span.set_attributes({
 | Span | Step (named after the rule's `step_name`, `threadify.step_name`, or normalized operation) |
 | Span event | [Sub-step](/core-concepts/tracking-workflows#sub-steps) |
 | Status `OK` or `UNSET` | `success` |
-| Status `ERROR` | `failed` |
+| Status `ERROR` | `error`, the same as an exception in the SDKs |
 
 ## Thread identity and completion
 

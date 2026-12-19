@@ -9,7 +9,8 @@ Inbound webhooks **never trigger jobs directly**—they contribute steps onto th
 
 ## Design rules
 
-- **Server-side filtering only (no client-side dropping):** `on` must list one or more exact `<service>.<event>` paths (wildcards like `*` are rejected). The Engine filters deliveries server-side to your subscribed events, and `handle(event)` **must** return a step contribution (returning `null` or `undefined` throws).
+- **Subscribe to exact events:** `on` lists one or more `<service>.<event>` paths. Wildcards like `*` are rejected, and your handler only receives the events it lists.
+- **Record a step, or skip with a reason:** `handle(event)` returns a step, or `{ skip: "why" }` for an event that isn't relevant. See [Skip an event](#skip-an-event).
 - **One handler, multiple related events:** Pass an array in `on` to handle related lifecycle events in one place with automatic TypeScript narrowing on `event.name` and `event.body`.
 - **Shaped context only:** Return explicit `context` fields instead of dumping raw provider payloads onto the ledger. Reserved ref prefixes (`threadify.` and `linkedThread:`) are rejected in `refs`.
 
@@ -24,9 +25,11 @@ export default webhook("okta-sso", {
   handle(event) {
     const workspaceId = String(event.body.profile?.workspaceId ?? "");
 
+    if (!workspaceId) return { skip: "no workspaceId in the Okta profile" };
+
     if (event.name === "okta.user.deactivated") {
       return {
-        thread: { ref: "workspace_id", value: workspaceId },
+        thread: { ref: "workspace_id", value: workspaceId, rulebook: "customer-onboarding" },
         step: "sso_disabled",
         status: "failed",
         context: { oktaUserId: event.body.id },
@@ -35,7 +38,7 @@ export default webhook("okta-sso", {
     }
 
     return {
-      thread: { ref: "workspace_id", value: workspaceId },
+      thread: { ref: "workspace_id", value: workspaceId, rulebook: "customer-onboarding" },
       step: "sso_configured",
       status: "success",
       context: {
@@ -49,6 +52,18 @@ export default webhook("okta-sso", {
 
 Combined with a rule like "SSO set up within 30 minutes of provisioning" (`after: { step: "workspace_provisioned", wait: "30m" }`), a dropped or late identity webhook is caught on the onboarding thread instead of by the customer.
 
+## Skip an event
+
+`on` can't always narrow events far enough. Okta sends `okta.user.activated` for every user, and Nango sends every integration's events as `nango.forward`. Return `{ skip: "why" }` for the ones you don't need:
+
+```ts
+if (event.body.providerConfigKey !== "hubspot") return { skip: "not a HubSpot event" };
+```
+
+A skip starts no thread and records no step. The Engine logs the handler, event and reason, and the delivery counts as handled, so it isn't retried. Keep personal data out of the reason.
+
+Returning `null` or `undefined` is an error, and so is an empty `thread.value`. Either one fails the delivery, and the provider may send it again. This stops a typo from losing events without anyone noticing.
+
 ## Thread resolution
 
 The optional `thread` field returned by `handle(event)` controls which thread receives the step:
@@ -57,7 +72,11 @@ The optional `thread` field returned by `handle(event)` controls which thread re
 | --- | --- |
 | `{ ref: "workspace_id", value: "acme", rulebook?, label? }` | Joins the latest **active** thread in the team where ref `workspace_id == "acme"` (regardless of its rulebook). If no active thread matches yet, starts a new **general** thread (or a thread governed by `rulebook` when specified). |
 | `{ key: "workspace:acme", rulebook?, label? }` | Joins or starts by `threadify.thread_key` (matching SDK `thread(key)` and OTel correlation). |
-| Omitted (or empty `value`) | Starts a new thread per delivery (optionally governed by `rulebook` and `label`). |
+| No `ref` or `key` | Starts a new thread per delivery (optionally governed by `rulebook` and `label`). |
+
+<Warning>
+  **Name the rulebook, even if your code usually starts the thread.** An event can arrive first, and then it starts the thread itself. Without `rulebook`, no rules check that thread. If your code later opens the same key with a rulebook, the call is refused, because a thread's rulebook can't change after it starts. `threadify webhook test` warns you when a handler leaves it out.
+</Warning>
 
 ## Editor autocomplete (`webhook-events.d.ts`)
 
@@ -78,10 +97,10 @@ threadify webhook test threadify/webhooks/okta-sso.webhook.ts \
   --payload '{"id":"00u1","profile":{"workspaceId":"acme","login":"admin@acme.com"}}'
 
 # Example output:
-# Webhook "okta-sso" (okta.user.activated) -> step "sso_configured" [success] (0ms)
-#   Thread match: workspace_id = acme
-#   Dry-run lookup: would join existing thread th_live_42 (rulebook: customer-onboarding, label: Onboarding: Acme)
-#   Stored context: {"login":"admin@acme.com","oktaUserId":"00u1"}
+# okta-sso: okta.user.activated would record step sso_configured (success, 0ms, nothing was sent)
+#   Thread    workspace_id=acme (new threads use rulebook customer-onboarding)
+#   Lookup    joins existing thread 3f9c1a20 (rulebook: customer-onboarding, label: Onboarding: Acme)
+#   Context   login=admin@acme.com, oktaUserId=00u1
 
 threadify webhook sync threadify/webhooks/okta-sso.webhook.ts --publish
 threadify webhook list

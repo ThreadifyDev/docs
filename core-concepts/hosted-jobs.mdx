@@ -58,7 +58,7 @@ export default job("open_incident", {
 - **`ctx.step`** checkpoints each call. If the run retries after `incident_opened` succeeded, the issue isn't created twice. Only these checkpoints appear on the thread, not the job itself.
 - **Errors** retry the run. Throw `NonRetryableError` to stop it instead.
 - **Jobs have their own versions,** so you can fix one without changing rulebooks that threads are already using.
-- **`refs`** attaches the Jira issue key to the thread. When Jira later sends a webhook carrying only that key, your [`@threadify/webhooks`](/core-concepts/webhooks) handler can put it back on the same thread.
+- **`refs`** attaches the Jira issue key to the thread. When Jira later sends a webhook carrying only that key, your [`@threadify/webhooks`](/connectors/webhooks) handler can put it back on the same thread.
 - **`ctx.http`, `ctx.fused`, `ctx.nango` and `ctx.secret`** are the hosted-only helpers. Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
 
 ## Test and ship with the CLI

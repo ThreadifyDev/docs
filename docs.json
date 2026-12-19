@@ -43,8 +43,13 @@
             "pages": [
               "opentelemetry",
               "core-concepts/browser",
-              "core-concepts/webhooks",
-              "connectors"
+              {
+                "group": "Connectors",
+                "pages": [
+                  "connectors",
+                  "connectors/webhooks"
+                ]
+              }
             ]
           }
         ]
@@ -255,6 +260,10 @@
     {
       "source": "/core-concepts/jobs/app-jobs",
       "destination": "/core-concepts/jobs/triggered-steps"
+    },
+    {
+      "source": "/core-concepts/webhooks",
+      "destination": "/connectors/webhooks"
     }
   ]
 }
