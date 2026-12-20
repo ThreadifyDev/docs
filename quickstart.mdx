@@ -68,6 +68,12 @@ Only need an assistant that answers questions about your runs? Connect it over [
 
 ## See your first run
 
+Publish the rulebook first. If your code names a rulebook that isn't published, its steps are refused and your code gets an error.
+
+```sh
+threadify rule sync --publish
+```
+
 The code your agent added reads your Engine's address and an API key from the environment. Create a key in **Developer → API Keys**, then run your app and go through the workflow once:
 
 ```sh
