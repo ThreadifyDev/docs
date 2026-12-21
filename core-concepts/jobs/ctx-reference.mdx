@@ -79,10 +79,10 @@ Hosted jobs running inside Threadify's QuickJS sandbox also expose:
 
 | Helper | Signature | Details |
 | --- | --- | --- |
+| `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Unified connector client that auto-routes to the team's connected [Fused](/connectors#fused) or [Nango](/connectors#nango) provider (pass `provider: "fused" \| "nango"` to override). Exposes `.fused` and `.nango` sub-clients. **Call it inside `ctx.step`.** |
 | `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
 | `ctx.fused` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Runs an operation on the team's connected [Fused App](/connectors#fused) with a deterministic `Idempotency-Key`. **Call it inside `ctx.step`.** |
 | `ctx.nango` | `(action, input, { providerConfigKey, connectionId, timeoutMs? })` | Runs a [Nango](/connectors#nango) action with the team's credentials and returns `{ ok, status, data }`. **Call it inside `ctx.step`.** |
-| `ctx.secret` | `(name) => string \| undefined` | Reads a team-scoped secret configured on the Engine. |
 
 Trigger-only steps call your service’s own clients and databases directly.
 

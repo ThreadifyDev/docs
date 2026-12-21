@@ -66,7 +66,7 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | `threadify rule setup` | `--dir .`, `--json` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, `.threadify/types/rulebook-profiles.d.ts`, and `tsconfig.json`. |
 | `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
 | `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
-| `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--until ISO`, `--against N`, `--limit 100`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads (optionally against version `N`) and warns on deprecated imports. |
+| `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--until ISO`, `--against N`, `--limit 100`, `--min-threads N`, `--strict`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads (optionally against version `N`) with chronological replay, minimum-thread and strict checks, and deprecated-import warnings. |
 | `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
 | `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports; previews active importers before narrowing/unsharing. |
 | `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--remove`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
@@ -184,7 +184,7 @@ threadify agent --auto "Add threadify.step_name spans to orders.ts"
 | `--auto` | `false` | Runs one clear task non-interactively: implies `--once --yes` and disables `ask_question`. |
 | `--json` | `false` | Emits structured JSON output (only valid with `--once` or `--auto`). |
 
-`threadify agent` uses a `5m` default `--timeout` (override with `--timeout`) and requires an Engine running with `--with-agent` (or an external `ai.agent.url`).
+`threadify agent` uses a `5m` default `--timeout` (override with `--timeout`) and requires an Engine running with `--with-agent`.
 
 ### Interactive slash commands
 
@@ -198,6 +198,31 @@ threadify agent --auto "Add threadify.step_name spans to orders.ts"
 | `/clear` | Deletes the current ephemeral session and starts a fresh one. |
 | `/help` | Displays available interactive commands. |
 | `/exit`, `/quit` | Ends the session and deletes ephemeral session state. |
+
+## Team Instructions (`threadify instructions`)
+
+Manage and run team-scoped [instructions](/instructions) (bounded headless agent investigations and reviews):
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify instructions list` | `--team <slug>`, `--json` | Lists team instructions visible to the caller. |
+| `threadify instructions get <slug-or-id>` | `--team <slug>`, `--json` | Fetches one instruction definition and metadata. |
+| `threadify instructions create` | `--name NAME`, `--slug`, `--description`, `--skill`, `--prompt TEXT \| --prompt-file PATH`, `--rulebook NAME ...`, `--filters JSON`, `--window-days N`, `--ref-key KEY`, `--trigger manual\|schedule\|event`, `--cron EXPR`, `--timezone TZ`, `--event EVENT`, `--max-runtime-sec N`, `--max-turns N`, `--max-cost-usd USD`, `--disabled`, `--team <slug>`, `--json` | Creates a new team instruction. |
+| `threadify instructions update <slug-or-id>` | Same fields as `create`, plus `--clear-rulebooks`, `--enabled true\|false`, `--team <slug>`, `--json` | Updates an existing instruction. |
+| `threadify instructions run <slug-or-id>` | `--team <slug>`, `--wait`, `--json` | Enqueues an instruction run (optionally waits for completion). |
+| `threadify instructions runs [slug-or-id]` | `--team <slug>`, `--status STATUS`, `--limit 20`, `--offset 0`, `--show-output`, `--json` | Lists instruction runs and optionally prints run outputs. |
+| `threadify instructions pause <slug-or-id>` | `--team <slug>`, `--json` | Pauses a scheduled or event-triggered instruction. |
+| `threadify instructions resume <slug-or-id>` | `--team <slug>`, `--json` | Resumes a paused instruction. |
+| `threadify instructions delete <slug-or-id>` | `--team <slug>`, `--yes`, `--json` | Deletes a team instruction. |
+
+## API Keys (`threadify api-keys`)
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify api-keys list` | `--json` | Lists accessible API keys. |
+| `threadify api-keys roles` | `--json` | Lists available roles for API key creation. |
+| `threadify api-keys create [name]` | `--name NAME`, `--ttl TTL \| --expires-in DAYS \| --expires-at DATE`, `--service-account ID_OR_NAME \| --new-service-account`, `--role ROLE`, `--team <slug>`, `--json` | Creates a personal or service-account API key. |
+| `threadify api-keys revoke <id>` | `--yes`, `--json` | Revokes an API key by ID. |
 
 ## Workspace, Ingestion, AI, GraphQL & Skills
 

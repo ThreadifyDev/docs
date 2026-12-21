@@ -7,14 +7,14 @@ The Engine includes an optional AI assistant that reads threads, explains runs, 
 
 ## Enable the assistant
 
-Start the Engine with `--with-agent` (or `THREADIFY_WITH_AGENT=true`). In Docker, pass `serve --with-agent` after the image name (or set `THREADIFY_WITH_AGENT=true` in `threadify.env`) and mount `/data` so `/data/agent` persists:
+Start the Engine with `--with-agent` (or `THREADIFY_WITH_AGENT=true`). In Docker, pass `serve --with-agent` after the image name (or set `THREADIFY_WITH_AGENT=true` in `threadify.env`). No persistent agent cache volume is required:
 
 ```sh
 threadify-engine serve --config ./config.yaml --with-agent
 ```
 
 - **Default license-backed gateway:** When `--with-agent` is enabled with no custom `ai.gateway.*` settings, the Engine automatically authenticates with your `license_key` and prepaid AI credits (default model `threadify-agent`).
-- **First start:** Downloads and verifies the pinned agent runtime into the cache directory; subsequent starts reuse it. If the assistant is unavailable, the rest of the Engine keeps running normally.
+- **In-process embedded runtime:** The Harnest Loop agent is compiled directly into `threadify-engine` and runs in-process with zero runtime downloads, cache directories, or subprocesses. If the assistant is unavailable, the rest of the Engine keeps running normally.
 - **Terminal workflow:** Once enabled on the Engine, run [`threadify agent`](/cli) from any local repository to inspect code/docs (Mermaid, BPMN, PDF), compile proposed `.rulebook.ts` files locally, and review `.patch` diffs.
 
 ## Gateway configuration
@@ -76,7 +76,7 @@ YAML values support `$VAR:default` expansion, and `THREADIFY_AI_GATEWAY_*` envir
 
 ### Live configuration (Dashboard & CLI)
 
-Admins can also configure, test, and update the bundled agent live without restarting the Engine via **Settings → AI** in the dashboard or the `threadify ai` CLI commands. Saved overrides are persisted in PostgreSQL (with bearer API keys and mTLS client keys encrypted at rest) and take precedence over `config.yaml` / environment defaults:
+Admins can also configure, test, and update the embedded agent live without restarting the Engine via **Settings → AI** in the dashboard or the `threadify ai` CLI commands. Saved overrides are persisted in PostgreSQL (with bearer API keys and mTLS client keys encrypted at rest), inline PEM certificates are parsed directly in memory without writing key files to disk, and changes hot-swap immediately while taking precedence over `config.yaml` / environment defaults:
 
 ```sh
 threadify ai status
@@ -93,34 +93,20 @@ threadify ai reset   # Clears saved DB overrides and falls back to config.yaml /
 Inside Docker, `127.0.0.1` refers to the container itself. Use a container-resolvable hostname to reach Ollama on the host, and use in-container paths for certs.
 </Note>
 
-## External server & air-gapped install
+## Offline & read-only deployments
 
-<CodeGroup>
-```yaml External agent server
-ai:
-  agent:
-    url: https://agent.example.com
+Because the Harnest Loop agent is compiled directly into `threadify-engine`, `--with-agent` works completely offline and on read-only containers out of the box—no preinstall step, runtime download, or writable cache directory is required:
+
+```sh
+threadify-engine serve --config ./config.yaml --with-agent
 ```
-```sh Air-gapped / pre-installed runtime
-# Online: pre-download runtime cache
-threadify-engine agent install-runtime --agent-cache-dir /var/lib/threadify/agent
 
-# Offline: install from the matching Engine release archive
-threadify-engine agent install-runtime \
-  --agent-cache-dir /var/lib/threadify/agent \
-  --agent-runtime-archive /path/to/runtime.tar.gz
-
-# Start Engine using the cache (or set THREADIFY_AGENT_CACHE_DIR)
-threadify-engine serve --config ./config.yaml --with-agent --agent-cache-dir /var/lib/threadify/agent
-```
-</CodeGroup>
-
-- **Startup conflict rules:** The Engine rejects conflicting configurations before opening databases or downloading files:
+- **Startup conflict rules:** The Engine rejects conflicting configurations before opening databases:
   - Do not combine `--with-agent` (or `THREADIFY_WITH_AGENT=true`) with `ai.enabled: false` (or `THREADIFY_AI_ENABLED=false`).
-  - Do not combine `--with-agent` with an external `ai.agent.url` / `THREADIFY_AGENT_URL`, or run `--with-agent` in `writer` mode (`--mode writer`).
+  - Do not run `--with-agent` in `writer` mode (`--mode writer`).
   - Do not combine `ai.gateway.auth: threadify_license` with `ai.gateway.api_key_env`.
-- **External server:** Configure model keys and certs on the agent server itself — the Engine never forwards them.
-- **Conversations:** Stored in memory and cleared on restart (saved rulebooks persist in Threadify). Use sticky sessions behind a load balancer.
+- **Conversations:** Persisted in the Engine's PostgreSQL database (`harnest_loop_sessions` and `harnest_loop_journals`). Pending interactive client-tool continuations belong to the instance serving that turn, so keep a conversation's requests routed to the same Engine (sticky sessions behind a load balancer).
+- **Live updates:** Changes saved in **Settings → AI** (including inline PEM certificates) hot-swap in memory with no restart or key files written to disk. For file-based `config.yaml` edits or disk key rotation, restart the Engine.
 
 ## Verify & troubleshoot
 
@@ -128,11 +114,11 @@ Run `threadify ai status` and `threadify ai test`, or open a thread in the dashb
 
 | Symptom | Check |
 | --- | --- |
-| No AI UI in dashboard | Started with `--with-agent` / `THREADIFY_WITH_AGENT=true` or `ai.agent.url` set, and `ai.enabled` is not `false` |
-| Startup config conflict | Check for `--with-agent` paired with `ai.enabled: false`, `ai.agent.url`, or `--mode writer`, or `auth: threadify_license` paired with `api_key_env` |
+| No AI UI in dashboard | Started with `--with-agent` / `THREADIFY_WITH_AGENT=true`, and `ai.enabled` is not `false` |
+| Startup config conflict | Check for `--with-agent` paired with `ai.enabled: false` or `--mode writer`, or `auth: threadify_license` paired with `api_key_env` |
 | Connection refused | Gateway host/port reachable from the Engine (check Docker networking) |
 | HTTP 404 | `base_url` ends at `/v1` without `/chat/completions` |
 | HTTP 401 / 403 | `api_key_env` / saved key value, client cert, gateway access policy, or prepaid license credits when using `threadify_license` |
 | TLS error | CA trust, hostname match, cert expiry, permissions, and cert/key pair |
 | Tool calls fail | Selected model supports OpenAI-compatible function calling |
-| Assistant unavailable | Runtime cache directory is writable; fix setup error and restart Engine |
+| Assistant unavailable | Inspect Engine logs and gateway configuration |

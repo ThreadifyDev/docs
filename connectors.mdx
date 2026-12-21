@@ -16,7 +16,7 @@ Open **Connectors** in the dashboard to connect Threadify to your other systems.
 
 Connecting a **Fused Engine App** (`/u/connectors/providers/fused`) unlocks both:
 
-1. **Outbound job calls (`ctx.fused`)**: Invoke any operation exposed by your Fused App from [hosted jobs](/core-concepts/hosted-jobs) (see [`ctx.fused` options](/core-concepts/jobs/ctx-reference#fused-call-options)) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
+1. **Outbound job calls (`ctx.connectors` / `ctx.fused`)**: Invoke any operation exposed by your Fused App (or auto-routed connector via unified `ctx.connectors(op, input?, opts?)`, with `.fused` and `.nango` sub-clients) from [hosted jobs](/core-concepts/hosted-jobs) (see [`ctx.fused` options](/core-concepts/jobs/ctx-reference#fused-call-options)) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
 2. **Inbound webhook streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress) straight into [`@threadify/webhooks`](/connectors/webhooks) handlers with typed `event.body` schemas from OpenAPI 3.1 `webhooks`.
 
 ### Connecting a Fused App

@@ -31,14 +31,18 @@ threadify login --url https://threadify.example.com
 # Create threadify/rulebooks/customer-onboarding.rulebook.ts
 threadify rule init customer-onboarding
 
-# Try it on the last week of threads
-threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --since 7d
+# Try it on the last week of threads (chronological replay)
+threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --since 7d --min-threads 10 --strict
 
 # Make it live
 threadify rule sync ./threadify/rulebooks/customer-onboarding.rulebook.ts --publish
 ```
 
 Then [attach it to a thread](/core-concepts/threads#attach-a-rulebook). Without `--publish`, `rule sync` uploads a draft. Commands to compare, pull, share and delete rulebooks are in the [CLI reference](/cli).
+
+`rule test` replays historical threads chronologically and reports `matched`, `evaluated`, `incomplete`, `errored`, and `truncated` counts alongside `newViolations` and `resolvedViolations`. Use `--min-threads N` and `--strict` in CI to catch empty or incomplete replays.
+
+Once a rulebook is live, its **Results** tab in the dashboard (and GraphQL `rulebookResults.coverage` / MCP `get_rulebook_results`) shows live per-rule evaluation coverage across every declared trigger: `INACTIVE_RULEBOOK`, `UNEXERCISED`, `EVALUATED_OK`, `DENIED`, `VIOLATED`, `ERROR`, `PENDING_ONLY`, and `INCOMPLETE`.
 
 <Note>
   These commands also install types for autocomplete in your editor. Run `threadify rule setup` to refresh them.
@@ -147,7 +151,7 @@ People are identified by context fields (`requestedBy`, `approver`) rather than 
 | Trigger | Runs when | What it can do |
 | --- | --- | --- |
 | `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation; reads [entity profile](/core-concepts/rulebook-rules#read-entity-profiles) metrics through `profiles` |
-| `on` (`$thread.started`) | The thread is created | `next(steps, { mode?, reason? })` sets the first expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` |
+| `on` (`$thread.started`) | The thread is created | `next(steps, { mode?, reason? })` sets the first expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` (records live coverage verdicts and violations) |
 | `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
 | `after` | A delay (`100ms`–`7d`) passes after thread start or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
 | `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerStep(name, input?)` |

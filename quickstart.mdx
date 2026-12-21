@@ -63,7 +63,7 @@ Use the Threadify skills to record one workflow in this repo, then draft a ruleb
 Your agent uses the CLI to test and upload rulebooks, with your sign-in and permissions.
 
 <Note>
-Only need an assistant that answers questions about your runs? Connect it over [MCP](/core-concepts/mcp-integration). MCP is read-only: it can't change anything on your Engine.
+Only need an assistant that answers questions about your runs? Connect it over [MCP](/core-concepts/mcp-integration). MCP investigation tools are read-only; `set_rulebook_summary` is the only metadata write tool (gated by `rulebook.update.*`).
 </Note>
 
 ## See your first run

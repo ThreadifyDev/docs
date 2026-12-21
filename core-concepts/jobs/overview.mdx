@@ -18,7 +18,7 @@ The dashboard and the `$job.completed` / `$job.failed` events call the last two 
 | **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerStep(name, input)` |
 | **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `triggeredStep(name, { run })`, passed to `connect` in `steps` | `job(name, { run })` from `@threadify/jobs`, shipped with `threadify job sync` |
 | **Runs in** | Your code, inline | Any connected instance of your service | Threadify's sandbox |
-| **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.http`, [Fused, Nango](/connectors), `ctx.secret` |
+| **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.connectors` (auto-routed to [Fused or Nango](/connectors)), `ctx.fused`, `ctx.nango`, `ctx.http` |
 | **If the process dies mid-way** | Nothing is reported (an `after` rule can catch the gap) | The run is already saved; another instance picks it up | The run resumes after an Engine restart |
 | **Retries** | Yours to do, with an [idempotency key](/core-concepts/tracking-workflows#idempotency) per attempt | Threadify: backoff, leases, timeout | Threadify: backoff, timeout |
 | **Records on the thread** | One step with its outcome, context and sub-steps | A step under its own name when the callback succeeds, plus any checkpoints | Only the checkpoints you wrap in `ctx.step` |

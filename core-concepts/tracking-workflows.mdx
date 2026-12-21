@@ -84,6 +84,25 @@ Reporting a step returns as soon as it's stored, before the verdict. To wait for
 
 Context is where the facts behind a decision belong: what a step looked up, found or did. A rule that needs "how was identity verified?" reads it from the step that verified it (`ctx.thread.step("identity_verified")?.context.method`), so the evidence and the decision sit together on the ledger. Use [references](/core-concepts/threads#references) for IDs instead.
 
+### Private context fields
+
+Pass the private flag when attaching sensitive context values that should be vaulted as `$tok:v1:` tokens before storage (configured with `THREADIFY_DATA_ENCRYPTION_KEY`):
+
+<CodeGroup>
+```javascript JavaScript
+ctx.addContext({ ssn: '123-45-6789' }, true);
+```
+```go Go
+step.AddPrivateContext(map[string]any{"ssn": "123-45-6789"})
+// Or: step.AddContext(map[string]any{"ssn": "123-45-6789"}, true)
+```
+```python Python
+ctx.add_context({"ssn": "123-45-6789"}, private=True)
+```
+</CodeGroup>
+
+Tokenized values are detokenized in-memory only for rules that read them, and stay sealed on MCP egress. Rulebooks can also drop or tokenize keys centrally via [`hooks.beforeStore`](/core-concepts/rulebook-rules#lifecycle-hooks).
+
 ## Failures and retries
 
 Use a business failure when the operation returns normally with an unsuccessful result. Unexpected errors propagate automatically.

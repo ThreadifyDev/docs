@@ -17,7 +17,38 @@ THREADIFY_BROWSER_ORIGINS=https://app.example.com
 3. Mint a grant from an authenticated backend route and connect in the browser:
 
 <CodeGroup>
-```javascript Backend (POST /v1/browser-tokens)
+```javascript Backend (Node SDK)
+const grant = await conn.createBrowserToken({
+  origin: 'https://app.example.com',
+  threadKeys: [`workspace:${workspaceId}`],
+  actions: ['startThread', 'recordThreadEvent', 'can', 'waitFor'],
+  ttlSeconds: 300,
+});
+// Or without a gRPC connection: Threadify.createBrowserToken(engineUrl, apiKey, options)
+// Return { token, expires_at } JSON to the browser
+```
+
+```python Backend (Python SDK)
+grant = await conn.create_browser_token(
+    "https://app.example.com",
+    thread_keys=[f"workspace:{workspace_id}"],
+    actions=["startThread", "recordThreadEvent", "can", "waitFor"],
+    ttl_seconds=300,
+)
+# Return grant.to_dict() ({"token": ..., "expires_at": ...}) as JSON
+```
+
+```go Backend (Go SDK)
+grant, err := conn.CreateBrowserToken(ctx, threadify.BrowserTokenOptions{
+	Origin:     "https://app.example.com",
+	ThreadKeys: []string{"workspace:" + workspaceID},
+	Actions:    []string{"startThread", "recordThreadEvent", "can", "waitFor"},
+	TTLSeconds: 300,
+})
+// Encode grant ({"token": "...", "expires_at": "..."}) as JSON
+```
+
+```javascript Backend (REST POST /v1/browser-tokens)
 // Authenticated route, e.g. GET /api/threadify/browser-token
 const res = await fetch(`${engineUrl}/v1/browser-tokens`, {
   method: 'POST',

@@ -63,6 +63,7 @@ Set your Engine's public URL, browser origin, database, and license via `config.
 | `server.host` | `SERVER_HOST` | Bind interface (default `0.0.0.0`). |
 | `server.port` | `SERVER_PORT` / `PORT` | Listen port (default `8081`). |
 | `security.signing_master_key` | `THREADIFY_SIGNING_MASTER_KEY` | Optional. Encrypts hybrid PQ signing key seeds at rest in PostgreSQL (AES-256-GCM). |
+| `security.data_encryption_key` | `THREADIFY_DATA_ENCRYPTION_KEY` | Optional. Vaults private and `tokenize(...)` step context values as stateless PQ SIV `$tok:v1:` tokens. |
 
 <CodeGroup>
 ```yaml config.yaml
@@ -82,6 +83,8 @@ postgres:
 security:
   # Optional: encrypt signing key seeds at rest
   # signing_master_key: "$THREADIFY_SIGNING_MASTER_KEY"
+  # Optional: vault private/tokenized step context fields as $tok:v1: tokens
+  # data_encryption_key: "$THREADIFY_DATA_ENCRYPTION_KEY"
 
 logging:
   level: info
@@ -94,6 +97,8 @@ THREADIFY_PUBLIC_URL=https://threadify.example.com
 THREADIFY_BROWSER_ORIGIN=https://threadify.example.com
 # Optional: encrypt signing key seeds at rest
 # THREADIFY_SIGNING_MASTER_KEY=your-32-byte-hex-key
+# Optional: vault private/tokenized step context fields as $tok:v1: tokens
+# THREADIFY_DATA_ENCRYPTION_KEY=your-encryption-key
 ```
 </CodeGroup>
 
@@ -125,14 +130,14 @@ In addition to core URL and database settings, you can tune runtime mode, gRPC S
 
 ## Keep your data
 
-Back up PostgreSQL as usual and persist the embedded JetStream directory (and optional AI agent cache):
+Back up PostgreSQL as usual and persist the embedded JetStream directory:
 
 | Deployment | Persistent paths |
 | --- | --- |
 | Binary | `data/jetstream` (beside the `threadify-engine` binary) |
-| Docker | Mount a persistent volume at `/data` — stores embedded JetStream in `/data/jetstream` (`NATS_STORE_DIR`) and the optional AI agent runtime cache in `/data/agent` (`THREADIFY_AGENT_CACHE_DIR`). |
+| Docker | Mount a persistent volume at `/data` — stores embedded JetStream in `/data/jetstream` (`NATS_STORE_DIR`). |
 
-If you set `THREADIFY_SIGNING_MASTER_KEY`, store it in your secret manager so the Engine can decrypt signing keys across restarts. See [Hash chain](/things-to-know/hash-chain) for verification details.
+If you set `THREADIFY_SIGNING_MASTER_KEY` or `THREADIFY_DATA_ENCRYPTION_KEY`, store them in your secret manager so the Engine can decrypt signing keys and tokenized step context across restarts. See [Hash chain](/things-to-know/hash-chain) for verification details.
 
 ## Replicas & external NATS
 

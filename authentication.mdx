@@ -23,7 +23,7 @@ Open your Engine URL in a browser and choose **Continue with email or SSO** or *
 
 ## Create an API key
 
-Open **Developer → API Keys** to create keys. For integrations, create a service account with the minimum required [role](/things-to-know/access-levels) and assign it to one team (which scopes the threads, rulebooks, and profiles its keys can access).
+Open **Developer → API Keys** to create keys, or manage them from the terminal with [`threadify api-keys`](/cli#api-keys-threadify-api-keys) (`list`, `roles`, `create`, `revoke`). For integrations, create a service account with the minimum required [role](/things-to-know/access-levels) and assign it to one team (which scopes the threads, rulebooks, and profiles its keys can access).
 
 Send the key in the `X-API-Key` HTTP header (or pass it when [connecting an SDK](/core-concepts/threads#connect-to-your-engine)):
 

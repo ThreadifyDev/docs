@@ -15,6 +15,8 @@ Export a default `rulebook(name, rules, options?)` containing one or more rules 
 | `options.imports` | `(string \| { name, version? })[]` | Up to 16 rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. Cross-team imports require the imported rulebook to be shared with the importing rulebook's owning team (`teams` or `engine`). |
 | `options.maxDuration` | `Duration` (`100ms`–`7d`) | Max active thread lifetime (e.g. `"30m"`, `"24h"`, `"7d"`). When exceeded, the Engine records a timeout violation and auto-closes the thread with status `"closed"`. |
 | `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](#step-scope-and-enums). |
+| `options.hooks` | `RulebookHooks` | Optional lifecycle hooks (`beforeStore`) run synchronously before rule evaluation and database persistence. Inherited monotonically across `imports`. See [Lifecycle hooks](#lifecycle-hooks). |
+| `options.summary` | `string \| RulebookProcessSummary` | Optional lightweight process summary describing requirements, rule translations, assumptions, and approved exceptions. |
 | `buildRule(name, options)` | `Rule` | Defines a single check with at least one trigger (`on`, `before`, or `after`). |
 | `options.description` | `string` | Plain-English summary shown in the dashboard and violation details. |
 | `options.severity` | `"critical" \| "major" \| "minor" \| "warning" \| "info"` | Default violation severity (defaults to `"major"`). |
@@ -254,6 +256,31 @@ export const reviewFailingAgents = buildRule("Agents with failing deploys need a
 - **Observe first:** profile-backed decisions run in observation mode by default (`RULES_PROFILE_DECISIONS=observe`). Would-be denials are recorded as `observed_denied`, but the step is allowed. Review them, then set `RULES_PROFILE_DECISIONS=enforce`. Ordinary rules enforce in both modes.
 - **When a read can't finish:** in enforce mode, if a profile read can't complete within its budget (250 ms by default), `can` returns `unavailable`, so don't act. A real zero is a count, not an error.
 - **Concurrency:** each `can` reads a consistent snapshot of committed activity. Two threads checking the same entity at the same moment can both see the same count, so a limit such as "at most 3" can be exceeded by simultaneous requests.
+
+## Lifecycle hooks
+
+Declare `hooks.beforeStore` on a rulebook to normalize, enrich, drop, or tokenize top-level step context fields synchronously **before** rule evaluation and database persistence. Hooks are inherited monotonically across `imports` (imported rulebooks run before team rulebooks).
+
+```ts
+export default rulebook("refunds", rules, {
+  hooks: {
+    beforeStore({ step, set, drop, tokenize }) {
+      if (typeof step.context.currency === "string") {
+        set("currency", step.context.currency.toUpperCase());
+      }
+      drop("card_cvv", "*_secret");
+      tokenize("customer_email", "ssn");
+    },
+  },
+});
+```
+
+| Helper | Behavior |
+| --- | --- |
+| `step` | Incoming step or `can()` attempt (`name`, `status`, mutable `context`, `actor`, `service`, `at`, `retries`). |
+| `set(key, value)` / `set(fields)` | Sets or merges normalized/enriched top-level context fields. |
+| `drop(...keys)` | Strips matching top-level keys (or `*`/`?` globs) before rule evaluation and storage. Always overrides `tokenize`. |
+| `tokenize(...keys)` | Vaults matching top-level keys (or `*`/`?` globs) as stateless PQ SIV `$tok:v1:` tokens before storage (requires `THREADIFY_DATA_ENCRYPTION_KEY`), detokenized in-memory only for rules whose AST reads them. Never decrypted over MCP egress. |
 
 ## Sandbox constraints
 
