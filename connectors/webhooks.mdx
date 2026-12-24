@@ -1,123 +1,105 @@
 ---
-title: Inbound webhooks
-description: Author provider-agnostic TypeScript webhook handlers (@threadify/webhooks) that route external events onto Threadify threads.
+title: "Inbound Event Triggers"
+description: "Subscribe hosted @threadify/jobs directly to inbound provider webhooks, Code/Docs connector events, and internal Engine activity events."
 ---
 
-Inbound webhook handlers are small, synchronous TypeScript files under `threadify/webhooks/*.webhook.ts` using `@threadify/webhooks`. They translate external provider webhook deliveries (from [Fused](/connectors#fused) and [Nango](/connectors#nango)) into structured Threadify thread steps.
+Inbound webhooks from [Fused](/connectors#fused) and [Nango](/connectors#nango), Code and Docs connector events, and internal Engine activity events all route directly into live **`@threadify/jobs`** files under `threadify/jobs/*.job.ts` declaring `on: [...]`.
 
-Inbound webhooks **never trigger jobs directly**—they contribute steps onto threads, and your [rulebooks](/core-concepts/creating-rulebooks) decide whether to record violations, close threads, or call `ctx.triggerStep(...)`.
-
-## Design rules
-
-- **Subscribe to exact events:** `on` lists one or more `<service>.<event>` paths. Wildcards like `*` are rejected, and your handler only receives the events it lists.
-- **Record a step, or skip with a reason:** `handle(event)` returns a step, or `{ skip: "why" }` for an event that isn't relevant. See [Skip an event](#skip-an-event).
-- **One handler, multiple related events:** Pass an array in `on` to handle related lifecycle events in one place with automatic TypeScript narrowing on `event.name` and `event.body`.
-- **Shaped context only:** Return explicit `context` fields instead of dumping raw provider payloads onto the ledger. Reserved ref prefixes (`threadify.` and `linkedThread:`) are rejected in `refs`.
-
-## Authoring a webhook handler
+## Example: inbound provider event job
 
 ```ts
-import { webhook } from "@threadify/webhooks";
+import { job, NonRetryableError } from "@threadify/jobs";
 
-export default webhook("okta-sso", {
-  description: "Put Okta SSO events on the workspace's onboarding thread",
-  on: ["okta.user.activated", "okta.user.deactivated"],
-  handle(event) {
-    const workspaceId = String(event.body.profile?.workspaceId ?? "");
-
-    if (!workspaceId) return { skip: "no workspaceId in the Okta profile" };
-
-    if (event.name === "okta.user.deactivated") {
-      return {
-        thread: { ref: "workspace_id", value: workspaceId, rulebook: "customer-onboarding" },
-        step: "sso_disabled",
-        status: "failed",
-        context: { oktaUserId: event.body.id },
-        refs: { okta_user_id: String(event.body.id ?? "") },
-      };
+export default job("stripe_disputes", {
+  description: "Record disputed charges and open an operations ticket",
+  on: ["stripe.charge.disputed"],
+  async run(ctx) {
+    const payload = (ctx.input.payload ?? {}) as Record<string, any>;
+    const chargeId = String(payload.id ?? "");
+    const orderId = String(payload.metadata?.order_id ?? "");
+    if (!chargeId || !orderId) {
+      throw new NonRetryableError("Missing charge ID or order_id");
     }
 
-    return {
-      thread: { ref: "workspace_id", value: workspaceId, rulebook: "customer-onboarding" },
-      step: "sso_configured",
-      status: "success",
-      context: {
-        oktaUserId: event.body.id,
-        login: event.body.profile?.login,
-      },
-    };
+    const existing = await ctx.findThread({ ref: "order_id", value: orderId });
+    const thread = existing ?? await ctx.startThread({
+      threadKey: `order:${orderId}`,
+      rulebook: "order-fulfillment",
+      label: `Order ${orderId}`,
+      refs: { order_id: orderId },
+    });
+
+    await ctx.recordStep("charge_disputed", {
+      threadId: thread.id,
+      status: "failed",
+      context: { chargeId, amount: payload.amount ?? null },
+    });
+
+    await ctx.step("open_dispute_ticket", async () => {
+      const res = await ctx.fused("createIssue", {
+        project: "OPS",
+        summary: `Review Stripe dispute for order ${orderId}`,
+      }, { idempotencyKey: `dispute-${chargeId}` });
+      if (!res.ok) throw new Error(`createIssue failed (${res.status})`);
+      return res.data;
+    });
   },
 });
 ```
 
-Combined with a rule like "SSO set up within 30 minutes of provisioning" (`after: { step: "workspace_provisioned", wait: "30m" }`), a dropped or late identity webhook is caught on the onboarding thread instead of by the customer.
+## Supported `on: [...]` events
 
-## Skip an event
+- **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused App.
+- **Nango events**: `nango.auth`, `nango.sync`, `nango.forward`, `nango.async_action`.
+- **Code & Docs connector events**: `code.push`, `code.pr_opened`, `code.pr_merged`, `docs.page_updated`, `docs.page_created`.
+- **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `instruction.completed`.
 
-`on` can't always narrow events far enough. Okta sends `okta.user.activated` for every user, and Nango sends every integration's events as `nango.forward`. Return `{ skip: "why" }` for the ones you don't need:
+### Scoping to a specific repository, document, or rulebook (`<event>:<target>`)
+
+Append `:<target>` (using the same target syntax as `@repo:` and `@doc:` mentions) to filter events **before** a job run is enqueued:
 
 ```ts
-if (event.body.providerConfigKey !== "hubspot") return { skip: "not a HubSpot event" };
+import { job } from "@threadify/jobs";
+
+export default job("sync_payments_runbook", {
+  on: [
+    "code.push:acme/payments:main",
+    "docs.page_updated:notion:ops:runbook-1",
+  ],
+  async run(ctx) {
+    return await ctx.step("record_change", async () => ({
+      event: ctx.input.event,
+      payload: ctx.input.payload,
+    }));
+  },
+});
 ```
 
-A skip starts no thread and records no step. The Engine logs the handler, event and reason, and the delivery counts as handled, so it isn't retried. Keep personal data out of the reason.
-
-Returning `null` or `undefined` is an error, and so is an empty `thread.value`. Either one fails the delivery, and the provider may send it again. This stops a typo from losing events without anyone noticing.
-
-## Thread resolution
-
-The optional `thread` field returned by `handle(event)` controls which thread receives the step:
-
-| `thread` shape | Behavior |
+| Event family | Scoped `<event>:<target>` examples |
 | --- | --- |
-| `{ ref: "workspace_id", value: "acme", rulebook?, label? }` | Joins the latest **active** thread in the team where ref `workspace_id == "acme"` (regardless of its rulebook). If no active thread matches yet, starts a new **general** thread (or a thread governed by `rulebook` when specified). |
-| `{ key: "workspace:acme", rulebook?, label? }` | Joins or starts by `threadify.thread_key` (matching SDK `thread(key)` and OTel correlation). |
-| No `ref` or `key` | Starts a new thread per delivery (optionally governed by `rulebook` and `label`). |
+| Code (`code.push`, `code.pr_opened`, `code.pr_merged`) | `code.push:owner/repo`, `code.push:owner/repo:branch`, `code.push:github:owner/repo:branch` |
+| Docs (`docs.page_updated`, `docs.page_created`) | `docs.page_updated:provider:spaceId`, `docs.page_updated:provider:spaceId:pageId` |
+| Threads & Rules (`rule.violated`, `step.failed`, `thread.timeout`, `thread.completed`) | `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
+| Instructions (`instruction.completed`) | `instruction.completed:weekly-drift-audit` |
 
-<Warning>
-  **Name the rulebook, even if your code usually starts the thread.** An event can arrive first, and then it starts the thread itself. Without `rulebook`, no rules check that thread. If your code later opens the same key with a rulebook, the call is refused, because a thread's rulebook can't change after it starts. `threadify webhook test` warns you when a handler leaves it out.
-</Warning>
+## Thread context on internal Engine events
 
-## Editor autocomplete (`webhook-events.d.ts`)
+When an internal thread-scoped Engine event (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `instruction.completed`) triggers a hosted job:
 
-Running `threadify webhook init` installs `.threadify/webhooks.d.ts` and pulls `.threadify/types/webhook-events.d.ts` from `GET /v1/webhooks/types`.
+- `ctx.thread` is populated as a **read-only** snapshot (`ctx.thread.id`, `ctx.thread.status`, `ctx.thread.rulebook`, `ctx.thread.refs`, `ctx.thread.steps`).
+- `ctx.input` includes `{ service: "internal", event, deliveryId, threadId, payload }` (and `payload.threadId` is also set).
+- `ctx.step(...)` checkpoints in job run storage without mutating the triggering thread or spawning child threads. Call `ctx.recordStep(...)` (on an active thread) or `ctx.startThread(...)` (for example, to open an escalation thread after a `max_duration` timeout closes the original thread) when you want to record steps onto a thread, and call `await ctx.linkThread(ctx.thread.id, { threadId: escalation.id })` to link the new thread back to the triggering thread.
 
-- The Engine merges webhook catalogs across all connected providers for your team into the provider-agnostic `WebhookEvents` interface.
-- When connected to a Fused App exporting OpenAPI 3.1 `webhooks`, `event.body` gets full typed properties and discriminated-union narrowing inside `if (event.name === "...")` branches.
+## Typed autocomplete & CLI workflow
 
-## Dry-run testing & deployment
-
-`threadify webhook test` compiles your `.webhook.ts` locally, executes it inside the Engine's QuickJS sandbox against a sample JSON payload, and runs a **read-only active-thread lookup** so you can see whether the event would join an existing thread or start a new one without mutating any data:
+Running `threadify job init` installs `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, and `.threadify/types/job-events.d.ts` (from GraphQL `jobEvents` / `GET /v1/jobs/events`).
 
 ```sh
-threadify webhook init okta-sso
-
-threadify webhook test threadify/webhooks/okta-sso.webhook.ts \
-  --event okta.user.activated \
-  --payload '{"id":"00u1","profile":{"workspaceId":"acme","login":"admin@acme.com"}}'
-
-# Example output:
-# okta-sso: okta.user.activated would record step sso_configured (success, 0ms, nothing was sent)
-#   Thread    workspace_id=acme (new threads use rulebook customer-onboarding)
-#   Lookup    joins existing thread 3f9c1a20 (rulebook: customer-onboarding, label: Onboarding: Acme)
-#   Context   login=admin@acme.com, oktaUserId=00u1
-
-threadify webhook sync threadify/webhooks/okta-sso.webhook.ts --publish
-threadify webhook list
+threadify job init stripe-disputes --on stripe.charge.disputed --provider fused
+threadify job test threadify/jobs/stripe-disputes.job.ts \
+  --event stripe.charge.disputed \
+  --input '{"service":"stripe","event":"charge.disputed","deliveryId":"evt_1","payload":{"id":"ch_1","metadata":{"order_id":"ord_123"}}}'
+threadify job sync threadify/jobs/stripe-disputes.job.ts --publish
 ```
 
-### CLI commands
-
-| Command | Purpose |
-| --- | --- |
-| `threadify webhook init [name]` | Scaffolds `threadify/webhooks/<name>.webhook.ts` and refreshes `.threadify/webhooks.d.ts` + `.threadify/types/webhook-events.d.ts`. |
-| `threadify webhook test <file>` | Dry-runs `handle(event)` with `--event <service.event>` and `--payload <json-or-@file>` (`--team` optional) and reports dry-run thread resolution. |
-| `threadify webhook diff [file \| a@1 a@2]` | Diffs local source against remote versions. |
-| `threadify webhook sync [file \| folder]` | Compiles via embedded `esbuild` and uploads a `draft` version (`--publish` promotes `live`). |
-| `threadify webhook publish <name> --version N` | Promotes a draft version to `live`. |
-| `threadify webhook pull [name]` | Downloads remote handlers locally. |
-| `threadify webhook list` | Lists synced handlers, statuses, subscribed events, and declared steps. |
-
-## Operations & emergency pause
-
-View all synced `@threadify/webhooks` handlers across providers on **Connectors → Inbound webhooks** (`/u/connectors/webhooks`). Administrators can pause or resume any live handler in one click without redeploying code.
+Manage live event-triggered jobs, version history, and rollbacks on **Jobs** (`/u/jobs`).

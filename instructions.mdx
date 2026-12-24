@@ -1,15 +1,15 @@
 ---
 title: Team instructions & proposals
-description: Run scheduled, event-driven, or manual headless agent investigations and review deduplicated proposals in your team Inbox.
+description: Run scheduled, event-driven, or manual headless agent investigations and review actionable proposals in Approvals.
 ---
 
-Team instructions are team-scoped playbooks executed as bounded headless runs by the Engine's [embedded agent](/personal-ai-gateway). Each run investigates live threads, rulebooks, coverage, jobs, or webhooks using a selected skill and emits deduplicated proposals into your team's **Inbox** for human review.
+Team instructions are team-scoped playbooks executed as bounded headless runs by the Engine's [embedded agent](/personal-ai-gateway). Each run investigates live threads, rulebooks, coverage, jobs, or webhooks using a selected skill, logs its outcome and summary in **Run history**, and adds an item to **Approvals** only when it emits an explicit actionable proposal for human review.
 
 Open **Instructions** (`/u/instructions`) in the dashboard to manage three tabbed views:
 
-- **Inbox** — Review open, accepted, and declined proposals with diffs, evidence thread IDs, and occurrence counts.
-- **Playbooks** — Create, edit, pause, resume, delete, or manually run team instructions.
-- **Runs** — Monitor execution history, attempt counts, status, errors, and structured run outputs.
+- **Playbooks & schedules** — Create, edit, pause, resume, delete, or manually run team instructions.
+- **Run history** — Monitor execution history, attempt counts, status, errors, and structured run outputs (including clean `no_action` runs).
+- **Approvals** — Review open, accepted, and dismissed proposals with diffs, evidence thread IDs, occurrence counts, and hover-reveal multi-select for bulk approving or dismissing items.
 
 <Note>
 Team instructions require the Engine to be started with `--with-agent` (see [AI assistant](/personal-ai-gateway)).
@@ -21,7 +21,29 @@ Team instructions require the Engine to be started with `--with-agent` (see [AI 
 | --- | --- | --- |
 | Manual | `manual` | Runs on demand from the dashboard, CLI (`--wait`), or `POST /v1/instructions/:id/run`. |
 | Scheduled | `schedule` | Runs on a cron expression (`scheduleCron`) evaluated in an IANA timezone (`timezone`, default `UTC`). |
-| Event | `event` | Runs when a matching lifecycle event fires (currently `job_recovery_exhausted`). |
+| Event | `event` | Runs when a matching Engine, connector, or external webhook event fires (`eventType`). |
+
+### Scoped event selectors (`<event>[:<target>]`)
+
+Event-triggered instructions accept either a bare event name (matches any tracked resource in the team) or `<event>:<target>` using the same target syntax as `@repo:`, `@doc:`, and `@job:` mentions:
+
+| Event family | Unscoped | Scoped `<event>:<target>` examples |
+| --- | --- | --- |
+| Code (`code.push`, `code.pr_opened`, `code.pr_merged`) | `code.push` | `code.push:acme/payments`, `code.push:acme/payments:main`, `code.push:github:acme/payments:main` |
+| Docs (`docs.page_updated`, `docs.page_created`) | `docs.page_updated` | `docs.page_updated:notion:ops`, `docs.page_updated:notion:ops:runbook-1` |
+| Jobs (`job.recovery_exhausted`, `job.completed`) | `job.recovery_exhausted` | `job.recovery_exhausted:sync_billing`, `job.completed:sync_billing` |
+| Threads & Rules (`thread.timeout`, `thread.completed`, `rule.violated`, `step.failed`) | `thread.timeout` | `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
+| External provider webhooks | `external.webhook` | `external.stripe.charge.disputed`, `external.stripe.*` |
+
+When `:<target>` is present on `eventType`, **trigger matching is decoupled from read context**: an instruction with `eventType: "code.push:acme/payments:main"` and prompt `"Compare @repo:acme/payments against @repo:acme/specs and @doc:notion:ops"` triggers *only* on pushes to `acme/payments` (`main`) while giving the agent read access to all mentioned repos and docs.
+
+### Repository & branch access (`@repo:`)
+
+Connected code repositories allow **all branches by default** when added under **Settings → Providers** and **Connectors → Code** (teams can optionally restrict a repository to specific branch(es) or path prefixes):
+
+- `@repo:acme/payments` — grants read-only access across **all allowed branches** of `acme/payments` (falling back to the default branch when `branch` is omitted, while letting the agent inspect any PR/push branch via `repo(branch: ...)`).
+- `@repo:acme/payments:feature/billing` — narrows read access to `feature/billing`.
+- `@repo:acme/payments:main` and `@repo:acme/payments:feature/billing` in the same prompt — grants read access to **both** branches so the agent can read and diff across them in one run.
 
 ## Configuration & budgets
 
@@ -36,13 +58,13 @@ Every instruction is scoped to one team and carries explicit safety limits:
 | `maxTurns` | `12` | Maximum agent tool/reasoning turns per run. |
 | `maxCostUsd` | `0.50` | Maximum estimated model cost ceiling per run (USD). |
 
-## Proposals & Inbox
+## Proposals & Approvals
 
-Findings emitted by instruction runs are deduplicated by fingerprint into **team proposals**:
+Only explicit actionable `threadify-proposal` findings emitted by instruction runs are deduplicated by fingerprint into **Approvals** — clean or informational runs (`no_action`) stay in **Run history** without creating approval items:
 
-- **Targets (`targetKind`):** `rulebook`, `job`, `webhook`, `code_patch`, or `investigation`.
+- **Targets (`targetKind`):** `rulebook`, `job`, `code_patch`, `doc_patch`, or `investigation`.
 - **Statuses (`status`):** `open`, `accepted`, or `declined`.
-- **Review actions:** Accept or decline a proposal via the **Inbox** or `POST /v1/instructions/proposals/:id/decide` with `{ action: "accept" | "decline", reason?, recordException? }`. Accepting a proposal with a validated `proposedSource` diff creates a new version of the target resource while preserving audit metadata (`decidedBy`, `decidedAt`, `decisionReason`, `resultVersion`).
+- **Review actions:** Accept or dismiss proposals individually or in bulk via **Approvals** (hover near the left edge of any open card to select multiple items), or via `POST /v1/instructions/proposals/:id/decide` with `{ action: "accept" | "decline", reason?, recordException? }`. Accepting a proposal with a validated `proposedSource` diff creates a new draft version of the target resource while preserving audit metadata (`decidedBy`, `decidedAt`, `decisionReason`, `resultVersion`).
 
 ## CLI commands
 
