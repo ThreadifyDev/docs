@@ -7,7 +7,7 @@ Keep each thread scoped to one run and link related threads, such as a release a
 
 ## Link a thread
 
-Call `linkThread` on the child thread with the parent's ID and an optional relationship label (defaults to `"parent"`; any short label like `"followup"` or `"related"` works):
+Call `linkThread` on the child thread with the parent's ID and an optional relationship label (defaults to `"parent"`; any short label like `"followup"` or `"related"` works). You can link distinct threads from your app SDKs, from hosted `@threadify/jobs` via `ctx.linkThread(...)`, or from the CLI:
 
 <CodeGroup>
 ```javascript JavaScript
@@ -25,7 +25,24 @@ err = deploy.LinkThread(ctx, release.ThreadID, "parent")
 deploy = await connection.thread(f"deploy:{service}-{version}")
 await deploy.link_thread(release.thread_id, "parent")
 ```
+```typescript Hosted job (@threadify/jobs)
+const escalation = await ctx.startThread({
+  threadKey: `escalation:${ctx.thread.id}`,
+  rulebook: "incident-escalation",
+  label: `Escalation for ${ctx.thread.id}`,
+});
+// Defaults relationship to "parent" and threadId to ctx.thread.id when omitted.
+await ctx.linkThread(ctx.thread.id, {
+  threadId: escalation.id,
+  relationship: "parent",
+});
+```
+```bash CLI
+threadify threads add-refs <child-thread-id> linkedThread:parent=<parent-thread-id>
+```
 </CodeGroup>
+
+Linking works even when the target thread is already closed (for example, linking a new escalation thread back to a timed-out parent thread). Both threads must belong to the same company and team scope, and self-links are rejected.
 
 ## Read a chain
 
@@ -55,6 +72,10 @@ for t in chain:
 - `maxDepth` accepts `1`–`10` (defaults to `3`).
 - Traversal goes downward only (parent → children), cycles are visited once, and new links appear within a few seconds.
 
+## Navigate linked threads in the Dashboard
+
+Whenever a thread has outgoing `linkedThread:*` refs (such as `parent`, `followup`, or `related`) or downward linked threads in its chain, the Thread Detail header displays a **Linked Threads** strip with clickable pills to jump directly between parent, related, and child threads.
+
 ## Use links in rules
 
 Rules can read linked threads too. `ctx.thread.parent()`, `ctx.thread.children(rulebook?)` and `ctx.thread.child(rulebook?)` load relatives lazily during a check (up to 16 lookups per evaluation), so a release rule can require every service deploy to finish:
@@ -77,9 +98,9 @@ export const allDeploysHealthy = buildRule("Every deploy in the release is healt
 
 See the [rule reference](/core-concepts/rulebook-rules#thread-and-step-api) for the full thread API.
 
-## SDK methods
+## SDK & job methods
 
-| Operation | JavaScript | Go | Python |
-| --- | --- | --- | --- |
-| Link child thread | `await child.linkThread(parentId, rel?)` | `child.LinkThread(ctx, parentID, rel)` | `await child.link_thread(parent_id, rel)` |
-| Read thread chain | `await conn.getThreadChain(rootId, maxDepth?)` | `conn.GetThreadChain(ctx, rootID, maxDepth)` | `await conn.get_thread_chain(root_id, max_depth=3)` |
+| Operation | JavaScript | Go | Python | Hosted Job |
+| --- | --- | --- | --- | --- |
+| Link child thread | `await child.linkThread(parentId, rel?)` | `child.LinkThread(ctx, parentID, rel)` | `await child.link_thread(parent_id, rel)` | `await ctx.linkThread(targetId, { threadId?, relationship? })` |
+| Read thread chain | `await conn.getThreadChain(rootId, maxDepth?)` | `conn.GetThreadChain(ctx, rootID, maxDepth)` | `await conn.get_thread_chain(root_id, max_depth=3)` | — |

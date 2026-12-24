@@ -85,7 +85,7 @@ first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 | --- | --- | --- | --- |
 | `id` | `ID` | `id` | Thread ID |
 | `status` | `Status` | `status` | `active`, `completed`, `closed`, `failed`, or `cancelled` |
-| `rulebookName`, `rulebookVersion` | `RulebookName`, `RulebookVersion` | `rulebook_name`, `rulebook_version` | Rulebook name and version, if any |
+| `rulebookName`, `rulebookVersion` | `RulebookName`, `RulebookVersion` | `rulebook_name`, `rulebook_version` | Primary rulebook name and version, if any (GraphQL `thread.rulebooks` and `threadComparisonFlow.rulebooks` also expose all mid-flight attached rulebooks with stage attribution) |
 | `refs` | `Refs` | `refs` | Attached external references |
 | `startedAt`, `completedAt` | `StartedAt`, `CompletedAt` | `started_at`, `completed_at` | ISO 8601 timestamps |
 | `ownerId` | `OwnerID` | `owner_id` | Creating user or service account |

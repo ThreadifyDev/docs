@@ -68,11 +68,11 @@ export default rulebook(
     buildRule("Deleted everywhere within 7 days", {
       after: { step: "deletion_requested", wait: "7d" },
       severity: "critical",
-      check({ thread, violate, triggerStep }) {
+      check({ thread, violate, triggerJob }) {
         const left = SYSTEMS.filter((s) => !thread.succeeded(`deleted_from_${s}`));
         if (left.length > 0) {
           violate(`Not deleted from ${left.join(", ")} after 7 days`);
-          triggerStep("escalate_deletion", { systems: left.join(",") });
+          triggerJob("escalate_deletion", { systems: left.join(",") });
         }
       },
     }),
@@ -128,17 +128,17 @@ Use `$`-prefixed thread events in `on` to react to thread lifecycle transitions:
 | `"$thread.*"` | The thread ended in any terminal status (`trigger === "thread_end"`, inspect `thread.status`). Does **not** fire on start. |
 
 - Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["welcome_sent", "$thread.completed"]`.
-- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerStep(...)` to start a [job](/core-concepts/jobs/overview), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
+- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerJob(...)` for a [hosted job](/core-concepts/hosted-jobs) or `ctx.triggerStep(...)` for a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
 
 ### Job events
 
-A rule can queue a [trigger-only step in your service](/core-concepts/jobs/triggered-steps) or a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerStep(name, input)`. Use `on` with a `$job.*` event to inspect the final outcome in `ctx.job`.
+A rule can queue a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerJob(name, input)` or a [trigger-only step in your service](/core-concepts/jobs/triggered-steps) with `ctx.triggerStep(name, input)`. Use `on` with a `$job.*` or scoped `$job.<name>.*` event to inspect the final outcome in `ctx.job`.
 
 | Event | When it runs |
 | --- | --- |
-| `"$job.completed"` | Every step in the job succeeded. |
-| `"$job.failed"` | The run timed out, exhausted its retries or ended with a non-retryable failure. |
-| `"$job.*"` | Either terminal outcome (check `ctx.job.status`). |
+| `"$job.completed"` / `"$job.<name>.completed"` | Every step in the job succeeded (unscoped for any triggered job/step, or scoped to `<name>` with exact match or `*`/`?` glob such as `"$job.notify_*.completed"`). |
+| `"$job.failed"` / `"$job.<name>.failed"` | The run timed out, exhausted its retries, or ended with a non-retryable failure. |
+| `"$job.*"` / `"$job.<name>.*"` | Either terminal outcome (check `ctx.job.status`). |
 
 ## Step scope and enums
 
@@ -172,7 +172,9 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects) and records a coalesced denial on the thread. **`before` rules only.** |
 | `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Declares what the next step should be (`mode`: `threadify.GUIDED` default or `threadify.STRICT`). Cleared automatically when a matching step succeeds; re-running the same rule replaces its prior expectation. Allowed in `on` (step, `$thread.started`, `$job.*`), `after`, and `before` rules; disallowed in terminal `$thread.*` rules. |
 | `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step) and `after` rules only** (invalid in `before`, `$thread.*`, and `$job.*`). Combinable with `violate()`. |
-| `triggerStep(name, input?)` | `<W extends KnownJobName>(W, JobInputFor<W>?) => void` | Queues a registered SDK step or [hosted job](/core-concepts/hosted-jobs) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$job.*` rules; disallowed in `before` rules. A shared rule's `triggerStep` call for the owning team's job is skipped on an importer's thread because the owning team isn't on the thread. `threadify rule setup` generates `.threadify/types/rulebook-jobs.d.ts` for job name autocomplete. |
+| `attachRulebook(name, opts?)` | `(string, { reason? }) => void` | Attaches a published rulebook (`"name"`, `"name:version"`, or `"name@version"`) to the active thread mid-flight. Allowed in `on` (step, `$thread.started`, `$job.*`) and `after` rules; disallowed in `before` and terminal `$thread.*` rules. Idempotent when already attached at a compatible version. |
+| `triggerJob(name, input?)` | `<W extends KnownJobName>(W, JobInputFor<W>?) => void` | Queues a Threadify-[hosted job](/core-concepts/hosted-jobs) (`@threadify/jobs`) strictly (no fallback to app steps) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$job.*` rules; disallowed in `before` rules. A shared rule's `triggerJob` call for the owning team's job is skipped on an importer's thread. `threadify rule setup` generates `ThreadifyJobs` in `.threadify/types/rulebook-jobs.d.ts` for autocomplete. |
+| `triggerStep(name, input?)` | `<S extends KnownAppStepName>(S, AppStepInputFor<S>?) => void` | Queues a [trigger-only step](/core-concepts/jobs/triggered-steps) registered in your application service strictly (no fallback to hosted jobs) on both passing and violating paths. Allowed in `on` (step), `after`, `$thread.*`, and `$job.*` rules; disallowed in `before` rules. `threadify rule setup` generates `ThreadifyAppSteps` in `.threadify/types/rulebook-jobs.d.ts` for autocomplete. |
 
 ## Thread and step API
 

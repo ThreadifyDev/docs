@@ -227,10 +227,57 @@ async with thread.step("workspace_provisioned", wait_for=True) as ctx:
 | `'customer-onboarding'` | The latest `live` version when the thread is created, pinned for the thread's life |
 | `'customer-onboarding:2'` | Version `2` |
 
-- **Set at creation only:** You can't add a rulebook to an existing thread, and resuming with a different rulebook or version is rejected. To check a run that started without one, start it under a new thread key.
+- **Preserved on resume:** Resuming an existing thread via `connection.thread(key, { rulebook })` keeps its stored primary rulebook and rejects conflicting `rulebook` options so typos never silently stack workflows. To layer additional rulebooks (or attach the first rulebook to an active thread that started without one), use [mid-flight attachment](#attach-a-rulebook-mid-flight).
 - **Every step is judged:** Rules run as each step lands. Request [synchronous validation](/core-concepts/execution-waits#after-reporting-the-outcome) to wait for the verdict and get an error if a rule is violated; otherwise the step is flagged and you can [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` (see [When a step breaks a rule](/core-concepts/creating-rulebooks#when-a-step-breaks-a-rule)).
 - **Before actions you can't undo:** Rules on recorded steps catch problems after the fact. Call [`can`](/core-concepts/execution-waits) first to stop them before they happen.
 - **Other entry points:** [A step by key](#record-one-step-by-key) takes `rulebook` in its `thread` defaults, the CLI takes `threadify threads resolve --rulebook`, and OpenTelemetry spans set [`threadify.rulebook`](/opentelemetry).
+
+### Attach a rulebook mid-flight
+
+When a compliance or regional workflow only becomes known part-way through execution (for example, once `billing_address_captured` reveals `country === "DE"`), attach additional published rulebooks to the active thread—from your application SDK, inside a rulebook check, from a hosted job, or via the CLI/REST API. You can also attach a rulebook mid-flight to an active thread that started without one.
+
+<CodeGroup>
+```javascript JavaScript
+// From an application service
+await thread.attachRulebook('eu-gdpr', {
+  reason: 'Billing address country is DE',
+});
+
+// Or declaratively inside a @threadify/rules check
+buildRule('Attach EU GDPR rules for EEA billing addresses', {
+  on: 'billing_address_captured',
+  check({ step, attachRulebook }) {
+    if (step?.context.country === 'DE') {
+      attachRulebook('eu-gdpr', { reason: 'Billing country is DE' });
+    }
+  },
+});
+```
+```go Go
+_, err := thread.AttachRulebook(ctx, "eu-gdpr", "Billing address country is DE")
+if err != nil {
+    return err
+}
+```
+```python Python
+await thread.attach_rulebook("eu-gdpr", reason="Billing address country is DE")
+```
+```sh CLI
+threadify threads attach-rulebook --id THREAD_ID --rulebook eu-gdpr --reason "Billing address country is DE"
+```
+```bash REST
+curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/rulebooks \
+  -H "X-API-Key: $THREADIFY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"rulebook":"eu-gdpr","reason":"Billing address country is DE"}'
+```
+</CodeGroup>
+
+- **Append-only and version-pinned:** Pass `'eu-gdpr'` to pin the current `live` version at attach time, or `'eu-gdpr:2'` / `'eu-gdpr@2'` to pin version `2`. Re-attaching the same rulebook at a compatible version is a no-op; a conflicting version is rejected (`409 attach_conflict`). Attaching to a completed or deleted thread is rejected (`409` / `404`).
+- **Forward evaluation with full history:** Newly attached rules govern every subsequent `can`, step, `$job.*`, `$thread.*`, and `after` timer while still reading all earlier steps via `thread.step(...)` and `thread.steps`. Promoting an initially ungoverned thread automatically backfills prior recorded steps so newly attached rules see full history. Step-triggered `after` timers on a rulebook attached by an `on: "<step>"` rule arm immediately for that step.
+- **Step scope unioning & hook safety:** When multiple attached root rulebooks declare strict `steps` allowlists, their allowed step scopes union together while unlisted steps remain denied. Attaching a rulebook whose `beforeStore` hook drops a context key read by an already-attached rulebook is rejected (`409 hook_conflict`).
+- **Permissions & cross-team sharing:** Requires `thread.write` and access to a rulebook owned by or shared with the caller's team. Attaching another team's shared rulebook never grants thread visibility back to that rulebook's owning team.
+- **Stage attribution:** GraphQL `thread.rulebooks`, `threadComparisonFlow.rulebooks`, MCP `threads`, `threadify threads get`, and the Thread UI header and execution timeline record which rulebooks started with the thread (`stage: "start"`) and which attached mid-flight (`stage: "midflight"`, `attachedAtStep`, `attachedAtStepIndex`, `attachedBy`, `reason`). Filtering threads by `rulebookName` matches both primary and mid-flight attached rulebooks.
 
 ## Record one step by key
 

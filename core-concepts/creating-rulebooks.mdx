@@ -128,10 +128,10 @@ export default rulebook(
       description: "Page on-call if nobody approves within 4 hours.",
       after: { step: "deploy_requested", wait: "4h" },
       severity: "warning",
-      check({ thread, violate, triggerStep }) {
+      check({ thread, violate, triggerJob }) {
         if (!thread.succeeded("change_approved")) {
           violate("Release has waited 4 hours for approval.");
-          triggerStep("page_on_call", { release: thread.refs.release });
+          triggerJob("page_on_call", { release: thread.refs.release });
         }
       },
     }),
@@ -140,7 +140,7 @@ export default rulebook(
 );
 ```
 
-Register [`rollback_deploy` in your service](/core-concepts/jobs/durability#timeouts-retries-and-non-retryable-errors) and publish `page_on_call` as a [hosted job](/core-concepts/hosted-jobs) before using this example. A rule queues each action by its registered name.
+Register [`rollback_deploy` in your service](/core-concepts/jobs/durability#timeouts-retries-and-non-retryable-errors) (dispatched with `ctx.triggerStep`) and publish `page_on_call` as a [hosted job](/core-concepts/hosted-jobs) (dispatched with `ctx.triggerJob`) before using this example.
 
 Inside a rule, `thread.step("deploy_requested")` reads the latest recorded request. In application code, [`thread.step(name, callback)`](/core-concepts/tracking-workflows) runs and records new work.
 
@@ -151,11 +151,11 @@ People are identified by context fields (`requestedBy`, `approver`) rather than 
 | Trigger | Runs when | What it can do |
 | --- | --- | --- |
 | `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation; reads [entity profile](/core-concepts/rulebook-rules#read-entity-profiles) metrics through `profiles` |
-| `on` (`$thread.started`) | The thread is created | `next(steps, { mode?, reason? })` sets the first expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `violate(...)` (records live coverage verdicts and violations) |
-| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
-| `after` | A delay (`100ms`–`7d`) passes after thread start or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `closeThread(reason?, { status? })`, `triggerStep(name, input?)` |
-| `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerStep(name, input?)` |
-| `on` (`$job.*`) | A [job](/core-concepts/jobs/overview) triggered on the thread finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `triggerStep(name, input?)` |
+| `on` (`$thread.started`) | The thread is created (or a rulebook is attached mid-flight) | `next(steps, { mode?, reason? })` sets expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `attachRulebook(name, { reason? })`; `violate(...)` |
+| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `after` | A delay (`100ms`–`7d`) passes after thread start (or attach) or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `on` (`$job.*`) | A [job](/core-concepts/jobs/overview) triggered on the thread finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`, or scoped `"$job.<name>.completed"`, `"$job.<name>.failed"`, `"$job.<name>.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
 | `steps` (rulebook option) | Before any step enters the thread or runs `can` | Restricts allowed steps (`threadify.ALL`, `threadify.DECLARED`, or a glob list), drops noisy steps (`ignore` / `onUnknown: threadify.IGNORE`), or rejects unlisted steps (`onUnknown: threadify.DENY`) |
 | `maxDuration` (rulebook option) | The thread stays active longer than `100ms`–`7d` | The Engine records a timeout violation and closes the thread as `"closed"` |
 
@@ -224,7 +224,7 @@ async with thread.step("deploy_requested", wait_for=True) as ctx:
 | `'production-changes:2'` | Pins to version `2`. |
 | Omitted on resume | Reuses the thread's stored rulebook version. |
 
-Active threads keep their pinned version after newer versions are published. Passing a different rulebook or version when resuming a thread is rejected.
+Active threads keep their pinned version after newer versions are published. Passing a different rulebook or version when resuming a thread via `connection.thread(key, { rulebook })` is rejected; to layer an additional rulebook (or promote an initially ungoverned thread) once runtime context such as region or tier is known, call [`thread.attachRulebook(...)` or `attachRulebook(...)` inside a rule](/core-concepts/threads#attach-a-rulebook-mid-flight).
 
 ### When a step breaks a rule
 
@@ -235,8 +235,8 @@ Active threads keep their pinned version after newer versions are published. Pas
 ## Versions, sharing and team ownership
 
 - **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote it to `testing` or `live` in **Rulebooks**, through the API, or with `--publish`). Active threads stay pinned to the version they started on.
-- **Shared rules:** Pass `{ imports: ["change-management", "security-baseline@3"] }` to `rulebook(...)` to reuse rules across processes. Cross-team imports need the imported rulebook to be shared (`teams`, or admin-only `engine`; the default is `private`). Sharing grants read-only access for imports and backtesting only: it never grants thread visibility or changes who acts, and a shared rule's `ctx.triggerStep` calls for the owning team's jobs are skipped on importers' threads.
+- **Shared rules:** Pass `{ imports: ["change-management", "security-baseline@3"] }` to `rulebook(...)` to reuse rules across processes, or attach a shared rulebook mid-flight via `attachRulebook(...)` / `POST /v1/threads/:id/rulebooks`. Cross-team imports and mid-flight attachments need the target rulebook to be shared (`teams`, or admin-only `engine`; the default is `private`). Sharing grants read-only access for imports, mid-flight attachment, and backtesting only: it never grants thread visibility back to the shared rulebook's owning team or changes who acts, and a shared rule's `ctx.triggerJob` / `ctx.triggerStep` calls for the owning team's jobs or app steps are skipped on importers' threads.
 - **Deprecation and unsharing:** Owners (or admins) can deprecate a rulebook (`threadify rule deprecate` or the dashboard) with a notice and optional date before unsharing. Unsharing, or narrowing sharing, blocks new threads and publishing for teams that lost access until they remove the import. Threads already running finish cleanly.
 - **Delete protection:** A rulebook (or version) can't be deleted while an active importer (`live`, `testing`, or `draft`) still imports it (`409 rulebook_has_importers`). Remove the imports first.
 - **Team scope:** Non-admins sync into their own team; admins default to **Default** unless they pass `--team <slug>`.
-- **Moving teams:** Threads inherit both the starting service's team and the rulebook's team. Admins can reassign a rulebook with **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
+- **Moving teams:** Threads inherit the starting service's team and (for same-team rulebooks) the primary rulebook's team; attaching another team's shared rulebook mid-flight does not add that team to thread visibility. Admins can reassign a rulebook with **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
