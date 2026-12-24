@@ -10,7 +10,7 @@ Every Engine serves a GraphQL API at `POST /graphql` (authenticated via `X-API-K
 curl https://threadify.example.com/graphql \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"query":"{ thread(id: \"THREAD_ID\") { id status rulebookName hashChainVerified } }"}'
+  -d '{"query":"{ thread(id: \"THREAD_ID\") { id status rulebookName rulebooks { rulebookName rulebookVersion stage attachedAtStep } hashChainVerified } }"}'
 ```
 ```bash Introspect schema (curl)
 curl https://threadify.example.com/graphql \

@@ -103,50 +103,38 @@ Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto
 
 ## Hosted Jobs (`threadify job`)
 
-For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), register the callback with the SDK at startup. The CLI syncs hosted job files. A rulebook uses `ctx.triggerStep(name, input)` for both.
+For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), register the callback with the SDK at startup and call `ctx.triggerStep(name, input)` from a rule. The CLI syncs Threadify-hosted job files (`@threadify/jobs`), which rules invoke with `ctx.triggerJob(name, input)`.
 
-Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and installs `.threadify/jobs.d.ts` plus `.threadify/types/fused-operations.d.ts` (when a [Fused App](/connectors#fused) is connected) and refreshes `.threadify/types/rulebook-jobs.d.ts`.
+Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and installs `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, `.threadify/types/job-events.d.ts`, and `.threadify/types/rulebook-jobs.d.ts`.
 
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
-| `threadify job init [name]` | `--provider nango\|fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` (HTTP starter by default, or Nango/Fused connector starter with `--provider`) and installs job + Fused operation types (Fused types are skipped for `--provider nango`). Omit `<name>` to refresh types in-place. |
-| `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, and `tsconfig.json`. |
+| `threadify job init [name]` | `--on EVENT[:TARGET],...`, `--provider nango\|fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` (pass `--on` for an inbound event-triggered job, optionally scoped like `code.push:org/repo:main`, and/or `--provider` for a Nango/Fused connector starter) and installs job, Fused operation, and connected provider event types. Omit `<name>` to refresh types in-place. |
+| `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, `.threadify/types/job-events.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, and `tsconfig.json`. |
 | `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |
 | `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against remote version, or two remote versions. |
-| `threadify job test <file>` | `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file-or-json>`, `--live-fused`, `--json` | Dry-runs the job in QuickJS; simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
+| `threadify job test <file>` | `--event NAME`, `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file-or-json>`, `--live-fused`, `--json` | Dry-runs the job in QuickJS (pass `--event` for inbound event jobs); simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
 | `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
-| `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft job version to `live`. |
+| `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft or prior job version to `live`. |
 | `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
-| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerStep` → job → step edges and warnings. |
-
-## Inbound Webhooks (`threadify webhook`)
-
-Compiles TypeScript inbound webhook handlers (`@threadify/webhooks`) locally and installs `.threadify/webhooks.d.ts` plus provider-agnostic `.threadify/types/webhook-events.d.ts` (from `GET /v1/webhooks/types`).
-
-| Command | Key Flags | Behavior |
-| --- | --- | --- |
-| `threadify webhook init [name]` | `--dir threadify/webhooks`, `--team <slug>`, `--json` | Scaffolds `<name>.webhook.ts` and refreshes `@threadify/webhooks` + connected provider event types. Omit `<name>` to refresh types in-place. |
-| `threadify webhook pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads webhook handler(s) from the Engine. |
-| `threadify webhook diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against remote version, or two remote versions. |
-| `threadify webhook test <file>` | `--event <service.event>`, `--payload <json-or-@file>`, `--team <slug>`, `--json` | Executes `handle(event)` in QuickJS and performs a read-only active-thread lookup (`join_existing` vs `start_new`). |
-| `threadify webhook sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.webhook.ts` file(s) (`draft` unless `--publish`). |
-| `threadify webhook publish <name>` | `--version N`, `--json` | Promotes an existing draft webhook version to `live`. |
-| `threadify webhook list` | `--team <slug>`, `--json` | Lists synced webhook handlers, status (`live`/`draft`/`paused`), subscribed events, and declared steps. |
+| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerJob` / `ctx.triggerStep` → job → step / `$job.<name>.<status>` edges and warnings (including `wrong_trigger_kind`). |
 
 ## Threads (`threadify threads`)
 
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
 | `threadify threads resolve` | `--thread-key KEY`, `--label`, `--rulebook`, `--role`, `--refs JSON`, `--tags JSON` | Creates or resumes a thread by application key. |
-| `threadify threads get` | `--id ID` | Returns thread details and steps. |
+| `threadify threads get` | `--id ID` | Returns thread details, attached rulebooks (with stage attribution such as `from <step>`), and steps. |
 | `threadify threads list` | `--status`, `--limit 50`, `--offset 0` | Lists threads (`active`, `completed`, `closed`, `failed`, `cancelled`). |
 | `threadify threads find` | `--ref-value VAL`, `--ref-key KEY`, `--limit`, `--offset` | Finds all threads matching an external ref. |
 | `threadify threads add-refs` | `--id ID`, `--refs JSON` | Attaches external key/value refs to a thread. |
+| `threadify threads attach-rulebook` | `--id ID`, `--rulebook NAME[:VERSION]`, `--reason TEXT` | Attaches a published rulebook to an active thread mid-flight. |
 | `threadify threads close` | `--id ID`, `--status completed\|cancelled`, `--reason TEXT` | Ends an active thread. |
 | `threadify threads verify` | `--id ID` | Verifies SHA3-256 chain + hybrid PQ (`Ed25519 + ML-DSA-65`) seal; exits non-zero on failure. |
 | `threadify threads delete` | `--id ID ...` or filters or `--all`; `--include-running`, `--dry-run`, `--yes` | Hard-deletes matching threads. Filters: `--rulebook`, `--version`, `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`, `--after`, `--completed-before`, `--completed-after`, `--team`. |
 
 ```sh
+threadify threads attach-rulebook --id THREAD_ID --rulebook eu-gdpr --reason "Billing country is DE"
 threadify threads verify --id THREAD_ID
 threadify threads delete --rulebook customer-onboarding --before 2026-01-01T00:00:00Z --dry-run
 threadify threads delete --rulebook customer-onboarding --before 2026-01-01T00:00:00Z --yes
@@ -207,7 +195,7 @@ Manage and run team-scoped [instructions](/instructions) (bounded headless agent
 | --- | --- | --- |
 | `threadify instructions list` | `--team <slug>`, `--json` | Lists team instructions visible to the caller. |
 | `threadify instructions get <slug-or-id>` | `--team <slug>`, `--json` | Fetches one instruction definition and metadata. |
-| `threadify instructions create` | `--name NAME`, `--slug`, `--description`, `--skill`, `--prompt TEXT \| --prompt-file PATH`, `--rulebook NAME ...`, `--filters JSON`, `--window-days N`, `--ref-key KEY`, `--trigger manual\|schedule\|event`, `--cron EXPR`, `--timezone TZ`, `--event EVENT`, `--max-runtime-sec N`, `--max-turns N`, `--max-cost-usd USD`, `--disabled`, `--team <slug>`, `--json` | Creates a new team instruction. |
+| `threadify instructions create` | `--name NAME`, `--slug`, `--description`, `--skill`, `--prompt TEXT \| --prompt-file PATH`, `--rulebook NAME ...`, `--filters JSON`, `--window-days N`, `--ref-key KEY`, `--trigger manual\|schedule\|event`, `--cron EXPR`, `--timezone TZ`, `--event EVENT[:TARGET]`, `--max-runtime-sec N`, `--max-turns N`, `--max-cost-usd USD`, `--disabled`, `--team <slug>`, `--json` | Creates a new team instruction (`--event` accepts scoped selectors like `code.push:org/repo:main` or `docs.page_updated:notion:space:page`). |
 | `threadify instructions update <slug-or-id>` | Same fields as `create`, plus `--clear-rulebooks`, `--enabled true\|false`, `--team <slug>`, `--json` | Updates an existing instruction. |
 | `threadify instructions run <slug-or-id>` | `--team <slug>`, `--wait`, `--json` | Enqueues an instruction run (optionally waits for completion). |
 | `threadify instructions runs [slug-or-id]` | `--team <slug>`, `--status STATUS`, `--limit 20`, `--offset 0`, `--show-output`, `--json` | Lists instruction runs and optionally prints run outputs. |
