@@ -5,11 +5,11 @@ description: Diagnose skipped triggers, offline workers, retries and registratio
 
 ## Run is marked `skipped`
 
-Check the name in `ctx.triggerStep(name, input)` against the registrations in the triggering thread’s team.
+Check both the **method** and the **name** against the registrations in the triggering thread’s team — `ctx.triggerJob` only dispatches hosted jobs, and `ctx.triggerStep` only dispatches app-registered trigger-only steps (there is no cross-kind fallback):
 
-- For a [trigger-only step](/core-concepts/jobs/triggered-steps), connect the service at least once with the step in `steps` (JavaScript or Python) or `WithSteps` (Go). Defining the function alone leaves it unregistered.
-- For a [hosted job](/core-concepts/hosted-jobs), publish a live version with `threadify job sync --publish`.
-- Check the CLI warnings from `threadify rule test` or `threadify rule sync` for unknown names.
+- For a [hosted job](/core-concepts/hosted-jobs), call `ctx.triggerJob(name, input)` and publish a live version with `threadify job sync --publish`.
+- For a [trigger-only step](/core-concepts/jobs/triggered-steps), call `ctx.triggerStep(name, input)` and connect the service at least once with the step in `steps` (JavaScript or Python) or `WithSteps` (Go). Defining the function alone leaves it unregistered.
+- Check the CLI warnings from `threadify rule test`, `threadify rule sync`, or `threadify job graph` for unknown names or mismatched trigger kinds (`wrong_trigger_kind`).
 
 ## A trigger-only step stays `queued`
 

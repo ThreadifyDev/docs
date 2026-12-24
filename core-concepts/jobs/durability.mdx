@@ -10,7 +10,7 @@ Regular steps aren't covered: your code runs them and reports them once, so retr
 ## Guaranteed by Threadify
 
 - **One run per trigger event.** A trigger is persisted once, before anything runs, keyed by `(company, job_name, trigger_event_id)`.
-- **Automatic retries until completion or exhaustion.** Retryable failures use exponential backoff (default: 5 attempts, 5 s doubling up to 5 min). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` on the triggering thread so a rule can escalate.
+- **Automatic retries until completion or exhaustion.** Retryable failures use exponential backoff (default: 5 attempts, 5 s doubling up to 5 min). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` (matching `$job.<name>.failed`, `$job.failed`, and `$job.*`) on the triggering thread so a rule can escalate.
 - **Saved results replay on retry.** If a worker disconnects after a successful checkpoint, the next worker reuses its result. This covers the registered SDK step and each explicit `ctx.step`.
 - **Full audit trail on the thread.** Every step and the run's outcome (including return value or error) are recorded with the job name, version, run ID, and triggering rule.
 - **Fenced leases.** Every attempt carries a unique lease token. A stalled worker whose lease expired cannot overwrite steps or outcomes after another instance takes over.
@@ -18,7 +18,7 @@ Regular steps aren't covered: your code runs them and reports them once, so retr
 ## Not guaranteed (your responsibility)
 
 - **Exactly-once side effects.** If a process crashes *after* calling an external API or committing a DB write but *before* the checkpoint saves, that step will run again on retry. Every step must be safe to repeat: see [Writing safe steps](#writing-safe-steps).
-- **Ordering between different jobs.** Multiple triggered jobs may execute concurrently. When order matters, enforce it in the rulebook by reacting to `$job.completed`.
+- **Ordering between different jobs.** Multiple triggered jobs may execute concurrently. When order matters, enforce it in the rulebook by reacting to `$job.<name>.completed` (or `$job.completed`).
 
 ## Timeouts, retries, and non-retryable errors
 

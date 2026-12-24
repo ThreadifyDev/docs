@@ -1,19 +1,61 @@
 ---
 title: Hosted jobs
-description: Run a fix inside Threadify when a rule fires, with retries and saved progress.
+description: Run work inside Threadify from an event or a rule, with retries and saved progress.
 ---
 
-A hosted job is a fix that runs inside Threadify when a rule asks for it, even if your app is down. Use one to page on-call, open an incident or call an API through [Fused, Nango](/connectors) or HTTP.
+A hosted job runs inside Threadify when a subscribed event arrives or a rule requests it, even if your app is down. Use one to page on-call, open an incident or call an API through [Fused, Nango](/connectors) or HTTP.
 
 If the work needs your own code or database, use a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Compare the two](/core-concepts/jobs/overview#how-they-differ).
 
-## How a run works
+## Subscribe directly to an event
 
-1. A rule calls `ctx.triggerStep("open_incident", { workspaceId })` (see [Trigger from a rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome)).
+A live job can subscribe to an inbound provider event or an internal Engine event
+using `on` (including scoped `<event>:<target>` selectors such as `"code.push:acme/payments:main"`
+or `"rule.violated:customer-onboarding"` — see [Inbound Event Triggers](/connectors/webhooks)).
+No rulebook or webhook handler is required. The Engine wraps the event
+as `{ service, event, deliveryId, payload }` in `ctx.input` (plus `threadId`, `payload.threadId`,
+and a read-only `ctx.thread` snapshot for thread-scoped Engine events such as `rule.violated`,
+`step.failed`, `thread.completed`, `thread.timeout`, and `instruction.completed`). Event-triggered
+jobs save `ctx.step` checkpoints on the run without mutating the triggering thread; call
+`ctx.recordStep(...)`, `ctx.startThread(...)`, or `ctx.linkThread(...)` explicitly when you want to write steps onto a thread or link a follow-up thread back to the source thread.
+
+This example assumes the event payload has a dispute ID and the connected Fused App
+exposes `createIssue`. Check both names and the input fields for your App.
+The Agent can discover them with `fused_operations`.
+
+```ts
+import { job, NonRetryableError } from "@threadify/jobs";
+
+export default job("flag_dispute", {
+  on: ["stripe.charge.disputed"],
+  async run(ctx) {
+    const payload = ctx.input.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+        typeof payload.id !== "string" || !payload.id) {
+      throw new NonRetryableError("Missing dispute ID");
+    }
+    const disputeId = payload.id;
+    return await ctx.step("open_dispute_issue", async () => {
+      const res = await ctx.fused("createIssue", {
+        project: "OPS", summary: "Review dispute " + disputeId,
+      }, { idempotencyKey: "dispute-" + disputeId });
+      if (!res.ok) throw new Error("createIssue failed (" + res.status + ")");
+      return { opened: true };
+    });
+  },
+});
+```
+
+To test without creating an issue, use `test_job_draft` with `triggerType: "event"`,
+an example event envelope in `input` and `mockFused: { createIssue: { status: 201 } }`.
+
+## How a rule-triggered run works
+
+1. A rule calls `ctx.triggerJob("open_incident", { workspaceId })` (see [Trigger from a rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome)).
 2. The trigger is saved with the ruling, so it can't be lost.
 3. The Engine's job runner runs `threadify/jobs/open_incident.job.ts` in a bounded QuickJS sandbox.
 4. Every side effect runs inside `ctx.step(...)`, which checkpoints its result on the thread ledger with a deterministic `Idempotency-Key`. On retry or Engine restart, finished steps replay from the ledger without calling out again.
-5. When the run finishes for good, the Engine records `$job.completed` or `$job.failed` on the thread for rules to judge.
+5. When the run finishes for good, the Engine evaluates matching `$job.open_incident.completed` / `$job.open_incident.failed` (and unscoped `$job.completed` / `$job.failed` / `$job.*`) rules on the thread.
 
 ## Write a hosted job
 
@@ -57,7 +99,7 @@ export default job("open_incident", {
 - **`ctx.step`** checkpoints each call. If the run retries after `incident_opened` succeeded, the issue isn't created twice. Only these checkpoints appear on the thread, not the job itself.
 - **Errors** retry the run. Throw `NonRetryableError` to stop it instead.
 - **Jobs have their own versions,** so you can fix one without changing rulebooks that threads are already using.
-- **`refs`** attaches the Jira issue key to the thread. When Jira later sends a webhook carrying only that key, your [`@threadify/webhooks`](/connectors/webhooks) handler can put it back on the same thread.
+- **`refs`** attaches the Jira issue key to the thread. When Jira later sends an event carrying only that key, an inbound event-triggered job (`on: [...]`) can rejoin the same thread with `ctx.findThread({ ref: "jira_issue", value: ... })`. To link two distinct threads together (for example, an escalation thread pointing to a timed-out parent thread), call `await ctx.linkThread(targetThreadId, { threadId?, relationship? })`.
 - **`ctx.connectors`, `ctx.http`, `ctx.fused`, and `ctx.nango`** are the hosted-only helpers (`ctx.connectors` auto-routes to Fused or Nango, with `.fused` and `.nango` sub-clients). Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
 
 ## Test and ship with the CLI
@@ -70,6 +112,6 @@ export default job("open_incident", {
 | `threadify job sync [file \| folder]` | Compiles locally with embedded `esbuild` and uploads a `draft` version (`--publish` promotes it to `live`; `--team <slug>` scopes it for admins). |
 | `threadify job publish <name> --version N` | Promotes an existing draft version to `live`. |
 | `threadify job runs [name]` | Shows run history (`--thread-id`, `--status`, `--limit`). |
-| `threadify job graph` | Shows rulebook → rule → `ctx.triggerStep` → job → step edges and flags unreferenced jobs. |
+| `threadify job graph` | Shows rulebook → rule → `ctx.triggerJob` / `ctx.triggerStep` → job → step / `$job.<name>.<status>` edges and flags unreferenced or mismatched-kind triggers. |
 
 Dry runs simulate Nango calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango` or `liveNango: true` (see [Connectors](/connectors#job-actions)).

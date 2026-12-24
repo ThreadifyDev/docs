@@ -1,13 +1,13 @@
 ---
 title: Steps, trigger-only steps and hosted jobs
-description: Choose between a step your code runs, one a rule runs in your service, and a job a rule runs in Threadify.
+description: Choose between a step your code runs, one a rule runs in your service, and a hosted job started by a rule or event.
 ---
 
 There are three ways to run work on a thread. They differ in who decides when it runs, and where:
 
 - **[Regular step](/core-concepts/tracking-workflows):** your code decides, and it runs in your code.
 - **[Trigger-only step](/core-concepts/jobs/triggered-steps):** a rule decides, and it runs in your service. Threadify saves it and retries if it fails.
-- **[Hosted job](/core-concepts/hosted-jobs):** a rule decides, and it runs in Threadify, even when your app is down.
+- **[Hosted job](/core-concepts/hosted-jobs):** a rule or an event starts it in Threadify, even when your app is down.
 
 The dashboard and the `$job.completed` / `$job.failed` events call the last two **jobs**.
 
@@ -15,7 +15,7 @@ The dashboard and the `$job.completed` / `$job.failed` events call the last two 
 
 | | Regular step | Trigger-only step | Hosted job |
 |---|---|---|---|
-| **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerStep(name, input)` |
+| **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerJob(name, input)` or a subscribed `on` event arrives |
 | **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `triggeredStep(name, { run })`, passed to `connect` in `steps` | `job(name, { run })` from `@threadify/jobs`, shipped with `threadify job sync` |
 | **Runs in** | Your code, inline | Any connected instance of your service | Threadify's sandbox |
 | **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.connectors` (auto-routed to [Fused or Nango](/connectors)), `ctx.fused`, `ctx.nango`, `ctx.http` |
@@ -43,9 +43,14 @@ The three often work together. In the example below, a new customer's workspace 
 
 ## Trigger from a rule and judge the outcome
 
-`ctx.triggerStep(name, input)` works in `on` (step), `after`, `$thread.*` and `$job.*` rules, on passing and violating paths alike. It can't be called from `before` rules. The Engine saves the trigger with the ruling.
+Rules dispatch work explicitly by where it runs:
 
-When the run finishes, `$job.completed` or `$job.failed` rules can inspect `ctx.job`. In this example, register `workspace_provisioned` in your service. Its name matches the step the rule checks. A failed run triggers the hosted `open_incident` job.
+- **`ctx.triggerStep(name, input)`** queues a **trigger-only step registered in your application service**.
+- **`ctx.triggerJob(name, input)`** queues a **Threadify-hosted `@threadify/jobs` job**.
+
+Both work in `on` (step), `after`, `$thread.*`, and `$job.*` rules, on passing and violating paths alike, and cannot be called from `before` rules. Each is strict — `triggerStep` only dispatches app steps and `triggerJob` only dispatches hosted jobs (no silent fallback). The Engine saves every trigger with the ruling.
+
+When a run finishes, `$job.<name>.completed` / `$job.<name>.failed` / `$job.<name>.*` (or unscoped `$job.completed` / `$job.failed` / `$job.*`) rules inspect `ctx.job`. In this example, register `workspace_provisioned` in your service (`triggerStep`) and publish `open_incident` as a hosted job (`triggerJob`).
 
 ```ts
 import { rulebook, buildRule } from "@threadify/rules";
@@ -60,19 +65,17 @@ export default rulebook("customer-onboarding", [
     },
   }),
   buildRule("Escalate a failed retry", {
-    on: "$job.failed",
+    on: "$job.workspace_provisioned.failed",
     severity: "critical",
-    check({ job, thread, violate, triggerStep }) {
-      if (job?.name === "workspace_provisioned") {
-        violate(`Provisioning retry failed after ${job.attempts} attempts: ${job.error}`);
-        triggerStep("open_incident", { workspaceId: thread.refs.workspace_id });
-      }
+    check({ job, thread, violate, triggerJob }) {
+      violate(`Provisioning retry failed after ${job.attempts} attempts: ${job.error}`);
+      triggerJob("open_incident", { workspaceId: thread.refs.workspace_id });
     },
   }),
   buildRule("A finished retry must leave a working workspace", {
-    on: "$job.completed",
-    check({ job, thread, violate }) {
-      if (job?.name === "workspace_provisioned" && !thread.succeeded("workspace_provisioned")) {
+    on: "$job.workspace_provisioned.completed",
+    check({ thread, violate }) {
+      if (!thread.succeeded("workspace_provisioned")) {
         violate("Retry completed but the workspace still isn't provisioned.");
       }
     },
@@ -80,10 +83,10 @@ export default rulebook("customer-onboarding", [
 ]);
 ```
 
-- **Autocomplete:** `threadify rule setup`, `threadify job init` and `threadify job sync` generate `.threadify/types/rulebook-jobs.d.ts`, so job names and inputs autocomplete in `ctx.triggerStep(...)`.
-- **Only rules trigger jobs.** Inbound webhooks add steps to threads, and jobs can't trigger other jobs directly. To chain jobs, record a step or react to `$job.completed` / `$job.failed` in a rule.
-- **Shared rules:** a shared rule's `ctx.triggerStep` call for the owning team's job is skipped on importers' threads.
-- **Unknown names:** a trigger for a job that isn't registered is recorded as `skipped` (see [Troubleshooting jobs](/core-concepts/jobs/troubleshooting)).
+- **Autocomplete:** `threadify rule setup`, `threadify job init`, and `threadify job sync` generate `.threadify/types/rulebook-jobs.d.ts` with separate `ThreadifyJobs` (hosted jobs for `ctx.triggerJob`) and `ThreadifyAppSteps` (app steps for `ctx.triggerStep`) interfaces.
+- **Hosted jobs can also [subscribe directly to events](/core-concepts/hosted-jobs#subscribe-directly-to-an-event)** with `on`. To chain rule-triggered work, record a step or react to `$job.<name>.completed` / `$job.<name>.failed` in a rule.
+- **Shared rules:** a shared rule's `ctx.triggerJob` / `ctx.triggerStep` call for the owning team's job or app step is skipped on importers' threads.
+- **Unknown or mismatched names:** triggering a name that isn't registered for that target kind (`hosted` vs `app`) is recorded as `skipped` (see [Troubleshooting jobs](/core-concepts/jobs/troubleshooting)).
 
 ## Next steps
 

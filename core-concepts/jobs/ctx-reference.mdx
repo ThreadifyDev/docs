@@ -15,7 +15,7 @@ A [trigger-only step](/core-concepts/jobs/triggered-steps) gets the rule’s inp
 | Mark a retryable error | `ctx.error(text)` | `ctx.error(text)` | `ctx.Error(text)` |
 | Save an additional checkpoint | `await ctx.step(name, fn)` | `await ctx.step(name, fn)` | `ctx.Step(name, fn)` |
 
-Outcome methods set the result locally. Return from the callback after a rejection to stop further work. A rule sees the final run outcome in `ctx.job` on `$job.completed` or `$job.failed`.
+Outcome methods set the result locally. Return from the callback after a rejection to stop further work. A rule sees the final run outcome in `ctx.job` on `$job.<name>.completed` / `$job.<name>.failed` (or unscoped `$job.completed` / `$job.failed` / `$job.*`).
 
 <Note>
   This page covers the `ctx` of **triggered runs** (trigger-only steps and hosted jobs). In a **regular step**, `ctx` is the step's own report, and `ctx.step(name, fn)` adds a sub-step to it instead of saving a checkpoint. See [Record steps](/core-concepts/tracking-workflows#sub-steps) and [how the three kinds differ](/core-concepts/jobs/overview#how-they-differ).
@@ -27,9 +27,9 @@ The following properties are available in the JavaScript SDK and hosted jobs.
 
 | Property | Description |
 |---|---|
-| `ctx.input` | Deeply frozen JSON object passed from `ctx.triggerStep(name, input)`. |
-| `ctx.trigger` | Metadata about the rule evaluation that triggered this run: `{ rulebook, rulebookVersion, rule, triggerType, eventId, stepName? }`. |
-| `ctx.thread` | **Read-only** snapshot of the triggering thread: `id`, `rulebook`, `status`, `startedAt`, `parentId`, `refs`, `tags`, `steps`, plus helpers `step(name)`, `stepsNamed(name)`, `has(name)`, and `succeeded(name)`. |
+| `ctx.input` | Frozen input passed to `ctx.triggerJob(name, input)` (hosted jobs) or `ctx.triggerStep(name, input)` (app steps). For an [event subscription](/core-concepts/hosted-jobs#subscribe-directly-to-an-event), this is `{ service, event, deliveryId, payload }` (plus top-level `threadId` and `payload.threadId` on thread-scoped Engine events). Read the provider/event body from `ctx.input.payload`. |
+| `ctx.trigger` | Run metadata. For subscribed events, `triggerType` is `"event"` and `rule` holds the qualified event key. `{ rulebook, rulebookVersion, rule, triggerType, eventId, stepName? }`. |
+| `ctx.thread` | **Read-only** snapshot (`id`, `rulebook`, `status`, `startedAt`, `parentId`, `refs`, `tags`, `steps`, plus `step(name)`, `stepsNamed(name)`, `has(name)`, and `succeeded(name)`). Populated for rule-triggered runs and for thread-scoped Engine events (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `instruction.completed`); empty for threadless external webhooks until you call `ctx.startThread(...)`. |
 | `ctx.step(name, fn, opts?)` | Runs `fn`, checkpoints the JSON return value, and records a step on the thread ledger. On retry, finished steps replay their checkpointed value without running `fn` again. |
 | `ctx.run` | Execution metadata: `{ id, attempt, version }`. (`ctx.runId` is also provided as an alias for `ctx.run.id`.) |
 
@@ -55,7 +55,7 @@ const workspace = await ctx.step(
 
 ## Returning a run result
 
-The Engine saves a trigger-only callback’s JSON return value as the run output. A hosted job returns it from `run(ctx)`. In either case a `$job.completed` rule can read `ctx.job.output`.
+The Engine saves a trigger-only callback’s JSON return value as the run output. A hosted job returns it from `run(ctx)`. In either case a `$job.<name>.completed` (or `$job.completed`) rule can read `ctx.job.output`.
 
 ```ts
 import { triggeredStep } from "@threadify/sdk";
@@ -83,6 +83,12 @@ Hosted jobs running inside Threadify's QuickJS sandbox also expose:
 | `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
 | `ctx.fused` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Runs an operation on the team's connected [Fused App](/connectors#fused) with a deterministic `Idempotency-Key`. **Call it inside `ctx.step`.** |
 | `ctx.nango` | `(action, input, { providerConfigKey, connectionId, timeoutMs? })` | Runs a [Nango](/connectors#nango) action with the team's credentials and returns `{ ok, status, data }`. **Call it inside `ctx.step`.** |
+| `ctx.findThread` | `({ ref, value }) => Promise<JobFindThreadResult \| null>` | Looks up an existing thread in the same company and team by business ref (`ref` and `value`). May be called directly in `run(ctx)` or inside `ctx.step`. |
+| `ctx.startThread` | `(opts?) => Promise<JobStartThreadResult>` | Starts (or joins by `threadKey`) a thread from a hosted job (`threadKey`, `rulebook`, `label`, `refs`, `tags`). Reserved prefixes (`threadify.*`, `linkedThread:*`) are rejected in `refs`; use `ctx.linkThread` to link threads. |
+| `ctx.recordStep` | `(stepName, opts?) => Promise<JobRecordStepResult>` | Records a step on an active thread (`threadId` defaults to `ctx.thread.id`; `status`, `context`, `refs`, `idempotencyKey`). |
+| `ctx.attachRulebook` | `(threadId, rulebook, opts?) => Promise<JobAttachRulebookResult>` | Attaches a published rulebook (`"name"`, `"name:version"`, or `"name@version"`) mid-flight to an active thread (`opts.reason` records why it was attached). |
+| `ctx.closeThread` | `(threadId, opts?) => Promise<JobCloseThreadResult>` | Closes an active thread (`status`: `"completed"` \| `"cancelled"`, optional `reason`). |
+| `ctx.linkThread` | `(targetThreadId, opts?) => Promise<JobLinkThreadResult>` | Links an active source thread (`opts.threadId`, defaulting to `ctx.thread.id`) to another thread (`targetThreadId`, which may be active or closed) via `linkedThread:<relationship>` (default `"parent"`). Enforces company and team scope on both threads and rejects self-links. See [Linked threads](/core-concepts/data-retrieval/thread-chains). |
 
 Trigger-only steps call your service’s own clients and databases directly.
 

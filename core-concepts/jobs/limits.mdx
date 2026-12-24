@@ -7,7 +7,7 @@ description: JSON-only boundary rules, payload size caps, and handling large pay
 
 Only plain JSON crosses the boundary between rules, Threadify, and jobs:
 
-- Job input passed to `ctx.triggerStep(name, input)`
+- Job or app-step input passed to `ctx.triggerJob(name, input)` / `ctx.triggerStep(name, input)`
 - Step results returned from `ctx.step(name, fn)`
 - Run results returned by a trigger-only callback or a hosted job’s `run(ctx)`
 

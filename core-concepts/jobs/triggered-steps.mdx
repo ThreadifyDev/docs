@@ -103,7 +103,7 @@ export default rulebook("customer-onboarding", [
 ]);
 ```
 
-The Engine queues the run and dispatches it to one connected instance. A successful callback records `workspace_provisioned` on the thread with the context you added, exactly as a regular step would, so other rules judge it the same way. The return value becomes the run output, available as `ctx.job.output` in `$job.completed` rules.
+The Engine queues the run and dispatches it to one connected instance. A successful callback records `workspace_provisioned` on the thread with the context you added, exactly as a regular step would, so other rules judge it the same way. The return value becomes the run output, available as `ctx.job.output` in `$job.workspace_provisioned.completed` (or `$job.completed`) rules.
 
 ## Handle retries
 
