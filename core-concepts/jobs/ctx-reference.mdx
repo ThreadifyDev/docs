@@ -114,7 +114,7 @@ When passed to `ctx.decide`, the Engine resolves governed context under a bounde
 
 ### `ctx.decide`
 
-`ctx.decide` runs fast, calibrated structured judgments against the [AI gateway](/personal-ai-gateway#decision-model-routing-ctxdecide) (native `POST /v1/decisions` with automatic single-pass `/chat/completions` fallback) and checkpoints each call in `job_run_steps` (default step name `"decide"`, `"decide_2"`, ...):
+`ctx.decide` runs fast, calibrated structured judgments against the [AI gateway](/personal-ai-gateway#decision-model-routing-ctxdecide) (native `POST /v1/decisions`) and checkpoints each call in `job_run_steps` (default step name `"decide"`, `"decide_2"`, ...):
 
 ```ts
 const billingRepo = ctx.repo("acme/payments", { branch: "main", paths: ["src/billing/refund.ts"] });

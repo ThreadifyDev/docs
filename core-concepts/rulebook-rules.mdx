@@ -167,7 +167,7 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `context` | `RulebookContextMap` | Frozen map of cached `RuleRepoHandle` / `RuleDocHandle` instances returned by `hooks.context({ repo, doc })` (inherited across `imports`, with the root rulebook overriding key collisions). Empty `{}` if no `hooks.context` is declared. |
 | `repo(target, opts?)` | `(string, RuleRepoOptions?) => RuleRepoHandle` | Creates a frozen cached repository handle backed strictly by team-scoped Engine snapshots (`rulebook_source_snapshots`; zero live HTTP during evaluation). See [Cached sources and `ctx.decide`](#cached-sources-and-ctxdecide). |
 | `doc(target, opts?)` | `(string, RuleDocOptions?) => RuleDocHandle` | Creates a frozen cached documentation handle backed strictly by team-scoped Engine snapshots (`rulebook_source_snapshots`; zero live HTTP during evaluation). See [Cached sources and `ctx.decide`](#cached-sources-and-ctxdecide). |
-| `decide` | `RuleDecide` | Synchronous calibrated decision client (`decide(spec)` batch plus `.yesNo()`, `.choose()`, `.score()`). Allowed in `on` (step, `$thread.*`, `$job.*`) and `after` rules; **disallowed in `before` rules and hooks**. Capped at 4 calls per rule (`MaxRuleDecisions = 4`) and persisted to `thread_rule_decisions` for 0ms deterministic backtest replay. |
+| `decide` | `RuleDecide` | Synchronous calibrated decision client (`decide(spec)` batch plus `.yesNo()`, `.choose()`, `.score()`). Allowed in `before` (`can()`), `on` (step, `$thread.*`, `$job.*`), and `after` rules; **disallowed in hooks**. Capped at 4 calls per rule (`MaxRuleDecisions = 4`) and persisted to `thread_rule_decisions` for 0ms deterministic backtest replay. |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
 | `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
 | `job` | `JobOutcome \| null` | Finished run details (`name`, `kind`, `runId`, `version`, `workerVersion`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`, `output`) for `$job.*` rules; `null` otherwise. |
@@ -315,7 +315,7 @@ export default rulebook("refunds", rules, {
 
 ## Cached sources and `ctx.decide`
 
-Rulebooks can read team-scoped repository files and documentation pages synchronously from Engine-cached snapshots (`rulebook_source_snapshots`) and invoke calibrated probabilistic judgments via `ctx.decide` in `on` and `after` rules.
+Rulebooks can read team-scoped repository files and documentation pages synchronously from Engine-cached snapshots (`rulebook_source_snapshots`) and invoke calibrated probabilistic judgments via `ctx.decide` in `before`, `on`, and `after` rules.
 
 ### Engine-cached repo and doc handles
 
@@ -330,7 +330,7 @@ Statically declared `repo(...)` and `doc(...)` sources are pre-warmed into `rule
 
 `ctx.decide` shares the same batch (`decide({ name?, input?, context?, questions, model?, cache?, timeout?, onUnavailable? })`) and shorthand (`.yesNo`, `.choose`, `.score`) API and answer shapes as [hosted jobs](/core-concepts/jobs/ctx-reference#ctxdecide), with rulebook-specific guardrails:
 
-- **Allowed triggers:** `on` (step, `$thread.*`, `$job.*`) and `after` rules only. Disallowed in `before` rules (keep `can()` deterministic and fast) and in `hooks.beforeStore` / `hooks.context`.
+- **Allowed triggers:** `before` (`can()`), `on` (step, `$thread.*`, `$job.*`), and `after` rules. Disallowed in `hooks.beforeStore` and `hooks.context`. Note that calling `ctx.decide` inside a `before` rule adds decision-model latency to `can()` calls; short-circuit trivial cases with deterministic guards, use `cache`, and pick `onUnavailable` (`"error"` fails closed as `unavailable`; `"uncertain"` lets your rule decide) accordingly.
 - **Per-rule budget:** At most 4 `decide` calls per rule evaluation (`MaxRuleDecisions = 4`, up to 64 keyed questions per batch). Per-call timeout defaults to `3s` and is capped at `10s`.
 - **Context input:** Pass `[context.policy, thread]` or `{ step?, thread?, parent?, rulebooks?, repos?, docs?, knowledge? }`.
 - **Unavailability policy:** `onUnavailable` accepts `"error"` (default, records a rule evaluation error) or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true` so your rule can handle degradation explicitly).
