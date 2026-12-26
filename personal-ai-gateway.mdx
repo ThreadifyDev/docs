@@ -71,7 +71,7 @@ ai:
 | `ai.gateway.auth` | `THREADIFY_AI_GATEWAY_AUTH` | `threadify_license` (uses your Threadify license and prepaid AI credits) or `custom` (default whenever `base_url` or custom gateway fields are set; never sends your license). |
 | `ai.gateway.base_url` | `THREADIFY_AI_GATEWAY_URL` | API prefix (usually `/v1`), without `/chat/completions`. No redirects or HTTP proxy env vars are used. |
 | `ai.gateway.model` | `THREADIFY_AI_GATEWAY_MODEL` | Exact model ID supporting function calling (defaults to `threadify-agent` for `threadify_license`). |
-| `ai.gateway.decision_model` | `THREADIFY_AI_GATEWAY_DECISION_MODEL` | Optional dedicated decision model ID for `ctx.decide` calls (`POST <base_url>/decisions`). Defaults to Registry's managed `threadify-decision` under `threadify_license`, or `ai.gateway.model` on custom gateways when omitted. |
+| `ai.gateway.decision_model` | `THREADIFY_AI_GATEWAY_DECISION_MODEL` | Dedicated decision model ID for `ctx.decide` calls (`POST <base_url>/decisions`). Defaults to Registry's managed `threadify-decision` under `threadify_license`; required on custom gateways unless a per-call `model` override is passed (no fallback to `ai.gateway.model`). |
 | `ai.gateway.cli_model` | `THREADIFY_AI_GATEWAY_CLI_MODEL` | Optional default model override for CLI [`threadify agent`](/cli) sessions (CLI `--model` / `THREADIFY_CLI_AGENT_MODEL` / `THREADIFY_AGENT_MODEL` still take precedence per invocation). |
 | `ai.gateway.api_key_env` | `THREADIFY_AI_GATEWAY_API_KEY_ENV` | Env var name holding the custom gateway bearer key (must be non-empty if set). Your Threadify license is never sent to custom gateways. |
 | `ai.gateway.tls.ca_file` | `THREADIFY_AI_GATEWAY_CA_FILE` | PEM CA bundle for private CAs. Relative paths resolve from `config.yaml`. |
@@ -83,8 +83,8 @@ YAML values support `$VAR:default` expansion, and `THREADIFY_AI_GATEWAY_*` envir
 
 When a hosted job or rulebook calls `ctx.decide`, the Engine sends the structured decision batch strictly to native `POST <base_url>/decisions` (for example `POST /v1/decisions` on standard `/v1` gateways, or Registry's `/api/ai/v1/decisions` under `threadify_license`):
 
-- **Model resolution:** Uses the per-call `model` override first, then `ai.gateway.decision_model` (**Settings → AI → Decision model ID**), then Registry's managed `threadify-decision` alias under `threadify_license` (or `ai.gateway.model` on custom gateways).
-- **No `/chat/completions` fallback:** The Engine never falls back to chat completions JSON prompting. If the configured gateway does not implement `POST /decisions` (e.g., returns HTTP `404`, `405`, or `501`), the call fails cleanly and invokes the rule or job's `onUnavailable` policy.
+- **Model resolution:** Uses the per-call `model` override first, then `ai.gateway.decision_model` (**Settings → AI → Decision model ID**), then Registry's managed `threadify-decision` alias under `threadify_license`. On custom gateways, `ai.gateway.decision_model` (or a per-call `model`) must be set explicitly—there is no fallback to `ai.gateway.model`.
+- **No `/chat/completions` fallback:** The Engine never falls back to chat completions JSON prompting. If no decision model is configured or the gateway does not implement `POST /decisions` (e.g., returns HTTP `404`, `405`, or `501`), the call fails cleanly and invokes the rule or job's `onUnavailable` policy.
 
 ### Live configuration (Dashboard & CLI)
 
