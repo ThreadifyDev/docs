@@ -17,7 +17,12 @@ threadify login --url https://threadify.example.com
 ## Example `.profile.ts`
 
 ```ts
-import { profile, query, agg, col, and, view } from "@threadify/profiles";
+import { profile, section, query, agg, col, and, view } from "@threadify/profiles";
+
+const totalProductionDeploys = query
+  .steps("prod:deploy")
+  .where(and(col.status.eq("success"), col.context("environment").eq("production")))
+  .select({ value: agg.count() });
 
 const dailyProductionDeploys = query
   .steps("prod:deploy")
@@ -40,24 +45,38 @@ export default profile("agents", {
   name: "AI agents",
   description: "How often each agent ships to production, and which rules it trips",
   refs: ["agent_id"],
-  metrics: {
-    daily_production_deploys: {
-      label: "Production deploys per day",
-      query: dailyProductionDeploys,
-    },
-    top_broken_rules: {
-      label: "Rules it breaks most",
-      query: topBrokenRules,
-    },
+  sections: {
+    deployments: section({
+      label: "Deployments",
+      fields: {
+        total_production_deploys: {
+          label: "Total production deploys",
+          query: totalProductionDeploys,
+        },
+        daily_production_deploys: {
+          label: "Production deploys per day",
+          query: dailyProductionDeploys,
+        },
+      },
+    }),
+    compliance: section({
+      label: "Compliance",
+      fields: {
+        top_broken_rules: {
+          label: "Rules it breaks most",
+          query: topBrokenRules,
+        },
+      },
+    }),
   },
   overview: view({
     title: "Agent overview",
     range: "30d",
     columns: 2,
     blocks: [
-      { source: "totalDeliveries", title: "Total runs" },
-      { metric: "daily_production_deploys", display: "line" },
-      { metric: "top_broken_rules", display: "bar" },
+      { field: "total_production_deploys", display: "stat" },
+      { field: "daily_production_deploys", display: "line" },
+      { field: "top_broken_rules", display: "ranking" },
       { source: "details", title: "Profile details" },
     ],
   }),
@@ -72,11 +91,12 @@ export default profile("agents", {
 | `name` | Yes | Display name shown in the dashboard (1–255 chars) |
 | `description` | No | Summary of the entity (max 500 chars) |
 | `refs` | Yes | 1–5 unique thread reference keys (prefer durable IDs over mutable values like emails) |
-| `metrics` | No | Map of metric keys to [metric queries](/entity-profiles/metrics-and-views) |
+| `sections` | No | Named [`section({ label, description?, fields })`](/entity-profiles/metrics-and-views) groups of execution-backed fields and metrics addressable via the Profile Data API (preferred for new profiles) |
+| `metrics` | No | Flat map of metric keys to [metric queries](/entity-profiles/metrics-and-views) (legacy / shorthand alternative to `sections`) |
 | `overview` | No | Dashboard layout built with [`view(...)`](/entity-profiles/metrics-and-views#overview-layouts) |
 
 <Note>
-  Only `@threadify/profiles` may be imported inside `.profile.ts`. Compilation runs in a deterministic sandbox—imports like `@threadify/sdk` or `@threadify/rules`, `Date.now()`, and `Math.random()` are rejected.
+  Only `@threadify/profiles` may be imported inside `.profile.ts`. Compilation runs in a deterministic sandbox—imports like `@threadify/sdk` or `@threadify/rules`, `Date.now()`, `Math.random()`, and queries referencing `privateKeys` or tokenized private step context fields are rejected.
 </Note>
 
 ## CLI workflow
@@ -89,6 +109,7 @@ export default profile("agents", {
 | `threadify profile diff [file \| slug@1 slug@2]` | `--against N`, `--json` | Diffs a local file against live/version `N`, or compares two remote versions. |
 | `threadify profile sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--json` | Compiles and uploads changed `.profile.ts` file(s) as `draft` (or `live` with `--publish`). |
 | `threadify profile publish <slug>` | `--version N`, `--json` | Atomically promotes a draft version to `live`. |
+| `threadify profile delete <slug>` | `--version N`, `--yes`, `--json` | Deletes a profile definition or a specific version. |
 | `threadify profile pull [slug]` | `--version N`, `--dir`, `--force`, `--json` | Downloads definitions into `threadify/profiles/` and updates `.threadify/profiles.lock.json`. |
 
 ```sh

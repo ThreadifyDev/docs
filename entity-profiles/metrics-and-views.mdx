@@ -79,20 +79,29 @@ Combine predicates or check thread-level existence with top-level helpers:
 | `expr.add/sub/mul/div(a, b)` | Binary arithmetic on `Expr \| number` |
 | `expr.round(a, precision?)` | Round to `precision` decimal places (max `10`) |
 
-Each entry in `metrics` takes `{ label, description?, unit?, query }`. Use the query builder to define the calculation.
+Each entry in `sections.<key>.fields` (or flat `metrics`) takes `{ label, description?, unit?, query }`. Group related fields with `section({ label, description?, fields })` (1–50 fields per section) so callers and dashboard tabs can fetch individual sections on demand via the Profile Data API.
 
 ### Example: percentile, rate & top violations
 
 ```ts
-import { profile, query, agg, col, expr, view } from "@threadify/profiles";
+import { profile, section, query, agg, col, expr, view } from "@threadify/profiles";
 
 const p95DurationMs = query.threads().select({
   value: expr.round(agg.percentile(0.95, col.durationMs), 0),
 });
 
-const provisioningFailureRate = query.steps("workspace_provisioned").select({
-  value: expr.round(expr.mul(agg.rate(col.status.eq("failed")), 100), 2),
+const provisioningSuccessRate = query.steps("workspace_provisioned").select({
+  value: expr.round(expr.mul(agg.rate(col.status.eq("success")), 100), 2),
 });
+
+const dailyThreads = query
+  .threads()
+  .select({
+    period: col.createdAt.bucket("day"),
+    value: agg.count(),
+  })
+  .groupBy("period")
+  .orderBy("period", "asc");
 
 const topViolationRules = query
   .violations()
@@ -104,21 +113,32 @@ const topViolationRules = query
 export default profile("workspaces", {
   name: "Workspaces",
   refs: ["workspace_id"],
-  metrics: {
-    p95_duration_ms: { label: "P95 thread duration", unit: "ms", query: p95DurationMs },
-    provisioning_failure_rate: { label: "Provisioning failure rate", unit: "%", query: provisioningFailureRate },
-    top_violation_rules: { label: "Top broken rules", query: topViolationRules },
+  sections: {
+    reliability: section({
+      label: "Reliability",
+      fields: {
+        p95_duration_ms: { label: "P95 thread duration", unit: "ms", query: p95DurationMs },
+        provisioning_success_rate: { label: "Provisioning success rate", unit: "%", query: provisioningSuccessRate },
+        daily_threads: { label: "Threads per day", query: dailyThreads },
+      },
+    }),
+    violations: section({
+      label: "Violations",
+      fields: {
+        top_violation_rules: { label: "Top broken rules", query: topViolationRules },
+      },
+    }),
   },
   overview: view({
     title: "Workspace overview",
     range: "30d",
     columns: 2,
     blocks: [
-      { source: "deliveryHealthScore", title: "Health score" },
-      { metric: "p95_duration_ms", display: "card" },
-      { metric: "provisioning_failure_rate", display: "card" },
-      { metric: "top_violation_rules", display: "bar" },
-      { source: "deliveryTrendChart", title: "Delivery trend" },
+      { field: "provisioning_success_rate", display: "gauge" },
+      { field: "p95_duration_ms", display: "stat" },
+      { field: "daily_threads", display: "line", width: "wide" },
+      { field: "top_violation_rules", display: "ranking" },
+      { source: "details", title: "Profile details" },
     ],
   }),
 });
@@ -126,19 +146,23 @@ export default profile("workspaces", {
 
 ### Query compiler bounds
 
-All literals bind as SQL parameters. The compiler enforces: max AST depth `8`, max predicates `32`, max select/groupBy/orderBy fields `10`, max JSONB path depth `6`, max `in(...)` list size `100`, `limit` clamped to `1..1000`, and `0 < p < 1` for `agg.percentile`.
+All literals bind as SQL parameters. The compiler enforces: max AST depth `8`, max predicates `32`, max select/groupBy/orderBy fields `10`, max JSONB path depth `6`, max `in(...)` list size `100`, `limit` clamped to `1..1000`, `0 < p < 1` for `agg.percentile`, and rejects queries referencing `privateKeys` or tokenized private step context fields.
 
 ## Overview layouts
 
 Configure a profile's dashboard Overview with `overview: view({ title, description?, range, columns?, blocks })`, where `range` is `"7d" | "30d" | "90d"` and `columns` is `1 | 2`.
 
-**Built-in blocks** (`{ source, title?, id? }`): `totalDeliveries`, `completedSuccessfully`, `validationViolations`, `averageDeliveryTimeMs`, `deliveryHealthScore`, `details`, `computedMetrics`, `deliveryHealth`, `deliveryTrendChart`, `deliveryHealthChart`.
+**Built-in block** (`{ source, title?, id?, accent?, width? }`): only `"details"` (`Profile details`) is built in. All quantitative metrics come from declared `sections` or `metrics`.
 
-**Custom metric blocks** (`{ metric, display, title?, id? }`) reference a key from `metrics` (type-checked in TypeScript):
+**Custom metric / field blocks** (`{ field, display, title?, id?, accent?, width?, goal? }` — `metric` is accepted as an alias for `field`) reference a declared field key (type-checked in TypeScript). Optional styling: `accent` (`"blue" | "green" | "red" | "yellow" | "purple" | "orange"`), `width` (`"wide" | "full"`), and `goal` (full-scale number for `"gauge"`, defaulting to `100` when `unit` is `"%"`):
 
 | `display` | Visual | Expected `.select(...)` fields |
 | --- | --- | --- |
-| `"card"` | Single KPI | `value` |
+| `"card"` | Multi-field KPI card | One row (any selected fields) |
+| `"stat"` | Single headline KPI (or latest + sparkline for time series) | `value` (or `period`, `value`) |
+| `"gauge"` | Progress gauge against `goal` | `value` |
+| `"line"` | Time-series line chart | `period`, `value` |
+| `"bar"` | Categorical or time-series bar chart | `label`, `value` (or `period`, `value`) |
+| `"donut"` | Category share donut chart | `label`, `value` |
+| `"ranking"` | Sorted horizontal ranking bars | `label`, `value` |
 | `"table"` | Multi-column table | Any selected columns |
-| `"line"` | Time-series chart | `period`, `value` |
-| `"bar"` | Categorical bar chart | `label`, `value` |

@@ -12,7 +12,7 @@ Your license includes a plan enforced across all traffic your Engine receives.
 | Requests per second | Incoming HTTP and gRPC requests |
 | Entity profiles | Total [entity profiles](/entity-profiles/overview) allowed |
 
-Plans never charge per thread or token and do not cap thread count. Threads are kept until you delete them, unless an admin sets **Thread retention** under **Settings → Engine**. That setting deletes ended threads older than the number of days you choose (`0` keeps them), starting with threads already past the limit. Active threads are never deleted by it.
+Plans never charge per thread or token and do not cap thread count. Threads are kept until you delete them, unless an admin sets **Thread retention** under **Settings → Engine & AI**. That setting deletes ended threads older than the number of days you choose (`0` keeps them), starting with threads already past the limit. Active threads are never deleted by it.
 
 ## Reaching a limit
 
@@ -27,7 +27,7 @@ Open **Settings → Plan & AI credits** to view your subscription, allowances, a
 - **Upgrades:** Eligible hosted Dev workspaces can upgrade to Scale-Up in-app; hosted Engines reprovision during rollout.
 - **Downgrades & custom limits:** There is no self-service downgrade — use the contact link in Settings to scale down or raise Scale-Up limits.
 - **Shared plans:** Accounts using both Threadify and Fused share one plan across both products.
-- **AI credits:** Prepaid AI credits are purchased in the same Settings view and are tracked separately from bandwidth and profile allowances.
+- **AI credits:** Prepaid AI credits are purchased in the same Settings view, tracked separately from bandwidth and profile allowances, and consumed by both managed `threadify-agent` sessions and managed `threadify-decision` (`ctx.decide`) calls.
 
 ## Licensing connectivity
 

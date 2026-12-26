@@ -10,10 +10,11 @@ Regular steps aren't covered: your code runs them and reports them once, so retr
 ## Guaranteed by Threadify
 
 - **One run per trigger event.** A trigger is persisted once, before anything runs, keyed by `(company, job_name, trigger_event_id)`.
-- **Automatic retries until completion or exhaustion.** Retryable failures use exponential backoff (default: 5 attempts, 5 s doubling up to 5 min). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` (matching `$job.<name>.failed`, `$job.failed`, and `$job.*`) on the triggering thread so a rule can escalate.
+- **Automatic retries until completion or exhaustion.** Retryable failures on code jobs and trigger-only steps use exponential backoff (default: 5 attempts, 5 s doubling up to 5 min; sub-5 s `retries.backoff` delays wake on an exact timer rather than waiting for the 5 s sweeper). When attempts run out — or the run's timeout passes — Threadify fires `$job.failed` (matching `$job.<name>.failed`, `$job.failed`, and `$job.*`) on the triggering thread so a rule can escalate.
+- **Agent job defaults & recursion guard:** Hosted jobs using `ctx.agent` default to **1 attempt** (unless `retries: { attempts: N }` is explicitly configured), do **not** fire `$job.*` rules or `job.recovery_exhausted` events, cannot self-trigger, and their `job.completed` events cannot trigger another agent job.
 - **Saved results replay on retry.** If a worker disconnects after a successful checkpoint, the next worker reuses its result. This covers the registered SDK step and each explicit `ctx.step`.
 - **Full audit trail on the thread.** Every step and the run's outcome (including return value or error) are recorded with the job name, version, run ID, and triggering rule.
-- **Fenced leases.** Every attempt carries a unique lease token. A stalled worker whose lease expired cannot overwrite steps or outcomes after another instance takes over.
+- **Fenced leases.** Every attempt carries a unique lease token (hosted jobs hold a 5-minute lease renewed on a 60-second heartbeat). A stalled worker whose lease expired cannot overwrite steps or outcomes after another instance takes over.
 
 ## Not guaranteed (your responsibility)
 

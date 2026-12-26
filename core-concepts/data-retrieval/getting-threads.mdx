@@ -95,7 +95,7 @@ From an archived thread, read its [steps](#steps) and [verdicts](#verdicts).
 
 ## Steps
 
-Query steps from an archived thread. Filter by `stepName`, `idempotencyKey`, or `status` (`success`, `failed`, or `error`):
+Query steps from an archived thread. Filter by `stepName`, `idempotencyKey`, or `status` (`success`, `failed`, or `error`). Private or tokenized fields remain sealed as `$tok:v1:` tokens in step context (`StepStateInfo.latestContext` in GraphQL); only `admin` callers holding `thread.read.raw` can decrypt them via GraphQL `StepStateInfo.rawContext` (blocked on MCP and OAuth tokens, and audit-logged on every read).
 
 <CodeGroup>
 ```javascript JavaScript

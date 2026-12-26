@@ -86,7 +86,7 @@ Context is where the facts behind a decision belong: what a step looked up, foun
 
 ### Private context fields
 
-Pass the private flag when attaching sensitive context values that should be vaulted as `$tok:v1:` tokens before storage (configured with `THREADIFY_DATA_ENCRYPTION_KEY`):
+Pass the private flag when attaching sensitive context values that should be vaulted as stateless PQ SIV `$tok:v1:` tokens before ledger hashing and storage (uses `THREADIFY_DATA_ENCRYPTION_KEY` when set, or derives a fallback key from Engine secrets). Works on both top-level steps and sub-steps, even on threads without a rulebook:
 
 <CodeGroup>
 ```javascript JavaScript
@@ -101,7 +101,9 @@ ctx.add_context({"ssn": "123-45-6789"}, private=True)
 ```
 </CodeGroup>
 
-Tokenized values are detokenized in-memory only for rules that read them, and stay sealed on MCP egress. Rulebooks can also drop or tokenize keys centrally via [`hooks.beforeStore`](/core-concepts/rulebook-rules#lifecycle-hooks).
+In [hosted jobs](/core-concepts/jobs/ctx-reference#checkpointed-steps-ctxstep) and [triggered steps](/core-concepts/jobs/triggered-steps), pass `privateKeys` (supports exact names and `*`/`?` globs) on step checkpoints (`PrivateKeys` in Go, `private_keys` in Python).
+
+Tokenized values are detokenized in-memory only for rules whose AST reads them, scrubbed to `"[private]"` in violation messages/evidence/`closeThread`/`attachRulebook`/`triggerJob`/`triggerStep` outputs, stripped before `ctx.decide`, and kept sealed on MCP egress (authorized decryption is available only to `admin` callers via GraphQL `StepStateInfo.rawContext` with `thread.read.raw`, which is audit-logged). Rulebooks can also drop or tokenize keys centrally via [`hooks.beforeStore`](/core-concepts/rulebook-rules#lifecycle-hooks).
 
 ## Failures and retries
 

@@ -13,7 +13,7 @@ A live job can subscribe to an inbound provider event or an internal Engine even
 using `on` (including scoped `<event>:<target>` selectors such as `"code.push:acme/payments:main"`
 or `"rule.violated:customer-onboarding"` — see [Inbound Event Triggers](/connectors/webhooks)).
 No rulebook or webhook handler is required. The Engine wraps the event
-as `{ service, event, deliveryId, payload }` in `ctx.input` (plus `threadId`, `payload.threadId`,
+as `{ service, event, deliveryId, payload }` in `ctx.input` (plus `threadId`, `category`, `type`, `source`, `resource`, `payload.threadId`,
 and a read-only `ctx.thread` snapshot for thread-scoped Engine events such as `rule.violated`,
 `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, and `job.recovery_exhausted`). Event-triggered
 jobs save `ctx.step` checkpoints on the run without mutating the triggering thread; call
@@ -143,14 +143,14 @@ export default job("docs_drift_watch", {
 ```
 
 - **Builder methods:** Chain `.skill(name)`, `.rulebooks(...names)`, `.repo(target, opts?)`, `.doc(target, opts?)`, `.context(...handles)`, and `.limits({ maxRuntime?, maxTurns?, maxCostUsd? })` before `.run(instructions, { name? })`. Pass reusable `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` handles into `.context(...)` to share the exact same scope between `ctx.decide` and `ctx.agent`. See the [`ctx.agent` reference](/core-concepts/jobs/ctx-reference#ctxagent).
-- **Checkpointed replay:** Each `.run(...)` call checkpoints its result (`{ kind, summary, outcome?: "action_recommended" | "no_action", skill? }`). If a later `ctx.step(...)` retries, completed agent calls replay without calling the model again.
+- **Checkpointed replay:** Each `.run(...)` call checkpoints its result (`{ kind, summary, outcome?: "no_action" | "action_recommended" | "decision_needed" | "blocked", skill?, actions?, details?, proposalCount?, proposals? }`). If a later `ctx.step(...)` retries, completed agent calls replay without calling the model again. Agent jobs default to `1` attempt (unless `retries` is explicitly configured) and do not fire `$job.*` or `job.recovery_exhausted` rules.
 - **Declared scope:** Use literal values in `.repo()`, `.doc()`, `.rulebooks()`, `.skill()`, and `.limits()` (or in `ctx.repo()`, `ctx.doc()`, `ctx.rulebook()` handles passed to `.context()`) so Threadify enforces read-only scope and links the job in process context.
 - **Approvals:** Actionable `threadify-proposal` blocks appear in [Approvals](/approvals) for human review; `no_action` runs stay in run history.
 - **Dry runs:** `threadify job test` and `test_job_draft` simulate `ctx.agent` calls without calling the AI gateway (`POST /v1/jobs/test` also accepts `mockAgent`), reporting them in `agentCalls`.
 
 ## Context handles and calibrated decisions (`ctx.decide`)
 
-Create frozen, governed context handles once with `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` and share them across a fast `ctx.decide` gate, `ctx.agent.context(...)`, and bound read methods inside `ctx.step(...)`:
+Create frozen, governed context handles once with `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` and share them across a fast `ctx.decide` gate (live `ctx.decide` requires `--with-agent` / `THREADIFY_WITH_AGENT=true`), `ctx.agent.context(...)`, and bound read methods inside `ctx.step(...)`:
 
 ```ts
 import { job } from "@threadify/jobs";
@@ -224,9 +224,9 @@ export default job("refund_policy_watch", {
 
 Any hosted job supports:
 
-- **`schedule`:** 5-field cron in UTC (`"0 9 * * 1"`) or `{ cron: "0 9 * * 1", timezone: "America/New_York" }`. Combinable with `on`, manual runs, and `ctx.triggerJob`.
+- **`schedule`:** Standard numeric 5-field cron (`minute hour day-of-month month day-of-week`, supporting `*`, `*/n`, ranges, lists, and `0`/`7` for Sunday; named days/months, `@daily` macros, and 6-field seconds are not supported) in UTC (`"0 9 * * 1"`) or `{ cron: "0 9 * * 1", timezone: "America/New_York" }`. Scheduled runs receive `ctx.input = { scheduledAt, cron, timezone }`. Combinable with `on`, manual runs, and `ctx.triggerJob`.
 - **`enabled`:** Defaults to `true`. Pause (`threadify job pause <name>`) to skip scheduled and event triggers without deleting the job; resume anytime with `threadify job resume <name>`.
-- **`tags`:** Optional labels. Each team starts with three editable, pausable `["system"]` jobs: `investigate-inconsistent-steps`, `investigate-failed-recovery`, and `check-knowledge-revisions` (which calls `await ctx.checkKnowledge()` every 15 minutes without calling the AI gateway). See [System jobs](/approvals#system-jobs).
+- **`tags`:** Optional labels (up to 64 chars each). Each team starts with three editable, pausable `["system"]` jobs: `investigate-inconsistent-steps`, `investigate-failed-recovery`, and `check-knowledge-revisions` (which calls `await ctx.checkKnowledge()` every 15 minutes without calling the AI gateway; non-default teams suffix these names with `-<teamSlug>`). See [System jobs](/approvals#system-jobs).
 
 ## Test and ship with the CLI
 
@@ -234,7 +234,7 @@ Any hosted job supports:
 | --- | --- |
 | `threadify job init [name]` | Scaffolds `threadify/jobs/<name>.job.ts` (`--agent`, `--skill`, `--schedule`, `--instructions`, `--on`, `--provider fused\|nango`) and installs job/connector types. Omit `<name>` to refresh types only. |
 | `threadify job list` | Lists hosted jobs in the team (`--search`, `--team`, `--limit`, `--offset`, `--json`). |
-| `threadify job test <file>` | Dry-runs against synthetic or `--thread-id` context, simulating outbound and `ctx.agent` calls (`--event`, `--mock-http`, `--mock-fused`, `--live-http`, `--live-fused`). |
+| `threadify job test <file>` | Dry-runs against synthetic or `--thread-id` context, simulating outbound, `ctx.decide`, and `ctx.agent` calls (`--event`, `--mock-http`, `--mock-fused`, `--mock-decisions`, `--live-http`, `--live-fused`). |
 | `threadify job diff [file \| a@1 a@2]` | Diffs local source against remote versions. |
 | `threadify job sync [file \| folder]` | Compiles locally and uploads a `draft` version (`--publish` promotes to `live`; `--team <slug>` scopes for admins). |
 | `threadify job publish <name> --version N` | Promotes a draft version to `live`. |

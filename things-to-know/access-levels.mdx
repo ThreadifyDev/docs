@@ -7,8 +7,8 @@ Three layers control visibility and permissions:
 
 | Layer | Controls | Where it's set |
 | --- | --- | --- |
-| [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → Members**, **Developer → Service Accounts**, **Settings → Teams** |
-| [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → Members** or **Developer → Service Accounts** |
+| [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → People & Teams → Members**, **Settings → Developer → Service Accounts**, **Settings → People & Teams → Teams** |
+| [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → People & Teams → Members** or **Settings → Developer → Service Accounts** |
 | [Thread access level](#thread-access-levels) | What a service can do on one thread and which notifications it gets | Thread creation, join, or [invitation token](/core-concepts/thread-collaboration/inviting-parties) |
 
 ## Teams
@@ -22,11 +22,11 @@ Every user and every service account belongs to **one team**.
 
 ## App-level roles
 
-Assigned to human users in **Settings → Members**:
+Assigned to human users in **Settings → People & Teams → Members**:
 
 | Role | Scope | Capabilities |
 | --- | --- | --- |
-| `admin` | All teams | Full Engine management (members, teams, rulebooks, profiles, API keys, service accounts, settings, ending/deleting threads); excludes billing |
+| `admin` | All teams | Full Engine management (members, teams, rulebooks, profiles, API keys, service accounts, settings, ending/deleting threads) plus `thread.read.raw` (audit-logged GraphQL `StepStateInfo.rawContext` decryption of `$tok:v1:` private fields; never delegable via OAuth or MCP); excludes billing |
 | `member` | Own team | Default user role; manages team rulebooks, profile types, API keys, and service accounts; reads/writes team threads |
 | `viewer` | Own team | Read-only access to team threads, rulebooks, profiles, members, teams, and AI assistant |
 | `thread_operator` | Own team | Read threads and end active threads (`thread.end`) |
@@ -35,7 +35,7 @@ Assigned to human users in **Settings → Members**:
 
 ## API-level roles
 
-Assigned to service accounts in **Developer → Service Accounts** (always scoped to one team):
+Assigned to service accounts in **Settings → Developer → Service Accounts** (always scoped to one team):
 
 | Role | Capabilities |
 | --- | --- |

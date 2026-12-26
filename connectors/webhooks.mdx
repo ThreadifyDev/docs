@@ -51,7 +51,7 @@ export default job("stripe_disputes", {
 
 - **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused App.
 - **Nango events**: `nango.auth`, `nango.sync`, `nango.forward`, `nango.async_action`.
-- **Code & Docs connector events**: `code.push`, `code.pr_opened`, `code.pr_merged`, `docs.page_updated`, `docs.page_created`.
+- **Code & Docs connector events**: `code.push`, `code.pr_opened`, `code.pr_merged`, `docs.page_updated`, `docs.page_created`. For these events to trigger a team's jobs (or refresh cached `rulebook_source_snapshots`), the team must also subscribe to the relevant resources and events under **Connectors → Code** / **Connectors → Docs** (see [Code and Docs connectors](/connectors#code-and-docs-connectors)). `code.push` and `docs.page_updated` route to the delivery team's scope and refresh matching rulebook snapshots; `code.pr_opened`, `code.pr_merged`, and `docs.page_created` fan out across all teams whose scopes match.
 - **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`.
 
 ### Scoping to a specific repository, document, or rulebook (`<event>:<target>`)
@@ -106,12 +106,12 @@ export default job("docs_drift_watch", {
 When an internal thread-scoped Engine event (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`) triggers a hosted job:
 
 - `ctx.thread` is populated as a **read-only** snapshot (`ctx.thread.id`, `ctx.thread.status`, `ctx.thread.rulebook`, `ctx.thread.refs`, `ctx.thread.steps`).
-- `ctx.input` includes `{ service: "internal", event, deliveryId, threadId, payload }` (and `payload.threadId` is also set).
+- `ctx.input` includes `{ service: "internal", event, deliveryId, threadId, category, type, source, resource, payload }` (and `payload.threadId` is also set).
 - `ctx.step(...)` checkpoints in job run storage without mutating the triggering thread or spawning child threads. Call `ctx.recordStep(...)` (on an active thread) or `ctx.startThread(...)` (for example, to open an escalation thread after a `max_duration` timeout closes the original thread) when you want to record steps onto a thread, and call `await ctx.linkThread(ctx.thread.id, { threadId: escalation.id })` to link the new thread back to the triggering thread.
 
 ## Typed autocomplete & CLI workflow
 
-Running `threadify job init` installs `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, and `.threadify/types/job-events.d.ts` (from GraphQL `jobEvents` / `GET /v1/jobs/events`).
+Running `threadify job init` installs `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, and `.threadify/types/job-events.d.ts` (generated from GraphQL `jobEvents`).
 
 ```sh
 threadify job init stripe-disputes --on stripe.charge.disputed --provider fused
@@ -121,4 +121,4 @@ threadify job test threadify/jobs/stripe-disputes.job.ts \
 threadify job sync threadify/jobs/stripe-disputes.job.ts --publish
 ```
 
-Manage live event-triggered jobs, version history, and rollbacks on **Jobs** (`/u/jobs`).
+Manage live event-triggered jobs, version history, and rollbacks on **Jobs** (`/u/jobs?kind=event`).

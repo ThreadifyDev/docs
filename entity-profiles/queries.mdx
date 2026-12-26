@@ -7,27 +7,56 @@ Read materialized entity profiles, computed metrics, and `@threadify/profiles` d
 
 ## One profile
 
-Look up a profile by `id`, or by `type` (profile type name) and `refKey` (the entity's reference value). `range` accepts `"7d"` (default), `"30d"`, or `"90d"`.
+Look up a profile by `id`, or by `type` (profile type name) and `refKey` (the entity's reference value), and evaluate its sectioned fields via `data(sections, range)`. `range` accepts `"7d"`, `"30d"` (default), `"90d"`, or `"all"`.
 
-```graphql
+<CodeGroup>
+```graphql EntityProfile.data
 query {
   entityProfile(type: "AI agents", refKey: "release-bot") {
     id
     name
     refKey
     lastActiveAt
-    metrics {
-      totalDeliveries
-      completedSuccessfully
-      validationViolations
-      deliveryHealthScore
-      averageDeliveryTimeMs
+    data(range: "30d") {
+      slug
+      version
+      range
+      evaluatedAt
+      sections {
+        key
+        label
+        fields { key label unit value }
+      }
+      data
     }
-    computedMetrics(range: "30d")
-    deliveryHealth(range: "30d")
   }
 }
 ```
+```graphql Top-level profileData
+query {
+  profileData(slug: "agents", refValue: "release-bot", sections: ["deployments"], range: "30d") {
+    slug
+    version
+    range
+    sections { key label fields { key value } }
+    data
+  }
+}
+```
+```bash REST Profile Data API
+# List entities for a profile slug, read one entity, or read a single section
+curl -H "X-API-Key: $THREADIFY_API_KEY" \
+  "https://threadify.example.com/v1/profiles/agents/entities?limit=25"
+
+curl -H "X-API-Key: $THREADIFY_API_KEY" \
+  "https://threadify.example.com/v1/profiles/agents/entities/release-bot?range=30d"
+
+curl -H "X-API-Key: $THREADIFY_API_KEY" \
+  "https://threadify.example.com/v1/profiles/agents/entities/release-bot/sections/deployments?range=30d"
+```
+</CodeGroup>
+
+To evaluate the same scalar step-count metrics that `before` rules read (returning `version`, `asOf`, and `values`), call the GraphQL `profileValues` query.
 
 ## List profiles & thread history
 

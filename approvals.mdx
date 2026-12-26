@@ -6,7 +6,7 @@ description: Run headless AI agent jobs with ctx.agent and review actionable pro
 Agent jobs are standard [`@threadify/jobs`](/core-concepts/hosted-jobs) files that call `ctx.agent` inside `run(ctx)`. Every run is recorded in job history; an item is added to **Approvals** only when the agent emits an actionable proposal for human review.
 
 <Note>
-`ctx.agent` requires starting the Engine with `--with-agent` (see [AI assistant](/personal-ai-gateway)).
+Both `ctx.agent` and live `ctx.decide` require starting the Engine with `--with-agent` (`THREADIFY_WITH_AGENT=true`; see [AI assistant](/personal-ai-gateway)).
 </Note>
 
 ## Write an agent job (`ctx.agent`)
@@ -50,7 +50,7 @@ export default job("weekly_drift_audit", {
 ```
 
 - **Triggers:** Combine a cron `schedule`, `on` event filters (including `<event>:<target>`), manual runs (`threadify job run`), and rulebook triggers (`ctx.triggerJob`) on the same job.
-- **Repository & context access:** Allowlisted repos under **Connectors → Code** expose all branches by default (unless restricted by team settings). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths, load? }` to narrow scope, or create reusable `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` handles once and pass them to `.context(...handles)`.
+- **Repository & context access:** Org-allowlisted repos configured under **Settings → Engine & AI → Connector providers → Fused → Code** expose all branches by default (teams can narrow repos, branches, and events under **Connectors → Code**). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths, load? }` to narrow scope, or create reusable `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` handles once and pass them to `.context(...handles)`. In interactive dashboard chat, reference connected resources inline with `@repo:owner/name[:branch]`, `@doc:provider:spaceId[:pageId]`, `@job:<name>`, or `@service:<name>`.
 - **Checkpointed replay:** Each `.run(...)` call is checkpointed (default step names `"agent"`, `"agent_2"`, ...; pass `{ name }` to customize). If a later `ctx.step(...)` retries, completed agent calls replay their saved result instead of calling the model again.
 
 ## Two-stage verification gate (`ctx.decide` → `ctx.agent`)
@@ -103,7 +103,7 @@ export default job("checkout_push_guard", {
 ```
 
 - **Fail open to review on uncertainty:** Setting `onUnavailable: "uncertain"` and checking `gate.yes || gate.uncertain` ensures ambiguous diffs or transient decision-model outages still escalate for inspection instead of silently skipping.
-- **Deterministic dry runs:** Test both skip and escalate branches with `test_job_draft` or `POST /v1/jobs/test` using `mockDecisions` (for example `{ gate_checkout_push: false }` vs `{ gate_checkout_push: true }`).
+- **Deterministic dry runs:** Test both skip and escalate branches with `threadify job test --mock-decisions`, `test_job_draft`, or `POST /v1/jobs/test` using `mockDecisions` (for example `{ gate_checkout_push: false }` vs `{ gate_checkout_push: true }`).
 
 ## Safety budgets (`ctx.agent.limits`)
 
@@ -111,11 +111,11 @@ export default job("checkout_push_guard", {
 | --- | --- | --- | --- |
 | `maxRuntime` | `"3m"` | `"10s"` – `"1h"` (or ms) | Maximum runtime per agent call. |
 | `maxTurns` | `12` | `1` – `50` | Maximum reasoning/tool turns per call. |
-| `maxCostUsd` | `0.50` | `0` – `50` | Maximum estimated model cost per call (USD). |
+| `maxCostUsd` | `0.50` | `> 0` – `50` | Maximum estimated model cost per call (USD; must be positive). |
 
 ## System jobs
 
-Every team starts with three editable, pausable jobs tagged `["system"]`:
+Every team starts with three editable, pausable jobs tagged `["system"]` (on non-default teams, names are suffixed with `-<teamSlug>`, e.g. `check-knowledge-revisions-payments`):
 
 | Job name | Trigger | Purpose |
 | --- | --- | --- |
@@ -130,9 +130,9 @@ Only explicit `threadify-proposal` blocks emitted by an agent job create items i
 - **Targets (`targetKind`):** `rulebook`, `job`, `code_patch`, `doc_patch`, `investigation`.
 - **Statuses (`status`):** `open`, `accepted`, `declined`.
 - **Review actions:**
-  - **Accept / Decline:** `POST /v1/proposals/:id/decide` with `{ action: "accept" | "decline", reason?, recordException? }`. Accepting a validated `proposedSource` creates a new draft version of the target resource and records audit metadata (`decidedBy`, `decidedAt`, `decisionReason`, `resultVersion`).
-  - **Open PR (`code_patch`):** `POST /v1/proposals/:id/open-pr` opens a pull/merge request on a new branch using the Write Token after explicit human confirmation.
-  - **Apply doc (`doc_patch`):** `POST /v1/proposals/:id/apply-doc` writes an approved update through the connected Docs provider.
+  - **Accept / Decline:** `POST /v1/proposals/:id/decide` with `{ action: "accept" | "decline", reason?, recordException? }`. Accepting a validated `proposedSource` creates a new draft version of the target resource and records audit metadata (`decidedBy`, `decidedAt`, `decisionReason`, `resultVersion`); returns `409` if the target changed since proposal generation or `422` if TypeScript compilation fails. Declining with `recordException: true` appends an approved governance exception (`{ scope, reason }`) to the target rulebook's `processSummary.exceptions`.
+  - **Open PR (`code_patch`):** `POST /v1/proposals/:id/open-pr` (optional `{ provider?, repo?, baseBranch?, headBranch?, title?, body? }`) opens a pull/merge request on a new branch (default `threadify/<slug>-<shortId>`, `headBranch !== baseBranch`) after explicit human confirmation and returns `{ proposal, pullRequest: { provider, repo, baseBranch, headBranch, number, url } }`. Guardrails: rejects file deletions, enforces org allowlist + job `paths` prefixes + branch scope, caps at 20 files per PR and 2,500 lines / 512 KiB per file, and returns `409 patch_conflict` (with `.patch` download fallback) if the base branch drifted.
+  - **Apply doc (`doc_patch`):** `POST /v1/proposals/:id/apply-doc` (`{ provider?, spaceId?, pageId?, parentPageId?, title?, content?, summary? }`) writes an approved update through a writable connected Docs provider (API-only; no dashboard modal yet).
 
 ## CLI commands
 
@@ -158,10 +158,12 @@ Reads use [GraphQL](/api-reference/overview); mutations use team-scoped REST:
 
 | Operation | Endpoint / Query |
 | --- | --- |
-| List jobs | GraphQL `jobs(search, kind, mode, tag, enabled, team, limit, offset)` |
+| List jobs | GraphQL `jobs(search, kind, mode, tag, enabled, team, sortBy, sortOrder, limit, offset)` |
 | Get job & source | GraphQL `job(name, version, status)` |
-| List job runs | GraphQL `jobRuns` / `jobRunsPage(job, jobId, kind, threadId, status, search, limit, offset)` |
+| List job runs | GraphQL `jobRuns` / `jobRunsPage(job, jobId, kind, threadId, status, search, limit, offset)` (`kind` accepts `"hosted"`, `"app"`, `"agent"`, or `"code"` for hosted + app; limit default 50, max 200) |
 | List proposals | GraphQL `proposals(team, jobId, rulebook, kind, targetKind, status, search, limit, offset)` |
+| Live job & proposal SSE | `GET /v1/jobs/events` (JWT-authenticated `text/event-stream` emitting `ready` and `job_update` invalidation events; 15 s keepalive, 5 m max session) |
+| Prompt clarity check | `POST /v1/jobs/check-prompt` (`{ name, skill, prompt, targetRulebooks, codeSources }`; returns `{ available, status, summary, issues, suggestedPrompt }`) |
 | Sync / draft / publish job | `POST /v1/jobs/sync` · `POST /v1/jobs/:name/versions/:version/status` |
 | Run / pause / resume job | `POST /v1/jobs/:name/run` · `POST /v1/jobs/:name/pause` · `POST /v1/jobs/:name/resume` |
 | Delete job / version | `DELETE /v1/jobs/:name` · `DELETE /v1/jobs/:name/versions/:version` |

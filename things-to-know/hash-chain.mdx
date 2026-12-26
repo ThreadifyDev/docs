@@ -82,6 +82,10 @@ To verify a thread completely offline using only exported data and the public ke
 2. Confirm the final hash, event count, and thread status match `seal.payload`.
 3. Look up `seal.keyId` in `/.well-known/threadify-keys.json` and verify **both** `ed25519Sig` and `mldsa65Sig` over the length-prefixed `seal.payload` (`threadify.ledger.seal.v1`).
 
+<Note>
+**Interaction with `hooks.beforeStore` and `privateKeys`:** Scrubbing and tokenization run **before** `contentHash` is computed. Dropped keys never enter the database or ledger (their incoming key names are recorded in `redacted_keys`), and tokenized fields are hashed as `$tok:v1:` ciphertext—so offline hash-chain and seal verification never requires `THREADIFY_DATA_ENCRYPTION_KEY`.
+</Note>
+
 ## Signing key management
 
 No manual signing secret is required. On first startup, the Engine automatically generates an `ed25519+mldsa65` keypair and stores it in PostgreSQL's `signing_keys` table.

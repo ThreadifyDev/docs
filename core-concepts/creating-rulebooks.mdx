@@ -40,9 +40,18 @@ threadify rule sync ./threadify/rulebooks/customer-onboarding.rulebook.ts --publ
 
 Then [attach it to a thread](/core-concepts/threads#attach-a-rulebook). Without `--publish`, `rule sync` uploads a draft. Commands to compare, pull, share and delete rulebooks are in the [CLI reference](/cli).
 
-`rule test` replays historical threads chronologically and reports `matched`, `evaluated`, `incomplete`, `errored`, and `truncated` counts alongside `newViolations` and `resolvedViolations`. Use `--min-threads N` and `--strict` in CI to catch empty or incomplete replays.
+`rule test` replays historical threads chronologically (`$thread.started` → timestamp-interleaved `before`, step, `after`, and `$job.*` events → terminal `$thread.*`, halting later events if a rule calls `closeThread`) and reports `matched`, `evaluated`, `incomplete`, `errored`, and `truncated` counts alongside `candidate` / `baseline` summaries, `newViolations`, `resolvedViolations`, and `missingEvidence` reasons (`profile_snapshot`, `before_decision`, `job_outcome`, `rule_decision`, `privacy_token`). Use `--min-threads N`, repeatable `--fail-on` thresholds (including `incomplete>0` and `errored>0`), and `--strict` (enforces `minThreads >= 1` and fails on `errored > 0`, `incomplete > 0`, or unsupported triggers) in CI to catch empty or incomplete replays.
 
-Once a rulebook is live, its **Results** tab in the dashboard (and GraphQL `rulebookResults.coverage` / MCP `get_rulebook_results`) shows live per-rule evaluation coverage across every declared trigger: `INACTIVE_RULEBOOK`, `UNEXERCISED`, `EVALUATED_OK`, `DENIED`, `VIOLATED`, `ERROR`, `PENDING_ONLY`, and `INCOMPLETE`.
+Once a rulebook is live, its **Results** tab in the dashboard (and GraphQL `rulebookResults.coverage` / MCP `get_rulebook_results`) shows live per-rule evaluation coverage across every declared trigger (plus synthetic `$maxDuration` and `superseded` imported rules), alongside `observationComplete`, `coverageStartedAt`, `longRunningThreads`, and timer/denial counters:
+
+- `INACTIVE_RULEBOOK` — rulebook version has no live traffic yet.
+- `UNEXERCISED` — rulebook has live threads, but this trigger has never matched.
+- `EVALUATED_OK` — rule ran on live traffic with no denials, violations, or errors.
+- `DENIED` / `VIOLATED` / `ERROR` — rule denied a `can()`, recorded a violation, or raised an evaluation error.
+- `PENDING_ONLY` — only armed `after` timers are pending so far (none fired yet).
+- `INCOMPLETE` — live threads are still running or observation data is incomplete.
+
+Use `options.summary` in your rulebook source (or `threadify rule summary <name>` / MCP `set_rulebook_summary`) to attach a lightweight process summary—requirements, rule translations, assumptions, and approved exceptions—shown in the dashboard's Process Summary card and used by AI assistants during audits. See [Process summary](/core-concepts/rulebook-rules#process-summary-optionssummary).
 
 <Note>
   These commands also install types for autocomplete in your editor. Run `threadify rule setup` to refresh them.
@@ -169,14 +178,14 @@ Three things follow from this table:
 
 Keep structural, ordering, and threshold rules deterministic—and read team-managed repo configs or policy docs synchronously by binding handles once in `hooks.context({ repo, doc })`. Those handles read Engine-cached snapshots (`rulebook_source_snapshots`, pre-warmed on sync/publish and refreshed on `code.push` and `docs.page_updated`) with zero live HTTP inside checks, so even `before` gates stay fast and repeatable.
 
-When a check requires judgment over unstructured text (such as whether a free-form refund justification matches a Notion runbook), use `ctx.decide` in `before` (`can()`), `on`, or `after` rules (up to 4 calls per rule; disallowed in hooks). In `before` gates, calling `ctx.decide` adds decision-model latency to `can()`, so short-circuit trivial cases with deterministic checks or `cache` first and choose `onUnavailable: "error"` (fail-closed) or `"uncertain"` explicitly. Handle `uncertain` results cleanly—for example by denying pre-flight or triggering a hosted review job—and keep `violate(...)` / `deny(...)` for confident failures. See [Cached sources and `ctx.decide`](/core-concepts/rulebook-rules#cached-sources-and-ctxdecide) for full signatures and examples.
+When a check requires judgment over unstructured text (such as whether a free-form refund justification matches a Notion runbook), use `ctx.decide` in `before` (`can()`), `on`, or `after` rules (up to 4 calls per rule; disallowed in hooks; live calls require `--with-agent` / `THREADIFY_WITH_AGENT=true`). In `before` gates, calling `ctx.decide` adds decision-model latency to `can()`, so short-circuit trivial cases with deterministic checks or `cache` first and choose `onUnavailable: "error"` (fail-closed) or `"uncertain"` explicitly. Handle `uncertain` results cleanly—for example by denying pre-flight or triggering a hosted review job—and keep `violate(...)` / `deny(...)` for confident failures. See [Cached sources and `ctx.decide`](/core-concepts/rulebook-rules#cached-sources-and-ctxdecide) for full signatures and examples.
 
 ### Backtesting rules that use `ctx.decide`
 
-Every live `ctx.decide` call is recorded immutably in `thread_rule_decisions`. When you backtest a draft rulebook with `threadify rule test` or [`backtest_rulebook_draft`](/core-concepts/mcp-integration#tools):
+Every live `ctx.decide` call is recorded immutably in `thread_rule_decisions`. When you backtest a draft rulebook with `threadify rule test`, GraphQL `rulebookTest`, or [`backtest_rulebook_draft`](/core-concepts/mcp-integration#tools):
 
 - **0ms deterministic replay:** Whenever `(questionHash, inputHash)` matches a recorded decision, Threadify replays the saved answer at 0ms without calling the AI gateway—and automatically recalibrates outcomes if you tune thresholds or margins (for example, tightening `threshold: 0.70` to `0.85`).
-- **New or rewritten prompts:** Pass `mockDecisions` (keyed by decision `name`, rule name, `"decide"`, or question key) to simulate unrecorded questions deterministically, or set `redecide: true` to invoke the live decision model (capped at 25 calls per backtest). Unrecorded calls with neither option set are flagged under `missingEvidence: ["rule_decision"]`.
+- **New or rewritten prompts:** Pass `--mock-decisions` / `mockDecisions` (keyed by decision `name`, rule name, `"decide"`, or question key) to simulate unrecorded questions deterministically, or `--redecide` / `redecide: true` to invoke the live decision model (capped at 25 calls per backtest). Unrecorded calls with neither option set are flagged under `missingEvidence: ["rule_decision"]` (and unreadable tokenized history is flagged under `missingEvidence: ["privacy_token"]`).
 
 ## Use it on a thread
 

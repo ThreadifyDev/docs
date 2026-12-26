@@ -24,6 +24,7 @@ const grant = await conn.createBrowserToken({
   actions: ['startThread', 'recordThreadEvent', 'can', 'waitFor'],
   ttlSeconds: 300,
 });
+// Or bound to an open thread: thread.createBrowserToken({ origin, actions, ttlSeconds })
 // Or without a gRPC connection: Threadify.createBrowserToken(engineUrl, apiKey, options)
 // Return { token, expires_at } JSON to the browser
 ```
@@ -35,6 +36,8 @@ grant = await conn.create_browser_token(
     actions=["startThread", "recordThreadEvent", "can", "waitFor"],
     ttl_seconds=300,
 )
+# Or bound to an open thread: await thread.create_browser_token("https://app.example.com", ...)
+# Or without a gRPC connection: await Threadify.create_browser_token(engine_url, api_key, ...)
 # Return grant.to_dict() ({"token": ..., "expires_at": ...}) as JSON
 ```
 
@@ -45,6 +48,8 @@ grant, err := conn.CreateBrowserToken(ctx, threadify.BrowserTokenOptions{
 	Actions:    []string{"startThread", "recordThreadEvent", "can", "waitFor"},
 	TTLSeconds: 300,
 })
+// Or bound to an open thread: thread.CreateBrowserToken(ctx, opts)
+// Or without a gRPC connection: threadify.CreateBrowserToken(ctx, engineURL, apiKey, opts)
 // Encode grant ({"token": "...", "expires_at": "..."}) as JSON
 ```
 
@@ -85,7 +90,7 @@ const workspaceKey = `workspace:${workspaceId}`;
 | Grant field | Constraint |
 | --- | --- |
 | `origin` | Required. Must match the Engine origin or `THREADIFY_BROWSER_ORIGINS`. |
-| `actions` | Allowlist: `startThread`, `recordThreadEvent`, `can`, `waitFor`, `addRefs`, `closeThread`, `threadEnd`. |
+| `actions` | Allowlist: `startThread`, `recordThreadEvent`, `can`, `waitFor`, `addRefs`, `attachRulebook`, `closeThread`, `threadEnd`. When omitted, SDK helpers default to `['startThread', 'recordThreadEvent']` if `threadKeys` is set, or `['recordThreadEvent']` otherwise. |
 | `thread_keys` | Up to `32` keys allowed to create or resume (required when `actions` includes `startThread`). |
 | `thread_ids` | Up to `32` existing thread IDs the grant may write to. |
 | `ttl_seconds` | `1` to `300` seconds. The SDK automatically renews before expiry via `getAccessToken`. |
@@ -153,6 +158,7 @@ capture.stop();
 | `conn.step(key, name, fn)` | Granted thread key, step name and callback | Creates or resumes the thread in the final report. |
 | `conn.step({ threadId }, name, fn)` | Granted or opened thread ID, step name and callback | Reports on an existing thread. |
 | `thread.step(name, fn)` | Step name and callback | Reports when the callback finishes. |
+| `thread.attachRulebook(name, opts?)` | Published rulebook name (`"name"` or `"name:version"`) and optional `{ reason }` | Attaches a rulebook mid-flight (requires `attachRulebook` in the grant `actions`). |
 | `ThreadifyBrowser.autoCapture(opts)` | `thread` (required), `root`, `events`, `onRecorded`, `onError` | Listens for `click`, `submit`, and `change` on marked elements only. |
 | `capture.scope(el, opts)` | `thread` | Records a component's marked elements on its own thread; returns a `dispose()` function. |
 | `capture.stop()` | — | Removes all event listeners and clears scopes. |

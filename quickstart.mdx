@@ -5,7 +5,7 @@ description: Set Threadify up with our agent, your own coding agent, or by hand.
 
 An agent can do the setup for you: it reads your repo, adds the steps and drafts your first rulebook. Use ours, bring your own, or [do it by hand](#set-up-by-hand).
 
-You need **an Engine**. Its address is in **Settings → Engine**. No Engine yet? [Run one](/self-hosting).
+You need **an Engine**. Its address is in **Settings → Engine & AI → Engine URL, MCP & Skills**. No Engine yet? [Run one](/self-hosting).
 
 ## Set up with the Threadify agent
 
@@ -63,7 +63,7 @@ Use the Threadify skills to record one workflow in this repo, then draft a ruleb
 Your agent uses the CLI to test and upload rulebooks, with your sign-in and permissions.
 
 <Note>
-Only need an assistant that answers questions about your runs? Connect it over [MCP](/core-concepts/mcp-integration). MCP investigation tools are read-only; `set_rulebook_summary` is the only metadata write tool (gated by `rulebook.update.*`).
+Only need an assistant that answers questions about your runs? Connect it over [MCP](/core-concepts/mcp-integration). 19 investigation tools are read-only; only `set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft` (unpublished drafts only) can write, all gated by `rulebook.update.*`.
 </Note>
 
 ## See your first run
@@ -74,7 +74,7 @@ Publish the rulebook first. If your code names a rulebook that isn't published, 
 threadify rule sync --publish
 ```
 
-The code your agent added reads your Engine's address and an API key from the environment. Create a key in **Developer → API Keys**, then run your app and go through the workflow once:
+The code your agent added reads your Engine's address and an API key from the environment. Create a key in **Settings → Developer → API Keys**, then run your app and go through the workflow once:
 
 ```sh
 export THREADIFY_ENGINE_URL=https://threadify.example.com
@@ -85,7 +85,7 @@ Open **Threads** in the dashboard to see each step. They can take a few seconds 
 
 ## Set up by hand
 
-Record one customer onboarding with an SDK. You need your Engine's address, and an API key from **Developer → API Keys**.
+Record one customer onboarding with an SDK. You need your Engine's address, and an API key from **Settings → Developer → API Keys**.
 
 ### Install
 

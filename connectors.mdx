@@ -3,64 +3,89 @@ title: Connectors
 description: Bring in steps from OpenTelemetry, web apps and webhooks, and act through Fused and Nango.
 ---
 
-Open **Connectors** in the dashboard to connect Threadify to your other systems.
+Open **Connectors** (`/u/connectors`) in the dashboard to manage team scopes for **Code** and **Docs** and view setup guides for **OpenTelemetry** and **Browser**. Organization-wide **Fused** and **Nango** providers live under **Settings → Engine & AI → Connector providers** (`/u/settings?tab=engine&section=providers`).
 
-| Connector | Use it to |
-| --- | --- |
-| **Code & Docs** | Allowlist Git repos (GitHub, GitLab, Bitbucket) and docs (Notion, Confluence, Google Docs) for `ctx.code`, `ctx.docs`, `ctx.repo`, `ctx.doc`, `ctx.decide`, and `ctx.agent` in [hosted jobs](/core-concepts/hosted-jobs), plus Engine-cached source snapshots in [rulebooks](/core-concepts/rulebook-rules#cached-sources-and-ctxdecide) (refreshed on `code.push` and `docs.page_updated`) |
-| **OpenTelemetry** | Turn spans from your services into steps with [`threadify-otel`](/opentelemetry) |
-| **Browser** | Record steps from a web app. You declare them in your code with the [browser SDK](/core-concepts/browser), so there's nothing to set up here |
-| **Providers** | Receive events and run actions through [Fused](#fused) or [Nango](#nango) |
-| **Inbound webhooks** | Subscribe [hosted jobs](/connectors/webhooks) to provider events via `on: [...]` |
+| Connector | Where it's configured | Use it to |
+| --- | --- | --- |
+| **Code** | Org allowlist in **Settings → Engine & AI → Connector providers → Fused**; team scope in **Connectors → Code** (`/u/connectors?tab=code`) | Allowlist Git repos (GitHub, Bitbucket) for `ctx.code`, `ctx.repo`, `ctx.decide`, `ctx.agent`, MCP `repo`, Open PR proposals, and cached rulebook snapshots (refreshed on `code.push`) |
+| **Docs** | Org allowlist in **Settings → Engine & AI → Connector providers → Fused**; team scope in **Connectors → Docs** (`/u/connectors?tab=docs`) | Allowlist docs (Notion, Confluence, Google Docs) for `ctx.docs`, `ctx.doc`, `ctx.decide`, `ctx.agent`, MCP `docs`, and cached rulebook snapshots (refreshed on `docs.page_updated`) |
+| **OpenTelemetry** | **Connectors → OpenTelemetry** (`/u/connectors?tab=opentelemetry`, tabbed SDK/Manual, CLI Agent & Skills guides) | Turn spans from your services into steps with [`threadify-otel`](/opentelemetry) |
+| **Browser** | **Connectors → Browser** (`/u/connectors?tab=browser`, tabbed SDK/Manual, CLI Agent & Skills guides) | Record steps from a web app with the [browser SDK](/core-concepts/browser) |
+| **Fused & Nango providers** | **Settings → Engine & AI → Connector providers** (`/u/settings?tab=engine&section=providers`) | Configure organization-wide [Fused](#fused) or [Nango](#nango) providers for outbound job actions and [inbound event triggers](/connectors/webhooks) |
+
+## Code and Docs connectors
+
+Code and Docs connectors use two-tier governance—an **organization-wide allowlist** configured by admins in Settings, and a **team-level scope** configured per team in **Connectors** (admins can switch between Organisation and individual teams with the sidebar Team Scope Switcher):
+
+1. **Provider setup (Organisation):** Under **Settings → Engine & AI → Connector providers → Fused**, choose either **Threadify Managed** (one-click setup via `POST /v1/connectors/managed/setup` and per-service OAuth via `POST /v1/connectors/services/:service/connect`) or **Bring Your Own Fused (BYO)** (uses your organization's connected Fused App directly—no separate BYO Code App form is required).
+2. **Organization allowlists:** Admins select which repositories (`PUT /v1/connectors/code/repos`) and documentation spaces/folders/pages (`PUT /v1/connectors/docs/docs`) the organization exposes.
+   - **All-branch default:** Allowlisted repositories expose **all branches by default** (`branch` / `branches` omitted or `"*"`). Restrict to specific branches or prefix wildcards such as `release/*` when needed.
+   - **Provider notes:** The reference Code connector implements GitHub and Bitbucket (GitLab is not enabled in the default deployment). The reference Docs connector supports Notion, Confluence, and Google Docs (Google Docs connects with read-only `drive.readonly` scope; `apply-doc` writes require a writable provider such as Notion or Confluence).
+3. **Team scopes & event subscriptions:** Under **Connectors → Code** (`/u/connectors?tab=code`, `PUT /v1/connectors/code/scope`) and **Connectors → Docs** (`/u/connectors?tab=docs`, `PUT /v1/connectors/docs/scope`), each team selects the subset of org-allowlisted repos/branches or doc spaces/pages and inbound events (`code.push`, `code.pr_opened`, `code.pr_merged`, `docs.page_updated`, `docs.page_created`) it subscribes to.
+
+Read connector configuration and scopes via GraphQL: `codeConnector`, `codeConnectorRepos`, `codeConnectorBranches`, `codeConnectorScope`, `docsConnector`, `docsConnectorSpaces`, `docsConnectorPages`, and `docsConnectorScope`.
 
 ## Fused
 
-Connect a **Fused Engine App** under Settings → Engine → Providers to enable outbound calls and inbound events.
+Connect an organization-wide **Fused Engine App** under **Settings → Engine & AI → Connector providers → Fused** (`/u/settings?tab=engine&section=providers&provider=fused`) to enable outbound calls and inbound events across all teams, connectors, and jobs.
 
 1. **Outbound job calls (`ctx.connectors` / `ctx.fused`)**: Invoke any operation exposed by your Fused App (or auto-routed connector via unified `ctx.connectors(op, input?, opts?)`, with `.fused` and `.nango` sub-clients) from [hosted jobs](/core-concepts/hosted-jobs) (see [`ctx.fused` options](/core-concepts/jobs/ctx-reference#fused-call-options)) with automatic OpenAPI 3.1 TypeScript autocomplete (`.threadify/types/fused-operations.d.ts`) and deterministic idempotency keys.
-2. **Inbound event streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress) directly into [hosted jobs with `on` subscriptions](/core-concepts/hosted-jobs#subscribe-directly-to-an-event). In a hosted job, read `ctx.input.payload`, manage threads with `ctx.findThread`/`ctx.startThread`/`ctx.recordStep`/`ctx.linkThread`, and call `ctx.fused` inside `ctx.step`.
+2. **Inbound event streaming**: Stream subscribed `<service>.<event>` provider webhooks from Fused (via gRPC `SubscribeWebhooks` or signed HTTP ingress at `/v1/webhooks/fused` / `/v1/webhooks/fused/<team-slug>`) directly into [hosted jobs with `on` subscriptions](/core-concepts/hosted-jobs#subscribe-directly-to-an-event). In a hosted job, read `ctx.input.payload`, manage threads with `ctx.findThread`/`ctx.startThread`/`ctx.recordStep`/`ctx.linkThread`, and call `ctx.fused` inside `ctx.step`.
 
 ### Connecting a Fused App
 
-Your organization can connect a Fused App version using either mode under Settings → Engine → Providers.
+Your organization can connect a Fused App version using either mode under **Settings → Engine & AI → Connector providers → Fused**:
 
 - **Connect with Fused OAuth (recommended):** Enter your Fused Engine URL (for example `https://eng.usefused.com`) and click **Sign in to Fused**. Threadify dynamically registers itself via OAuth 2.0 PKCE (`POST /oauth/register`), lets you pick an App family and immutable version (`app_id`), mints an App-family execution token encrypted at rest, and caches the App's OpenAPI 3.1 operations, services, and webhook schemas.
-- **Connect with App ID & Execution Token:** Paste your Fused Engine URL, immutable App Version UUID (`app_id`), and an execution token generated by `fused-cli app token generate`.
+- **Connect with App ID & Execution Token:** Paste your Fused Engine URL, immutable App Version UUID (`app_id`), and an execution token generated by `fused-cli app token generate`. Direct API saves (`POST /v1/connectors/fused`) also accept optional `openapi` and `discovery` fields so inbound webhooks and services are auto-discovered without OAuth.
 
 For signed HTTP webhooks, select **Copy signing secret** after the first OAuth sign-in and save the secret securely. The Engine returns it once. Signing in again keeps the same secret. The gRPC stream uses the App execution token.
 
 ### Managing the connection
 
-From the **Actions** menu on `/u/connectors/providers/fused`, administrators can:
+From the **Actions** menu on **Settings → Engine & AI → Connector providers → Fused**, administrators can:
 
-- **Test connection** — verifies live connectivity and execution token health.
-- **Switch version** — upgrades the team to a newer immutable Fused App version while keeping the same App-family execution token, refreshing cached operations and webhook schemas automatically.
-- **Toggle webhooks** — enables or disables inbound webhook ingestion for the team's Fused connection.
-- **Refresh / Disconnect** — re-syncs discovery metadata or revokes and removes the stored connection.
+- **Verify connection** — verifies live connectivity and execution token health.
+- **Switch app version** — upgrades the organization to a newer immutable Fused App version while keeping the same App-family execution token, refreshing cached operations and webhook schemas automatically.
+- **Pause webhook stream / Enable webhook stream** — enables or disables inbound webhook ingestion for the organization's Fused connection.
+- **Sync from Fused** *(OAuth connections)* — re-syncs App discovery metadata and OpenAPI schemas.
+- **Disconnect** — revokes and removes the stored organization connection.
+
+Below the connection header, collapsible searchable **Callable Operations** and **Inbound Events** sections list discovered operations and `<service>.<event>` / `<service>.*` trigger keys with one-click copy buttons and a shortcut to event-triggered jobs (`/u/jobs?kind=event`).
 
 ### OpenAPI 3.1 type discovery
 
 When connected, Threadify caches the Fused App's OpenAPI 3.1 document and projects two TypeScript declaration files automatically via the CLI:
 
 - `.threadify/types/fused-operations.d.ts` (via `threadify job init`) — types `ctx.fused(operation, input)` calls in `@threadify/jobs`.
-- `.threadify/types/job-events.d.ts` (via `threadify job init` from GraphQL `jobEvents` / `GET /v1/jobs/events`) — projects OpenAPI 3.1 top-level `webhooks` (covering both explicit selections and `webhook_select_all: true`) into `@threadify/jobs` `JobEvents` for `on: [...]` autocomplete.
+- `.threadify/types/job-events.d.ts` (via `threadify job init` from GraphQL `jobEvents`) — projects OpenAPI 3.1 top-level `webhooks` (covering both explicit selections and `webhook_select_all: true`) into `@threadify/jobs` `JobEvents` for `on: [...]` autocomplete.
+
+### Fused Engine API
+
+| Operation | API | Permission |
+| --- | --- | --- |
+| Read configuration & OpenAPI | GraphQL `fusedConnector`, `fusedOpenApi`, `fusedEventMappings`, `fusedApps`, `fusedAppVersions` | `fused_connector.read` |
+| Connect / disconnect | `POST /v1/connectors/fused`, `DELETE /v1/connectors/fused` | `fused_connector.update` |
+| Verify / switch version / sync / webhooks | `POST /v1/connectors/fused/test`, `POST /v1/connectors/fused/version`, `POST /v1/connectors/fused/refresh`, `POST /v1/connectors/fused/webhooks` | `fused_connector.read` / `fused_connector.update` |
+| Managed setup & service OAuth | `POST /v1/connectors/managed/setup`, `DELETE /v1/connectors/managed`, `POST`/`DELETE /v1/connectors/services/:service/connect` | `fused_connector.update` |
+| Receive signed webhook | `POST /v1/webhooks/fused` (with `X-Threadify-Team`) or `POST /v1/webhooks/fused/<team-slug>` | Fused webhook signature |
 
 
 ## Nango
 
 Threadify uses Nango’s REST API with an environment API key. Nango’s admin OAuth currently applies to its Management MCP server, so it is not used by this connector. Provider OAuth connections are still managed by Nango.
 
-Each team can connect a Nango environment at **Connectors → Providers → Nango** (`/u/connectors/providers/nango`). An administrator configures:
+Nango is configured **organization-wide** under **Settings → Engine & AI → Connector providers → Nango** (`/u/settings?tab=engine&section=providers&provider=nango`), making it available to all teams and jobs. An administrator configures:
 
 - **Base URL:** `https://api.nango.dev`, or the URL of your self-hosted Nango instance.
 - **API secret key:** an environment API key. The connection test uses `GET /integrations`, so the key needs `environment:integrations:list`; action execution needs `environment:tools:call`.
 - **Webhook signing key:** the separate key from **Environment Settings → Webhooks → Signing key**, required when inbound webhooks are enabled.
 
-Credentials are encrypted at rest and never returned by the settings API. Blank secret fields keep saved values when the base URL stays the same. Changing the URL requires new credentials. **Disconnect** removes this team's saved configuration; it does not delete connections in Nango. Members can inspect settings and test a saved connection; only administrators can change it.
+Credentials are encrypted at rest and never returned by the settings API. Blank secret fields keep saved values when the base URL stays the same. Changing the URL requires new credentials. **Disconnect** removes the organization's saved configuration; it does not delete connections in Nango. Members can inspect settings and test a saved connection; only administrators can change it.
 
 ### Job actions
 
-Use `ctx.nango(action, input, { providerConfigKey, connectionId, timeoutMs? })` inside `ctx.step(...)`. The host resolves credentials for the job's owning team. Neither the API key nor the webhook signing key is exposed to job JavaScript.
+Use `ctx.nango(action, input, { providerConfigKey, connectionId, timeoutMs? })` inside `ctx.step(...)`. The host resolves credentials from the organization's saved Nango connection. Neither the API key nor the webhook signing key is exposed to job JavaScript.
 
 ```ts
 import { job } from "@threadify/jobs";
@@ -124,20 +149,20 @@ export default job("nango_hubspot", {
 });
 ```
 
-Publish the job with `threadify job sync threadify/jobs/nango-hubspot.job.ts --publish`. Manage live event-triggered jobs under **Jobs → Inbound triggers** (`/u/jobs?tab=triggers`).
+Publish the job with `threadify job sync threadify/jobs/nango-hubspot.job.ts --publish`. Manage live event-triggered jobs under **Jobs** filtered to event triggers (`/u/jobs?kind=event`).
 
 Threadify verifies HMAC-SHA256 over the raw request body using `X-Nango-Hmac-Sha256`; the legacy signature and unsigned requests are rejected. Notifications marked `unverified` by Nango are rejected. Unknown future webhook types are acknowledged and ignored. Only live handlers subscribing to the exact event execute, with the existing team-scoped thread correlation and step-writing behavior.
 
 Nango supplies no delivery ID. Threadify deduplicates identical signed bodies per team for five minutes after successful processing. Concurrent deliveries serialize in PostgreSQL; failed processing retains its delivery ID for safe step replay. Identical legitimate notifications within that window are treated as duplicates. Inbound requests are limited to 4 MiB and 18 seconds.
 
-### Engine API
+### Nango Engine API
 
 | Operation | API | Permission |
 | --- | --- | --- |
-| Read configuration | GraphQL `nangoConnector(team: String)` | `nango_connector.read` |
+| Read configuration | GraphQL `nangoConnector` | `nango_connector.read` |
 | Save configuration | `POST /v1/connectors/nango` | `nango_connector.update` |
-| Test saved key | `POST /v1/connectors/nango/test?team=<slug>` | `nango_connector.read` |
-| Disconnect | `DELETE /v1/connectors/nango?team=<slug>` | `nango_connector.update` |
+| Test saved key | `POST /v1/connectors/nango/test` | `nango_connector.read` |
+| Disconnect | `DELETE /v1/connectors/nango` | `nango_connector.update` |
 | Receive webhook | `POST /v1/webhooks/nango/<team-slug>` | Nango HMAC signature |
 
-The save body is `{ team?, baseUrl, secretKey?, webhookSigningKey?, webhooksEnabled }`. API mutations use the existing authenticated session/API-key and CSRF handling. Team access is enforced independently of connector permissions.
+The save body is `{ baseUrl, secretKey?, webhookSigningKey?, webhooksEnabled }`. Because Nango is configured organization-wide, webhook URLs carry the organization's default team slug and any `team` parameter on settings routes is ignored. API mutations use the existing authenticated session/API-key and CSRF handling.

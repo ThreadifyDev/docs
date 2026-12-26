@@ -66,9 +66,10 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | `threadify rule setup` | `--dir .`, `--json` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, `.threadify/types/rulebook-profiles.d.ts`, and `tsconfig.json`. |
 | `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
 | `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
-| `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--until ISO`, `--against N`, `--limit 100`, `--min-threads N`, `--strict`, `--fail-on new-violations>0`, `--fail-on deprecated-imports`, `--json` | Backtests rulebook against historical threads (optionally against version `N`) with chronological replay, minimum-thread and strict checks, and deprecated-import warnings. |
-| `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`). |
-| `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports; previews active importers before narrowing/unsharing. |
+| `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--until ISO`, `--against N`, `--limit 100`, `--min-threads N`, `--strict`, `--mock-decisions FILE\|JSON`, `--redecide`, `--fail-on` (repeatable: `new-violations>0`, `incomplete>0`, `errored>0`, `deprecated-imports`), `--json` | Backtests rulebook against historical threads (optionally against version `N`) with chronological replay, 0ms replay of recorded `ctx.decide` decisions (or simulated/live redecide), minimum-thread and `--strict` checks (`minThreads >= 1`, fails on `errored > 0`, `incomplete > 0`, or unsupported triggers), and deprecated-import warnings. |
+| `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`) and automatically captures Git `provenance.code` (`provider`, `repo`, `path`, `commitSha`) when run inside a Git repo. |
+| `threadify rule summary <name>` | `--summary TEXT`, `--source TEXT`, `--file PATH`, `--stdin`, `--remove`, `--version N`, `--json` | Views, sets, or clears the rulebook's lightweight `processSummary` without bumping the rulebook version. |
+| `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports and cross-team mid-flight attachment; previews active importers before narrowing/unsharing. |
 | `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--remove`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
 | `threadify rule delete <name>` | `--version N`, `--yes`, `--json` | Deletes a rulebook or version; refused with active importers list while imported. |
 
@@ -96,6 +97,7 @@ Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto
 | `threadify profile test <file>` | `--ref VALUE`, `--range 7d\|30d\|90d`, `--limit 5`, `--show-sql`, `--json` | Tests metrics and compiled SQL against live data. |
 | `threadify profile sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed profile definition(s). |
 | `threadify profile publish <slug>` | `--version N`, `--json` | Promotes a draft version to `live`. |
+| `threadify profile delete <slug>` | `--version N`, `--yes`, `--json` | Deletes a profile definition or a specific version. |
 | `threadify profiles create` | `--type-id ID`, `--ref-value VAL`, `--name NAME` | Creates or renames a runtime profile instance. |
 | `threadify profiles list` | `--type NAME`, `--search`, `--limit`, `--offset` | Lists profile instances for a profile type. |
 | `threadify profiles get` | `--id ID` or `--type NAME --ref-value VAL` | Fetches a single profile and its metrics. |
@@ -114,7 +116,7 @@ For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), 
 | `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `fused-operations.d.ts`, `job-events.d.ts`, `rulebook-jobs.d.ts`, and `tsconfig.json`. |
 | `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |
 | `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against a remote version, or two remote versions. |
-| `threadify job test <file>` | `--event NAME`, `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused FILE\|JSON`, `--live-fused`, `--json` | Dry-runs the job in QuickJS; simulates outbound and `ctx.agent` calls unless `--live-*` or `--mock-*` is passed. |
+| `threadify job test <file>` | `--event NAME`, `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused FILE\|JSON`, `--live-fused`, `--mock-decisions FILE\|JSON`, `--json` | Dry-runs the job in QuickJS; simulates outbound, `ctx.decide`, and `ctx.agent` calls unless `--live-*` or `--mock-*` is passed. |
 | `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
 | `threadify job publish <name>` | `--version N`, `--json` | Promotes a draft or prior version to `live`. |
 | `threadify job run <name>` | `--input JSON`, `--json` | Runs a live job immediately. |
@@ -175,6 +177,8 @@ threadify agent --auto "Add threadify.step_name spans to orders.ts"
 | `--once` | `false` | Runs a single prompt (from positional arguments or piped stdin) and exits. |
 | `--yes`, `-y` | `false` | Applies valid proposed rulebooks and code changes without prompting. |
 | `--auto` | `false` | Runs one clear task non-interactively: implies `--once --yes` and disables `ask_question`. |
+| `--read-only` | `false` | Disables local file-edit, patch, and write tools (for CI checks, git hooks, or read-only audits). |
+| `--max-turns N` | — | Caps the maximum reasoning/tool turns for the CLI agent session. |
 | `--json` | `false` | Emits structured JSON output (only valid with `--once` or `--auto`). |
 
 `threadify agent` uses a `5m` default `--timeout` (override with `--timeout`) and requires an Engine running with `--with-agent`.
@@ -208,8 +212,8 @@ threadify agent --auto "Add threadify.step_name spans to orders.ts"
 | `threadify teams list` | `--include-deleted`, `--json` | Lists team IDs, slugs, and status for `--team` flags. |
 | `threadify otel install` | `--version`, `--bin-dir` | Downloads and verifies the standalone `threadify-otel` binary. Configure and run it with `threadify-otel` itself (see [OpenTelemetry](/opentelemetry)). |
 | `threadify ai status` | `--json` | Shows Engine AI gateway configuration status. |
-| `threadify ai set` | `--enabled`, `--base-url`, `--model`, `--api-key KEY`, `--api-key-stdin`, `--clear-api-key`, `--ca-file`, `--clear-ca`, `--cert-file`, `--key-file`, `--clear-client-tls`, `--json` | Configures the Engine's AI assistant provider (persisted in PostgreSQL and applied live). |
-| `threadify ai test` | `--base-url`, `--model`, `--api-key KEY`, `--api-key-stdin`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Tests connectivity to the AI provider. |
+| `threadify ai set` | `--enabled`, `--base-url`, `--model`, `--decision-model ID \| --clear-decision-model`, `--api-key KEY`, `--api-key-stdin`, `--clear-api-key`, `--ca-file`, `--clear-ca`, `--cert-file`, `--key-file`, `--clear-client-tls`, `--json` | Configures the Engine's AI assistant provider (persisted in PostgreSQL and applied live). |
+| `threadify ai test` | `--base-url`, `--model`, `--decision-model ID`, `--api-key KEY`, `--api-key-stdin`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Tests connectivity to the AI provider (`/models` and `/chat/completions`). |
 | `threadify ai reset` | `--json` | Clears saved Engine AI gateway overrides and falls back to `config.yaml` / env defaults. |
 | `threadify graphql` | `--file query.graphql`, `--variables JSON` | Runs an arbitrary GraphQL query/mutation. |
 | `threadify skills install` | `--agent claude\|codex\|copilot\|cursor\|all`, `--project`, `--user`, `--force` | Installs bundled coding-agent skills (offline; user scope by default). |
