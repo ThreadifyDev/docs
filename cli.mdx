@@ -103,21 +103,26 @@ Compiles TypeScript profile definitions (`@threadify/profiles`) locally and auto
 
 ## Hosted Jobs (`threadify job`)
 
-For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), register the callback with the SDK at startup and call `ctx.triggerStep(name, input)` from a rule. The CLI syncs Threadify-hosted job files (`@threadify/jobs`), which rules invoke with `ctx.triggerJob(name, input)`.
+Manage all hosted `@threadify/jobs` files—code, scheduled, event-triggered, and `ctx.agent`—with `threadify job`. Compiles TypeScript locally via embedded `esbuild` and installs `.threadify/jobs.d.ts`, `fused-operations.d.ts`, `job-events.d.ts`, and `rulebook-jobs.d.ts`.
 
-Compiles TypeScript jobs (`@threadify/jobs`) locally via embedded `esbuild` and installs `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, `.threadify/types/job-events.d.ts`, and `.threadify/types/rulebook-jobs.d.ts`.
+For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), register the callback with the SDK and call `ctx.triggerStep(name, input)` from a rule; call `ctx.triggerJob(name, input)` for hosted jobs.
 
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
-| `threadify job init [name]` | `--on EVENT[:TARGET],...`, `--provider nango\|fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` (pass `--on` for an inbound event-triggered job, optionally scoped like `code.push:org/repo:main`, and/or `--provider` for a Nango/Fused connector starter) and installs job, Fused operation, and connected provider event types. Omit `<name>` to refresh types in-place. |
-| `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, `.threadify/types/job-events.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, and `tsconfig.json`. |
+| `threadify job init [name]` | `--agent`, `--skill SKILL`, `--schedule CRON`, `--instructions TEXT`, `--on EVENT[:TARGET],...`, `--provider nango\|fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` and installs job, Fused operation, and event types. Omit `<name>` to refresh types only. |
+| `threadify job list` | `--search TEXT`, `--team <slug>`, `--limit 50`, `--offset 0`, `--json` | Lists hosted jobs in the team. |
+| `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `fused-operations.d.ts`, `job-events.d.ts`, `rulebook-jobs.d.ts`, and `tsconfig.json`. |
 | `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |
-| `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against remote version, or two remote versions. |
-| `threadify job test <file>` | `--event NAME`, `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused <json-file-or-json>`, `--live-fused`, `--json` | Dry-runs the job in QuickJS (pass `--event` for inbound event jobs); simulates outbound calls unless `--live-*` or `--mock-*` is passed. |
+| `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against a remote version, or two remote versions. |
+| `threadify job test <file>` | `--event NAME`, `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused FILE\|JSON`, `--live-fused`, `--json` | Dry-runs the job in QuickJS; simulates outbound and `ctx.agent` calls unless `--live-*` or `--mock-*` is passed. |
 | `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
-| `threadify job publish <name>` | `--version N`, `--json` | Promotes an existing draft or prior job version to `live`. |
+| `threadify job publish <name>` | `--version N`, `--json` | Promotes a draft or prior version to `live`. |
+| `threadify job run <name>` | `--input JSON`, `--json` | Runs a live job immediately. |
+| `threadify job pause <name>` | `--json` | Pauses scheduled and event triggers. |
+| `threadify job resume <name>` | `--json` | Resumes a paused job. |
+| `threadify job delete <name>` | `--version N`, `--yes`, `--json` | Deletes a job or specific version. |
 | `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
-| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → rule → `ctx.triggerJob` / `ctx.triggerStep` → job → step / `$job.<name>.<status>` edges and warnings (including `wrong_trigger_kind`). |
+| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → job → step wiring and warnings (including `wrong_trigger_kind`). |
 
 ## Threads (`threadify threads`)
 
@@ -186,22 +191,6 @@ threadify agent --auto "Add threadify.step_name spans to orders.ts"
 | `/clear` | Deletes the current ephemeral session and starts a fresh one. |
 | `/help` | Displays available interactive commands. |
 | `/exit`, `/quit` | Ends the session and deletes ephemeral session state. |
-
-## Team Instructions (`threadify instructions`)
-
-Manage and run team-scoped [instructions](/instructions) (bounded headless agent investigations and reviews):
-
-| Command | Key Flags | Behavior |
-| --- | --- | --- |
-| `threadify instructions list` | `--team <slug>`, `--json` | Lists team instructions visible to the caller. |
-| `threadify instructions get <slug-or-id>` | `--team <slug>`, `--json` | Fetches one instruction definition and metadata. |
-| `threadify instructions create` | `--name NAME`, `--slug`, `--description`, `--skill`, `--prompt TEXT \| --prompt-file PATH`, `--rulebook NAME ...`, `--filters JSON`, `--window-days N`, `--ref-key KEY`, `--trigger manual\|schedule\|event`, `--cron EXPR`, `--timezone TZ`, `--event EVENT[:TARGET]`, `--max-runtime-sec N`, `--max-turns N`, `--max-cost-usd USD`, `--disabled`, `--team <slug>`, `--json` | Creates a new team instruction (`--event` accepts scoped selectors like `code.push:org/repo:main` or `docs.page_updated:notion:space:page`). |
-| `threadify instructions update <slug-or-id>` | Same fields as `create`, plus `--clear-rulebooks`, `--enabled true\|false`, `--team <slug>`, `--json` | Updates an existing instruction. |
-| `threadify instructions run <slug-or-id>` | `--team <slug>`, `--wait`, `--json` | Enqueues an instruction run (optionally waits for completion). |
-| `threadify instructions runs [slug-or-id]` | `--team <slug>`, `--status STATUS`, `--limit 20`, `--offset 0`, `--show-output`, `--json` | Lists instruction runs and optionally prints run outputs. |
-| `threadify instructions pause <slug-or-id>` | `--team <slug>`, `--json` | Pauses a scheduled or event-triggered instruction. |
-| `threadify instructions resume <slug-or-id>` | `--team <slug>`, `--json` | Resumes a paused instruction. |
-| `threadify instructions delete <slug-or-id>` | `--team <slug>`, `--yes`, `--json` | Deletes a team instruction. |
 
 ## API Keys (`threadify api-keys`)
 

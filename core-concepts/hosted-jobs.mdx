@@ -1,11 +1,11 @@
 ---
 title: Hosted jobs
-description: Run work inside Threadify from an event or a rule, with retries and saved progress.
+description: Run code, scheduled, event-triggered, and ctx.agent jobs inside Threadify with durable checkpoints and retries.
 ---
 
-A hosted job runs inside Threadify when a subscribed event arrives or a rule requests it, even if your app is down. Use one to page on-call, open an incident or call an API through [Fused, Nango](/connectors) or HTTP.
+A hosted job runs inside Threadify on a cron schedule, on a subscribed event, from a rulebook, or on demand—even when your app is down. Every hosted job uses `@threadify/jobs` (`job(name, { on?, schedule?, tags?, enabled?, timeout?, retries?, run })`), whether it calls external APIs ([Fused, Nango](/connectors), HTTP), runs the headless AI agent via `ctx.agent`, or combines both.
 
-If the work needs your own code or database, use a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Compare the two](/core-concepts/jobs/overview#how-they-differ).
+If the work needs your own code or private database, use a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Compare the two](/core-concepts/jobs/overview#how-they-differ).
 
 ## Subscribe directly to an event
 
@@ -15,7 +15,7 @@ or `"rule.violated:customer-onboarding"` — see [Inbound Event Triggers](/conne
 No rulebook or webhook handler is required. The Engine wraps the event
 as `{ service, event, deliveryId, payload }` in `ctx.input` (plus `threadId`, `payload.threadId`,
 and a read-only `ctx.thread` snapshot for thread-scoped Engine events such as `rule.violated`,
-`step.failed`, `thread.completed`, `thread.timeout`, and `instruction.completed`). Event-triggered
+`step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, and `job.recovery_exhausted`). Event-triggered
 jobs save `ctx.step` checkpoints on the run without mutating the triggering thread; call
 `ctx.recordStep(...)`, `ctx.startThread(...)`, or `ctx.linkThread(...)` explicitly when you want to write steps onto a thread or link a follow-up thread back to the source thread.
 
@@ -100,18 +100,76 @@ export default job("open_incident", {
 - **Errors** retry the run. Throw `NonRetryableError` to stop it instead.
 - **Jobs have their own versions,** so you can fix one without changing rulebooks that threads are already using.
 - **`refs`** attaches the Jira issue key to the thread. When Jira later sends an event carrying only that key, an inbound event-triggered job (`on: [...]`) can rejoin the same thread with `ctx.findThread({ ref: "jira_issue", value: ... })`. To link two distinct threads together (for example, an escalation thread pointing to a timed-out parent thread), call `await ctx.linkThread(targetThreadId, { threadId?, relationship? })`.
-- **`ctx.connectors`, `ctx.http`, `ctx.fused`, and `ctx.nango`** are the hosted-only helpers (`ctx.connectors` auto-routes to Fused or Nango, with `.fused` and `.nango` sub-clients). Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
+- **`ctx.connectors`, `ctx.http`, `ctx.fused`, `ctx.nango`, `ctx.code`, `ctx.docs`, `ctx.agent`, and `ctx.checkKnowledge`** are the hosted-only helpers (`ctx.connectors` auto-routes to Fused or Nango, with `.fused` and `.nango` sub-clients). Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
+
+## Agent jobs (`ctx.agent`)
+
+Any hosted job can call the headless [AI assistant](/personal-ai-gateway) (requires `--with-agent`) inside `run(ctx)` via `ctx.agent`:
+
+```ts
+import { job } from "@threadify/jobs";
+
+export default job("docs_drift_watch", {
+  description: "Audit updated ops docs against checkout rulebooks and alert on drift",
+  on: ["docs.page_updated:notion:space-ops"],
+  schedule: { cron: "0 9 * * 1", timezone: "America/New_York" },
+  async run(ctx) {
+    const audit = await ctx.agent
+      .skill("process-audit")
+      .rulebooks("checkout", "refunds")
+      .repo("acme/payments", { branch: "main", paths: ["src/billing"] })
+      .doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] })
+      .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 })
+      .run(
+        "Compare the updated Ops Runbooks policy against the checkout/refunds rulebooks and billing code. " +
+        "Emit a threadify-proposal block only when an actionable rulebook or doc update is needed.",
+        { name: "audit_drift" },
+      );
+
+    if (audit.outcome === "action_recommended") {
+      await ctx.step("notify_ops", async () => {
+        const res = await ctx.fused("slack_post_message", {
+          channel: "#ops-drift",
+          text: `Docs drift detected: ${audit.summary}`,
+        });
+        if (!res.ok) throw new Error(`slack_post_message failed (${res.status})`);
+        return { notified: true };
+      });
+    }
+
+    return audit;
+  },
+});
+```
+
+- **Builder methods:** Chain `.skill(name)`, `.rulebooks(...names)`, `.repo(target, opts?)`, `.doc(target, opts?)`, and `.limits({ maxRuntime?, maxTurns?, maxCostUsd? })` before `.run(instructions, { name? })`. See the [`ctx.agent` reference](/core-concepts/jobs/ctx-reference#ctxagent).
+- **Checkpointed replay:** Each `.run(...)` call checkpoints its result (`{ kind, summary, outcome?: "action_recommended" | "no_action", skill? }`). If a later `ctx.step(...)` retries, completed agent calls replay without calling the model again.
+- **Declared scope:** Use literal values in `.repo()`, `.doc()`, `.rulebooks()`, `.skill()`, and `.limits()` so Threadify enforces read-only scope and links the job in process context.
+- **Approvals:** Actionable `threadify-proposal` blocks appear in [Approvals](/approvals) for human review; `no_action` runs stay in run history.
+- **Dry runs:** `threadify job test` and `test_job_draft` simulate `ctx.agent` calls without calling the AI gateway (`POST /v1/jobs/test` also accepts `mockAgent`), reporting them in `agentCalls`.
+
+## Schedules, pausing, and system jobs
+
+Any hosted job supports:
+
+- **`schedule`:** 5-field cron in UTC (`"0 9 * * 1"`) or `{ cron: "0 9 * * 1", timezone: "America/New_York" }`. Combinable with `on`, manual runs, and `ctx.triggerJob`.
+- **`enabled`:** Defaults to `true`. Pause (`threadify job pause <name>`) to skip scheduled and event triggers without deleting the job; resume anytime with `threadify job resume <name>`.
+- **`tags`:** Optional labels. Each team starts with three editable, pausable `["system"]` jobs: `investigate-inconsistent-steps`, `investigate-failed-recovery`, and `check-knowledge-revisions` (which calls `await ctx.checkKnowledge()` every 15 minutes without calling the AI gateway). See [System jobs](/approvals#system-jobs).
 
 ## Test and ship with the CLI
 
 | Command | Purpose |
 | --- | --- |
-| `threadify job init [name]` | Scaffolds `threadify/jobs/<name>.job.ts` and installs `.threadify/jobs.d.ts` + `.threadify/types/fused-operations.d.ts`. Omit `<name>` to refresh types in place. |
-| `threadify job test <file>` | Dry-runs the job against a synthetic or live `--thread-id` context. Simulates outbound calls by default; pass `--mock-http`, `--mock-fused <json-file>`, `--live-http`, or `--live-fused`. |
+| `threadify job init [name]` | Scaffolds `threadify/jobs/<name>.job.ts` (`--agent`, `--skill`, `--schedule`, `--instructions`, `--on`, `--provider fused\|nango`) and installs job/connector types. Omit `<name>` to refresh types only. |
+| `threadify job list` | Lists hosted jobs in the team (`--search`, `--team`, `--limit`, `--offset`, `--json`). |
+| `threadify job test <file>` | Dry-runs against synthetic or `--thread-id` context, simulating outbound and `ctx.agent` calls (`--event`, `--mock-http`, `--mock-fused`, `--live-http`, `--live-fused`). |
 | `threadify job diff [file \| a@1 a@2]` | Diffs local source against remote versions. |
-| `threadify job sync [file \| folder]` | Compiles locally with embedded `esbuild` and uploads a `draft` version (`--publish` promotes it to `live`; `--team <slug>` scopes it for admins). |
-| `threadify job publish <name> --version N` | Promotes an existing draft version to `live`. |
+| `threadify job sync [file \| folder]` | Compiles locally and uploads a `draft` version (`--publish` promotes to `live`; `--team <slug>` scopes for admins). |
+| `threadify job publish <name> --version N` | Promotes a draft version to `live`. |
+| `threadify job run <name>` | Runs a live job immediately (`--input JSON`, `--json`). |
+| `threadify job pause <name>` / `resume <name>` | Pauses or resumes scheduled and event triggers. |
+| `threadify job delete <name>` | Deletes a job (or `--version N`) with `--yes`. |
 | `threadify job runs [name]` | Shows run history (`--thread-id`, `--status`, `--limit`). |
-| `threadify job graph` | Shows rulebook → rule → `ctx.triggerJob` / `ctx.triggerStep` → job → step / `$job.<name>.<status>` edges and flags unreferenced or mismatched-kind triggers. |
+| `threadify job graph` | Shows rulebook → job → step wiring and flags unreferenced or mismatched triggers. |
 
-Dry runs simulate Nango calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango` or `liveNango: true` (see [Connectors](/connectors#job-actions)).
+Dry runs simulate Nango and `ctx.agent` calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango`, `liveNango: true`, or `mockAgent` (see [Connectors](/connectors#job-actions)).

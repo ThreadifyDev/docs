@@ -52,7 +52,7 @@ export default job("stripe_disputes", {
 - **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused App.
 - **Nango events**: `nango.auth`, `nango.sync`, `nango.forward`, `nango.async_action`.
 - **Code & Docs connector events**: `code.push`, `code.pr_opened`, `code.pr_merged`, `docs.page_updated`, `docs.page_created`.
-- **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `instruction.completed`.
+- **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`.
 
 ### Scoping to a specific repository, document, or rulebook (`<event>:<target>`)
 
@@ -80,11 +80,30 @@ export default job("sync_payments_runbook", {
 | Code (`code.push`, `code.pr_opened`, `code.pr_merged`) | `code.push:owner/repo`, `code.push:owner/repo:branch`, `code.push:github:owner/repo:branch` |
 | Docs (`docs.page_updated`, `docs.page_created`) | `docs.page_updated:provider:spaceId`, `docs.page_updated:provider:spaceId:pageId` |
 | Threads & Rules (`rule.violated`, `step.failed`, `thread.timeout`, `thread.completed`) | `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
-| Instructions (`instruction.completed`) | `instruction.completed:weekly-drift-audit` |
+| Jobs (`job.completed`, `job.recovery_exhausted`) | `job.completed:weekly-drift-audit`, `job.recovery_exhausted:sync_billing` |
+
+### Running an agent audit on connector events
+
+Call `ctx.agent` inside `run(ctx)` to run scoped investigations when code or docs change:
+
+```ts
+import { job } from "@threadify/jobs";
+
+export default job("docs_drift_watch", {
+  on: ["docs.page_updated:notion:space-ops:runbook-1"],
+  async run(ctx) {
+    return await ctx.agent
+      .skill("process-audit")
+      .rulebooks("refunds")
+      .doc("notion:space-ops", { pageIds: ["runbook-1"] })
+      .run("Compare the updated refund runbook against the refunds rulebook and recent threads.");
+  },
+});
+```
 
 ## Thread context on internal Engine events
 
-When an internal thread-scoped Engine event (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `instruction.completed`) triggers a hosted job:
+When an internal thread-scoped Engine event (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`) triggers a hosted job:
 
 - `ctx.thread` is populated as a **read-only** snapshot (`ctx.thread.id`, `ctx.thread.status`, `ctx.thread.rulebook`, `ctx.thread.refs`, `ctx.thread.steps`).
 - `ctx.input` includes `{ service: "internal", event, deliveryId, threadId, payload }` (and `payload.threadId` is also set).

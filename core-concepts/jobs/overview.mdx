@@ -7,7 +7,7 @@ There are three ways to run work on a thread. They differ in who decides when it
 
 - **[Regular step](/core-concepts/tracking-workflows):** your code decides, and it runs in your code.
 - **[Trigger-only step](/core-concepts/jobs/triggered-steps):** a rule decides, and it runs in your service. Threadify saves it and retries if it fails.
-- **[Hosted job](/core-concepts/hosted-jobs):** a rule or an event starts it in Threadify, even when your app is down.
+- **[Hosted job](/core-concepts/hosted-jobs):** a rule, schedule, event, or manual trigger starts it in Threadify (code, `ctx.agent`, or hybrid), even when your app is down.
 
 The dashboard and the `$job.completed` / `$job.failed` events call the last two **jobs**.
 
@@ -15,17 +15,17 @@ The dashboard and the `$job.completed` / `$job.failed` events call the last two 
 
 | | Regular step | Trigger-only step | Hosted job |
 |---|---|---|---|
-| **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerJob(name, input)` or a subscribed `on` event arrives |
-| **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `triggeredStep(name, { run })`, passed to `connect` in `steps` | `job(name, { run })` from `@threadify/jobs`, shipped with `threadify job sync` |
-| **Runs in** | Your code, inline | Any connected instance of your service | Threadify's sandbox |
-| **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.connectors` (auto-routed to [Fused or Nango](/connectors)), `ctx.fused`, `ctx.nango`, `ctx.http` |
+| **Starts when** | Your code calls it | A rule calls `ctx.triggerStep(name, input)` | A rule calls `ctx.triggerJob(name, input)`, a `schedule` fires, an `on` event arrives, or a manual run starts |
+| **Defined with** | `thread.step(name, fn)` or `connection.step(key, name, fn)` | `triggeredStep(name, { run })`, passed to `connect` in `steps` | `job(name, { on?, schedule?, tags?, run })` from `@threadify/jobs`, shipped with `threadify job sync` |
+| **Runs in** | Your code, inline | Any connected instance of your service | Threadify's sandbox (with optional `ctx.agent` calls) |
+| **Can reach** | Anything your code can | Your service's database, clients and network | `ctx.connectors` ([Fused / Nango](/connectors)), `ctx.fused`, `ctx.nango`, `ctx.code`, `ctx.docs`, `ctx.http`, `ctx.agent`, `ctx.checkKnowledge()` |
 | **If the process dies mid-way** | Nothing is reported (an `after` rule can catch the gap) | The run is already saved; another instance picks it up | The run resumes after an Engine restart |
 | **Retries** | Yours to do, with an [idempotency key](/core-concepts/tracking-workflows#idempotency) per attempt | Threadify: backoff, leases, timeout | Threadify: backoff, timeout |
 | **Records on the thread** | One step with its outcome, context and sub-steps | A step under its own name when the callback succeeds, plus any checkpoints | Only the checkpoints you wrap in `ctx.step` |
 | **`ctx.step(name, fn)` inside it** | A sub-step, sent with the parent in its one report | A checkpoint, saved as soon as it succeeds and skipped on retry | A checkpoint, as for trigger-only steps |
 | **Failing** | `ctx.failed` and `ctx.error` are outcomes you report; nothing retries | `ctx.failed` ends the run without retrying; `ctx.error` or an exception retries | `NonRetryableError` ends the run; any other error retries |
 | **Rules see it through** | `on` rules on the step | `on` rules on the step it records, and `$job.*` on the run | `$job.*` on the run, and the checkpoints it records |
-| **Use it for** | Work your code is doing anyway | Fixes that need your code or data and must finish | Fixes that must work while your app is down: alerts, incidents, partner APIs |
+| **Use it for** | Work your code is doing anyway | Fixes that need your code or data and must finish | Fixes, scheduled sweeps, event handlers, and `ctx.agent` audits that must work while your app is down |
 
 <Warning>
   `ctx.step` means two different things. Inside a **regular step** it's a sub-step: timed, shown under the parent, and sent with it in one report. Inside a **trigger-only step or hosted job** it's a durable checkpoint: saved the moment it succeeds, and replayed instead of run again if the run retries.

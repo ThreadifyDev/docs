@@ -49,6 +49,18 @@ const exportRef = await ctx.step("upload_report", async () => {
 
 To prevent accidental infinite loops (`job A → step → rule → job B → ...`), Threadify stops job-triggered chains at causation depth **5** and marks deeper triggers as `skipped`.
 
+## Agent call budgets (`ctx.agent.limits`)
+
+Each `ctx.agent...run(...)` call enforces runtime, turn, and cost caps (override per call via `.limits({ maxRuntime, maxTurns, maxCostUsd })`):
+
+| Limit | Default | Allowed range |
+| --- | --- | --- |
+| `maxRuntime` | `3m` | `10s` – `1h` |
+| `maxTurns` | `12` | `1` – `50` |
+| `maxCostUsd` | `0.50` USD | `0` – `50` USD |
+
+Teams can run up to **2** concurrent headless agent calls so background jobs don't starve interactive chat.
+
 ## Hosted job HTTP egress
 
 Hosted jobs make authenticated external calls through [Fused or Nango connectors](/connectors) (`ctx.connectors`, `ctx.fused`, `ctx.nango`) and direct outbound HTTP calls via `ctx.http(url, options?)`. Configure the HTTP egress policy under `jobs.http` in `config.yaml`:

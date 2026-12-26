@@ -72,7 +72,7 @@ For non-interactive environments, pass `X-API-Key`:
 
 ## Embedded Threadify Agent Skills
 
-The Engine embeds the canonical outcome-driven Threadify Agent Skills catalog (shared with the Engine's embedded agent and `threadify skills install`) covering `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, and `thread-analysis`, and delivers them in two ways:
+The Engine embeds all 11 canonical Threadify Agent Skills (shared with the embedded agent and `threadify skills install`): `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, and `repo-inspection`. They are delivered in two ways:
 
 1. **Official MCP Skills extension (`io.modelcontextprotocol/skills`):** Advertised on `server/discover` with `skills/list`, `skills/get`, and `resources/read` over `skill://<skill>/...` URIs. Every file manifest includes exact byte sizes and SHA-256 digests computed from the bytes served.
 2. **Progressive-disclosure skill tools (`skill_overview` and `search_skill`):** Available to every MCP client (including clients on older protocol revisions or without the skills extension) so agents inspect only the sections they need instead of loading the entire catalog into context.
@@ -97,7 +97,7 @@ Clients on older protocol versions connect through the legacy `initialize` hands
 
 ## Tools
 
-Eighteen tools are annotated read-only (`readOnlyHint: true`), and `set_rulebook_summary` is an idempotent metadata write tool (`readOnlyHint: false`, `idempotentHint: true`, requiring `rulebook.update.*`):
+19 tools are read-only (`readOnlyHint: true`) and 3 are write tools (`set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft`, which only saves unpublished drafts and rejects autonomous job callers):
 
 | Tool | Parameters | Returns | Required permissions |
 | --- | --- | --- | --- |
@@ -109,14 +109,19 @@ Eighteen tools are annotated read-only (`readOnlyHint: true`), and `set_rulebook
 | `compare_thread_cohorts` | `rulebook`, `version`, `groupByRef`, `refs`, `since`, `until`, `compareSince`, `compareUntil`, `compareVersion`, `overdueAfterHours`, `maxGroups` | Full-population SQL cohort aggregation, finished-cohort step shares, overdue active counts, bounded evidence thread IDs, period/version deltas, and uncertainty notes | `rulebook.read.*` |
 | `get_rulebook_paths` | `selectors` (required), `thresholds` (optional) | Distinct execution paths across finished threads with step frequencies, live-rulebook breaks, warnings, and example thread IDs | `rulebook.read.*` |
 | `backtest_rulebook_draft` | `source` or `compiled`, `selectors`, `comparisonSelectors`, `overrides`, `againstVersion`, `privateKeys` | Stateless chronological replay returning matched/evaluated/incomplete/errored counts, new/resolved violations, and bounded thread examples | `rulebook.read.*` |
-| `fused_operations` | Optional `search`, `limit`, `offset` | Cached Fused operation names and input fields for `ctx.fused` and separate inbound event names for `on`. | `fused_connector.read` |
-| `jobs` | `name` (optional) with optional `version` and `status` (`live` \| `latest`); or omit `name` to list with `kind` (`hosted` \| `app`), `search`, `limit`, `offset` | Hosted `@threadify/jobs` TypeScript source, inbound triggers, declared steps, and git commit; or list of hosted and registered app jobs | `rulebook.read.*` |
-| `list_job_runs` | `job`, `threadId`, `status`, `search`, `limit` (max `50`), `offset` | Bounded recent job runs and checkpointed step outcomes | `rulebook.read.*` |
-| `get_flow_graph` | `rulebook` (optional), `includeDrafts` (optional) | Workflow topology stitching inbound connector events, steps, rulebook rules, triggered jobs, job steps, and missing/unpublished/cycle warnings | `rulebook.read.*` |
-| `test_job_draft` | `source` or `compiled`, `input`, `threadId`, `rulebook`, `rule`, `triggerType`, `stepName`, `mockHttp`, `mockFused`, `mockNango` | In-memory QuickJS dry-run with simulated outbound calls (never makes live HTTP/Fused/Nango requests or mutates threads/jobs) | `rulebook.read.*` |
+| `get_process_context` | `rulebook`, or `targetType` + `targetId` | Linked docs, repo paths, profiles, jobs, Fused services, webhooks, and team knowledge summaries (`data.knowledge.items`) | `rulebook.read.*` |
+| `remember_process_knowledge` | `kind` (`documentation` \| `repository` \| `discovery`), `question`, `sources` (up to 4) | Derives and saves a refreshable team knowledge summary (`readOnlyHint: false`) | `rulebook.read.*` + `rulebook.update.*` |
+| `repo` | `action` (`list` \| `branches` \| `tree` \| `read_file` \| `search` \| `commits` \| `diff`), `provider`, `repo`, `branch`, `path`, `startLine`, `endLine`, `query`, `sha`, `base`, `head` | Read-only connected Git repo inspection respecting allowlists and job `.repo(...)` scopes (capped at 200 lines) | Connected code read access |
+| `docs` | `action` (`list` \| `spaces` \| `pages` \| `read_page` \| `search` \| `revisions`), `provider`, `spaceId`, `pageId`, `query`, `startLine`, `endLine` | Read-only connected docs inspection (Notion, Confluence, Google Docs) respecting allowlists and job `.doc(...)` scopes | Connected docs read access |
+| `fused_operations` | Optional `search`, `limit`, `offset` | Cached Fused operation names/input fields for `ctx.fused` and inbound event keys for `on` | `fused_connector.read` |
+| `jobs` | `name` (optional), `version`, `status` (`live` \| `latest`); or omit `name` to list (`kind`, `search`, `limit`, `offset`) | Hosted `@threadify/jobs` TypeScript source, triggers, steps, and git commit; or list of hosted and app jobs | `rulebook.read.*` |
+| `create_job_draft` | `source` (`@threadify/jobs` TypeScript), optional `team`, `baseVersion` | Compiles and saves a job strictly as an unpublished draft (`readOnlyHint: false`; blocked for autonomous job callers) | `rulebook.update.*` |
+| `list_job_runs` | `job`, `threadId`, `status`, `search`, `limit` (max `50`), `offset` | Recent job runs and checkpointed step outcomes | `rulebook.read.*` |
+| `get_flow_graph` | `rulebook` (optional), `includeDrafts` (optional) | End-to-end workflow graph (events, steps, rules, jobs) with missing/unpublished/cycle warnings | `rulebook.read.*` |
+| `test_job_draft` | `source` or `compiled`, `input`, `threadId`, `rulebook`, `rule`, `triggerType`, `stepName`, `mockHttp`, `mockFused`, `mockNango` | In-memory QuickJS dry-run simulating outbound and `ctx.agent` calls (no live requests or writes) | `rulebook.read.*` |
 | `entity_profiles` | Omit `type` to list profile types; pass `type` alone to list/search entities (`search`, `limit`, `offset`); pass `type` + `refKey` (optional `sections`, `range`: `7d` \| `30d` \| `90d` \| `all`, default `30d`) to read one entity | Profile types, entity list and `totalCount`, or evaluated sectioned entity profile data | `entity_profile_type.read` |
 | `query` | `query` (required), `variables` | Raw JSON result of any read-only [GraphQL](/api-reference/overview) query (rejects mutations and `rawContext` so `$tok:v1:` tokens stay sealed on MCP egress) | Enforced per GraphQL resolver |
-| `skill_overview` | `topic` (optional skill name: `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`) | Table of contents for the Threadify Agent Skills catalog with one-sentence summaries and section IDs with sizes | Authenticated MCP session (unmetered) |
+| `skill_overview` | `topic` (optional skill name: `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, `repo-inspection`) | Table of contents for the Threadify Agent Skills catalog with one-sentence summaries and section IDs with sizes | Authenticated MCP session (unmetered) |
 | `search_skill` | `query`, `topic`, `regex`, or `section` | Complete skill sections matching keywords or regex (up to 3 sections and 8,000 characters, listing remaining match IDs), or one section by ID | Authenticated MCP session (unmetered) |
 
 ## Resources & prompts
@@ -131,5 +136,5 @@ Eighteen tools are annotated read-only (`readOnlyHint: true`), and `set_rulebook
 | Prompt | `summarize_rulebook` | Uses `rulebooks` to inspect rules/imports and saves a concise process summary via `set_rulebook_summary` |
 
 <Note>
-MCP investigation tools are read-only — `set_rulebook_summary` is the only idempotent metadata write tool (gated by `rulebook.update.*`, and it never bumps a rulebook version). Private tokenized context values (`$tok:v1:`) are never decrypted on MCP egress, and `query` rejects `rawContext`. To gate an agent's tool call against a rulebook before it runs, call [`can`](/core-concepts/execution-waits) inside the tool.
+Only `set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft` (unpublished drafts only, blocked for autonomous job callers) can write—all require `rulebook.update.*`. Private tokenized values (`$tok:v1:`) are never decrypted on MCP egress, and `query` rejects `rawContext`. To gate an agent's tool call against a rulebook before it runs, call [`can`](/core-concepts/execution-waits) inside the tool.
 </Note>

@@ -1,0 +1,117 @@
+---
+title: Agent jobs & approvals
+description: Run headless AI agent jobs with ctx.agent and review actionable proposals in Approvals.
+---
+
+Agent jobs are standard [`@threadify/jobs`](/core-concepts/hosted-jobs) files that call `ctx.agent` inside `run(ctx)`. Every run is recorded in job history; an item is added to **Approvals** only when the agent emits an actionable proposal for human review.
+
+<Note>
+`ctx.agent` requires starting the Engine with `--with-agent` (see [AI assistant](/personal-ai-gateway)).
+</Note>
+
+## Write an agent job (`ctx.agent`)
+
+Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, and `.limits()` on `ctx.agent`, then call `.run(instructions)` inside `run(ctx)`:
+
+```ts
+import { job } from "@threadify/jobs";
+
+export default job("weekly_drift_audit", {
+  description: "Audit checkout rulebooks against live threads, code, and ops docs",
+  schedule: { cron: "0 9 * * 1", timezone: "America/New_York" },
+  on: ["code.push:acme/payments:main", "docs.page_updated:notion:space-ops"],
+  async run(ctx) {
+    const audit = await ctx.agent
+      .skill("process-audit")
+      .rulebooks("checkout", "refunds")
+      .repo("acme/payments", { branch: "main", paths: ["src/checkout"] })
+      .doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] })
+      .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 })
+      .run(
+        "Compare recent checkout threads, rulebooks, code, and runbooks. " +
+        "Emit a threadify-proposal block only when an actionable fix is warranted.",
+        { name: "audit_drift" },
+      );
+
+    if (audit.outcome === "action_recommended") {
+      await ctx.step("notify_ops", async () => {
+        const res = await ctx.fused("slack_post_message", {
+          channel: "#ops-drift",
+          text: audit.summary,
+        });
+        if (!res.ok) throw new Error(`slack_post_message failed (${res.status})`);
+        return { notified: true };
+      });
+    }
+
+    return audit;
+  },
+});
+```
+
+- **Triggers:** Combine a cron `schedule`, `on` event filters (including `<event>:<target>`), manual runs (`threadify job run`), and rulebook triggers (`ctx.triggerJob`) on the same job.
+- **Repository access:** Allowlisted repos under **Connectors → Code** expose all branches by default (unless restricted by team settings). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths }` to narrow scope, or chain multiple `.repo(...)` calls.
+- **Checkpointed replay:** Each `.run(...)` call is checkpointed (default step names `"agent"`, `"agent_2"`, ...; pass `{ name }` to customize). If a later `ctx.step(...)` retries, completed agent calls replay their saved result instead of calling the model again.
+
+## Safety budgets (`ctx.agent.limits`)
+
+| Field | Default | Allowed range | Description |
+| --- | --- | --- | --- |
+| `maxRuntime` | `"3m"` | `"10s"` – `"1h"` (or ms) | Maximum runtime per agent call. |
+| `maxTurns` | `12` | `1` – `50` | Maximum reasoning/tool turns per call. |
+| `maxCostUsd` | `0.50` | `0` – `50` | Maximum estimated model cost per call (USD). |
+
+## System jobs
+
+Every team starts with three editable, pausable jobs tagged `["system"]`:
+
+| Job name | Trigger | Purpose |
+| --- | --- | --- |
+| `investigate-inconsistent-steps` | Schedule (`0 10 * * 1` UTC) | Weekly `process-audit` cohort check for instrumentation or workflow drift. |
+| `investigate-failed-recovery` | Event (`job.recovery_exhausted`) | `thread-analysis` investigation when a recovery job exhausts retries. |
+| `check-knowledge-revisions` | Schedule (`*/15 * * * *` UTC) | Calls `await ctx.checkKnowledge()` to check connector revisions for saved process knowledge without calling the AI gateway. |
+
+## Proposals & Approvals
+
+Only explicit `threadify-proposal` blocks emitted by an agent job create items in **Approvals** (deduplicated by fingerprint). Clean `no_action` runs stay in job run history.
+
+- **Targets (`targetKind`):** `rulebook`, `job`, `code_patch`, `doc_patch`, `investigation`.
+- **Statuses (`status`):** `open`, `accepted`, `declined`.
+- **Review actions:**
+  - **Accept / Decline:** `POST /v1/proposals/:id/decide` with `{ action: "accept" | "decline", reason?, recordException? }`. Accepting a validated `proposedSource` creates a new draft version of the target resource and records audit metadata (`decidedBy`, `decidedAt`, `decisionReason`, `resultVersion`).
+  - **Open PR (`code_patch`):** `POST /v1/proposals/:id/open-pr` opens a pull/merge request on a new branch using the Write Token after explicit human confirmation.
+  - **Apply doc (`doc_patch`):** `POST /v1/proposals/:id/apply-doc` writes an approved update through the connected Docs provider.
+
+## CLI commands
+
+```sh
+threadify job init weekly_drift_audit \
+  --agent --skill process-audit \
+  --schedule "0 9 * * 1" \
+  --instructions "Check thread, rulebook, and code drift"
+threadify job test threadify/jobs/weekly_drift_audit.job.ts
+threadify job sync threadify/jobs/weekly_drift_audit.job.ts --publish
+threadify job run weekly_drift_audit
+threadify job runs weekly_drift_audit
+threadify job pause weekly_drift_audit
+threadify job resume weekly_drift_audit
+threadify job delete weekly_drift_audit --yes
+```
+
+See the [CLI reference](/cli#hosted-jobs-threadify-job) for all flags.
+
+## API summary
+
+Reads use [GraphQL](/api-reference/overview); mutations use team-scoped REST:
+
+| Operation | Endpoint / Query |
+| --- | --- |
+| List jobs | GraphQL `jobs(search, kind, mode, tag, enabled, team, limit, offset)` |
+| Get job & source | GraphQL `job(name, version, status)` |
+| List job runs | GraphQL `jobRuns` / `jobRunsPage(job, jobId, kind, threadId, status, search, limit, offset)` |
+| List proposals | GraphQL `proposals(team, jobId, rulebook, kind, targetKind, status, search, limit, offset)` |
+| Sync / draft / publish job | `POST /v1/jobs/sync` · `POST /v1/jobs/:name/versions/:version/status` |
+| Run / pause / resume job | `POST /v1/jobs/:name/run` · `POST /v1/jobs/:name/pause` · `POST /v1/jobs/:name/resume` |
+| Delete job / version | `DELETE /v1/jobs/:name` · `DELETE /v1/jobs/:name/versions/:version` |
+| Decide proposal | `POST /v1/proposals/:id/decide` |
+| Open PR / apply doc | `POST /v1/proposals/:id/open-pr` · `POST /v1/proposals/:id/apply-doc` |

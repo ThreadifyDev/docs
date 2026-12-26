@@ -105,7 +105,7 @@
           "things-to-know/hash-chain",
           "things-to-know/compliance",
           "personal-ai-gateway",
-          "instructions",
+          "approvals",
           "plans-and-limits",
           "troubleshooting"
         ]
@@ -265,6 +265,10 @@
     {
       "source": "/core-concepts/webhooks",
       "destination": "/connectors/webhooks"
+    },
+    {
+      "source": "/instructions",
+      "destination": "/approvals"
     }
   ]
 }

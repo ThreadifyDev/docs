@@ -7,10 +7,11 @@ Open **Connectors** in the dashboard to connect Threadify to your other systems.
 
 | Connector | Use it to |
 | --- | --- |
+| **Code & Docs** | Allowlist Git repos (GitHub, GitLab, Bitbucket) and docs (Notion, Confluence, Google Docs) for `ctx.code`, `ctx.docs`, and `ctx.agent` in [hosted jobs](/core-concepts/hosted-jobs) |
 | **OpenTelemetry** | Turn spans from your services into steps with [`threadify-otel`](/opentelemetry) |
 | **Browser** | Record steps from a web app. You declare them in your code with the [browser SDK](/core-concepts/browser), so there's nothing to set up here |
 | **Providers** | Receive events and run actions through [Fused](#fused) or [Nango](#nango) |
-| **Inbound webhooks** | Subscribe [hosted jobs](/connectors/webhooks) to provider events in **Jobs → Inbound triggers** |
+| **Inbound webhooks** | Subscribe [hosted jobs](/connectors/webhooks) to provider events via `on: [...]` |
 
 ## Fused
 

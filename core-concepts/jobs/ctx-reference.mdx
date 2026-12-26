@@ -28,8 +28,8 @@ The following properties are available in the JavaScript SDK and hosted jobs.
 | Property | Description |
 |---|---|
 | `ctx.input` | Frozen input passed to `ctx.triggerJob(name, input)` (hosted jobs) or `ctx.triggerStep(name, input)` (app steps). For an [event subscription](/core-concepts/hosted-jobs#subscribe-directly-to-an-event), this is `{ service, event, deliveryId, payload }` (plus top-level `threadId` and `payload.threadId` on thread-scoped Engine events). Read the provider/event body from `ctx.input.payload`. |
-| `ctx.trigger` | Run metadata. For subscribed events, `triggerType` is `"event"` and `rule` holds the qualified event key. `{ rulebook, rulebookVersion, rule, triggerType, eventId, stepName? }`. |
-| `ctx.thread` | **Read-only** snapshot (`id`, `rulebook`, `status`, `startedAt`, `parentId`, `refs`, `tags`, `steps`, plus `step(name)`, `stepsNamed(name)`, `has(name)`, and `succeeded(name)`). Populated for rule-triggered runs and for thread-scoped Engine events (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `instruction.completed`); empty for threadless external webhooks until you call `ctx.startThread(...)`. |
+| `ctx.trigger` | Run metadata. For subscribed events, `triggerType` is `"event"` and `rule` holds the qualified event key; for cron schedules, `triggerType` is `"schedule"`. `{ rulebook, rulebookVersion, rule, triggerType, eventId, stepName? }` where `triggerType` is `"step" \| "after" \| "thread_end" \| "manual" \| "event" \| "schedule"`. |
+| `ctx.thread` | **Read-only** snapshot (`id`, `rulebook`, `status`, `startedAt`, `parentId`, `refs`, `tags`, `steps`, plus `step(name)`, `stepsNamed(name)`, `has(name)`, and `succeeded(name)`). Populated for rule-triggered runs and for thread-scoped Engine events (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`); empty for threadless external webhooks and schedules until you call `ctx.startThread(...)`. |
 | `ctx.step(name, fn, opts?)` | Runs `fn`, checkpoints the JSON return value, and records a step on the thread ledger. On retry, finished steps replay their checkpointed value without running `fn` again. |
 | `ctx.run` | Execution metadata: `{ id, attempt, version }`. (`ctx.runId` is also provided as an alias for `ctx.run.id`.) |
 
@@ -79,10 +79,14 @@ Hosted jobs running inside Threadify's QuickJS sandbox also expose:
 
 | Helper | Signature | Details |
 | --- | --- | --- |
+| `ctx.agent` | `JobAgentBuilder` | Checkpointed headless AI agent builder (requires `--with-agent`). Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, and `.limits()`, then call `await .run(instructions, { name? })`. Call directly inside `run(ctx)`. |
+| `ctx.checkKnowledge` | `() => Promise<KnowledgeCheckResult>` | Checks connector revisions for saved team knowledge without calling the AI gateway (`{ kind: "knowledge_check", checked, stale, summary, outcome: "no_action" }`). Used by the system `check-knowledge-revisions` job. |
 | `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Unified connector client that auto-routes to the team's connected [Fused](/connectors#fused) or [Nango](/connectors#nango) provider (pass `provider: "fused" \| "nango"` to override). Exposes `.fused` and `.nango` sub-clients. **Call it inside `ctx.step`.** |
 | `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
 | `ctx.fused` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Runs an operation on the team's connected [Fused App](/connectors#fused) with a deterministic `Idempotency-Key`. **Call it inside `ctx.step`.** |
 | `ctx.nango` | `(action, input, { providerConfigKey, connectionId, timeoutMs? })` | Runs a [Nango](/connectors#nango) action with the team's credentials and returns `{ ok, status, data }`. **Call it inside `ctx.step`.** |
+| `ctx.code` | `(action, input?) => Promise<JobCategoryConnectorResponse<T>>` | Executes an org-configured Code connector action (`"list"`, `"read_file"`, `"search"`, `"diff"`, `"create_pull_request"`). **Call it inside `ctx.step`.** |
+| `ctx.docs` | `(action, input?) => Promise<JobCategoryConnectorResponse<T>>` | Executes an org-configured Docs connector action (`"list"`, `"spaces"`, `"pages"`, `"read_page"`, `"search"`, `"create_or_update_doc"`). **Call it inside `ctx.step`.** |
 | `ctx.findThread` | `({ ref, value }) => Promise<JobFindThreadResult \| null>` | Looks up an existing thread in the same company and team by business ref (`ref` and `value`). May be called directly in `run(ctx)` or inside `ctx.step`. |
 | `ctx.startThread` | `(opts?) => Promise<JobStartThreadResult>` | Starts (or joins by `threadKey`) a thread from a hosted job (`threadKey`, `rulebook`, `label`, `refs`, `tags`). Reserved prefixes (`threadify.*`, `linkedThread:*`) are rejected in `refs`; use `ctx.linkThread` to link threads. |
 | `ctx.recordStep` | `(stepName, opts?) => Promise<JobRecordStepResult>` | Records a step on an active thread (`threadId` defaults to `ctx.thread.id`; `status`, `context`, `refs`, `idempotencyKey`). |
@@ -91,6 +95,32 @@ Hosted jobs running inside Threadify's QuickJS sandbox also expose:
 | `ctx.linkThread` | `(targetThreadId, opts?) => Promise<JobLinkThreadResult>` | Links an active source thread (`opts.threadId`, defaulting to `ctx.thread.id`) to another thread (`targetThreadId`, which may be active or closed) via `linkedThread:<relationship>` (default `"parent"`). Enforces company and team scope on both threads and rejects self-links. See [Linked threads](/core-concepts/data-retrieval/thread-chains). |
 
 Trigger-only steps call your service’s own clients and databases directly.
+
+### `ctx.agent`
+
+`ctx.agent` is an immutable builder—each chained call returns a new copy, so you can reuse a shared base config across multiple `.run(...)` calls:
+
+```ts
+const investigator = ctx.agent
+  .skill("process-audit")
+  .rulebooks("checkout")
+  .repo("acme/payments", { branch: "main", paths: ["src/checkout"] })
+  .doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] })
+  .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 });
+
+const result = await investigator.run(
+  "Check whether recent checkout changes diverge from the refund policy.",
+  { name: "audit_checkout" },
+);
+// result: { kind, summary, outcome?: "action_recommended" | "no_action", skill? }
+```
+
+- **`.skill(name)`** — Preloads an embedded skill (e.g. `"process-audit"`, `"thread-analysis"`, `"rulebook-design"`, `"job-design"`).
+- **`.rulebooks(...names)`** — Pins target rulebooks for context (strings or arrays).
+- **`.repo(target, opts?)`** — Grants read-only access to an allowlisted repo (`"owner/repo"` or `"gitlab:owner/repo"`, optional `{ provider?, branch?, paths? }`). Repeatable.
+- **`.doc(target, opts?)`** — Grants read-only access to an allowlisted doc space/page (`"notion:space-ops"`, optional `{ provider?, spaceName?, pageId?, pageIds? }`). Repeatable.
+- **`.limits({ maxRuntime?, maxTurns?, maxCostUsd? })`** — Sets execution caps (`maxRuntime`: `"10s"`–`"1h"` or ms, default `"3m"`; `maxTurns`: `1`–`50`, default `12`; `maxCostUsd`: `0`–`50`, default `0.50`).
+- **`.run(instructions, { name? })`** — Runs the agent call and checkpoints the returned `AgentRunResult` (default step name `"agent"`, `"agent_2"`, ...). Actionable `threadify-proposal` blocks appear in [Approvals](/approvals).
 
 ### Fused call options
 
