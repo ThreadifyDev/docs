@@ -15,7 +15,7 @@ Export a default `rulebook(name, rules, options?)` containing one or more rules 
 | `options.imports` | `(string \| { name, version? })[]` | Up to 16 rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. Cross-team imports require the imported rulebook to be shared with the importing rulebook's owning team (`teams` or `engine`). |
 | `options.maxDuration` | `Duration` (`100ms`–`7d`) | Max active thread lifetime (e.g. `"30m"`, `"24h"`, `"7d"`). When exceeded, the Engine records a timeout violation and auto-closes the thread with status `"closed"`. |
 | `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](#step-scope-and-enums). |
-| `options.hooks` | `RulebookHooks` | Optional lifecycle hooks (`beforeStore`) run synchronously before rule evaluation and database persistence. Inherited monotonically across `imports`. See [Lifecycle hooks](#lifecycle-hooks). |
+| `options.hooks` | `RulebookHooks` | Optional lifecycle hooks (`beforeStore`, `context`) inherited monotonically across `imports`. See [Lifecycle hooks](#lifecycle-hooks). |
 | `options.summary` | `string \| RulebookProcessSummary` | Optional lightweight process summary describing requirements, rule translations, assumptions, and approved exceptions. |
 | `buildRule(name, options)` | `Rule` | Defines a single check with at least one trigger (`on`, `before`, or `after`). |
 | `options.description` | `string` | Plain-English summary shown in the dashboard and violation details. |
@@ -164,6 +164,10 @@ Import the frozen `threadify` enum namespace from `"@threadify/rules"` for ruleb
 | `require.has(name)` | `(string) => boolean` | Returns `true` if any step with `name` was recorded (like `thread.has(name)`) and tracks the evaluated dependency. **`before` and `on` (step) rules only**; combine with `deny()` or `violate()` to enforce. |
 | `require.succeeded(name)` | `(string) => boolean` | Returns `true` when the latest report for `name` succeeded (like `thread.succeeded(name)`) and tracks the evaluated dependency. **`before` and `on` (step) rules only**; combine with `deny()` or `violate()` to enforce. |
 | `profiles` | `KnownProfiles` | Published [entity profile](/entity-profiles/overview) metrics for the entities this thread references: `profiles.<slug>.<metric>.within("7d")` or `.allTime()`. **`before` rules only.** See [Read entity profiles](#read-entity-profiles). |
+| `context` | `RulebookContextMap` | Frozen map of cached `RuleRepoHandle` / `RuleDocHandle` instances returned by `hooks.context({ repo, doc })` (inherited across `imports`, with the root rulebook overriding key collisions). Empty `{}` if no `hooks.context` is declared. |
+| `repo(target, opts?)` | `(string, RuleRepoOptions?) => RuleRepoHandle` | Creates a frozen cached repository handle backed strictly by team-scoped Engine snapshots (`rulebook_source_snapshots`; zero live HTTP during evaluation). See [Cached sources and `ctx.decide`](#cached-sources-and-ctxdecide). |
+| `doc(target, opts?)` | `(string, RuleDocOptions?) => RuleDocHandle` | Creates a frozen cached documentation handle backed strictly by team-scoped Engine snapshots (`rulebook_source_snapshots`; zero live HTTP during evaluation). See [Cached sources and `ctx.decide`](#cached-sources-and-ctxdecide). |
+| `decide` | `RuleDecide` | Synchronous calibrated decision client (`decide(spec)` batch plus `.yesNo()`, `.choose()`, `.score()`). Allowed in `on` (step, `$thread.*`, `$job.*`) and `after` rules; **disallowed in `before` rules and hooks**. Capped at 4 calls per rule (`MaxRuleDecisions = 4`) and persisted to `thread_rule_decisions` for 0ms deterministic backtest replay. |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
 | `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
 | `job` | `JobOutcome \| null` | Finished run details (`name`, `kind`, `runId`, `version`, `workerVersion`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`, `output`) for `$job.*` rules; `null` otherwise. |
@@ -261,32 +265,141 @@ export const reviewFailingAgents = buildRule("Agents with failing deploys need a
 
 ## Lifecycle hooks
 
-Declare `hooks.beforeStore` on a rulebook to normalize, enrich, drop, or tokenize top-level step context fields synchronously **before** rule evaluation and database persistence. Hooks are inherited monotonically across `imports` (imported rulebooks run before team rulebooks).
+Declare `hooks` on a rulebook to normalize/scrub incoming step context (`beforeStore`) and bind shared cached repository or documentation handles onto `ctx.context` (`context`). Both hooks are synchronous and inherited monotonically across `imports`: imported rulebooks' `beforeStore` hooks run before the root rulebook, and imported `context` keys are merged with the root rulebook overriding on key collision. `ctx.decide` is disallowed inside hooks.
 
 ```ts
 export default rulebook("refunds", rules, {
   hooks: {
-    beforeStore({ step, set, drop, tokenize }) {
+    beforeStore({ step, repo, doc, set, drop, tokenize }) {
+      const scrub = repo("acme/payments", {
+        branch: "main",
+        paths: ["config/scrub-fields.json"],
+      });
       if (typeof step.context.currency === "string") {
         set("currency", step.context.currency.toUpperCase());
       }
       drop("card_cvv", "*_secret");
+      if (scrub.available()) {
+        const cfg = scrub.json<{ tokenize?: string[] }>();
+        if (Array.isArray(cfg.tokenize)) tokenize(...cfg.tokenize);
+      }
       tokenize("customer_email", "ssn");
+    },
+    context({ repo, doc }) {
+      return {
+        limits: repo("acme/payments", {
+          branch: "main",
+          paths: ["config/refund-limits.json"],
+        }),
+        policy: doc("notion:space-ops:refund-policy"),
+      };
     },
   },
 });
 ```
 
+### `hooks.beforeStore` helpers
+
 | Helper | Behavior |
 | --- | --- |
 | `step` | Incoming step or `can()` attempt (`name`, `status`, mutable `context`, `actor`, `service`, `at`, `retries`). |
+| `repo(target, opts?)` | Returns a frozen cached `RuleRepoHandle` backed by Engine-cached snapshots (never makes live network calls). |
+| `doc(target, opts?)` | Returns a frozen cached `RuleDocHandle` backed by Engine-cached snapshots (never makes live network calls). |
 | `set(key, value)` / `set(fields)` | Sets or merges normalized/enriched top-level context fields. |
 | `drop(...keys)` | Strips matching top-level keys (or `*`/`?` globs) before rule evaluation and storage. Always overrides `tokenize`. |
 | `tokenize(...keys)` | Vaults matching top-level keys (or `*`/`?` globs) as stateless PQ SIV `$tok:v1:` tokens before storage (requires `THREADIFY_DATA_ENCRYPTION_KEY`), detokenized in-memory only for rules whose AST reads them. Never decrypted over MCP egress. |
 
+### `hooks.context`
+
+`hooks.context({ repo, doc })` returns a plain object mapping keys to `RuleRepoHandle` or `RuleDocHandle` instances, exposed as a frozen `ctx.context` map across `before`, `on`, and `after` checks. Handles are never written to step rows.
+
+## Cached sources and `ctx.decide`
+
+Rulebooks can read team-scoped repository files and documentation pages synchronously from Engine-cached snapshots (`rulebook_source_snapshots`) and invoke calibrated probabilistic judgments via `ctx.decide` in `on` and `after` rules.
+
+### Engine-cached repo and doc handles
+
+Statically declared `repo(...)` and `doc(...)` sources are pre-warmed into `rulebook_source_snapshots` on rulebook sync/publish under the team's [Code & Docs allowlist](/connectors) (up to 3 paths or pages per handle, 200 lines / 16 KiB per file) and refreshed automatically whenever `code.push` or `docs.page_updated` events arrive. Because checks read only local snapshots, `before` rules remain sub-millisecond with zero live HTTP calls.
+
+| Handle | Options | Synchronous methods |
+| --- | --- | --- |
+| `RuleRepoHandle` (`repo(target, opts?)`) | `{ provider?, branch?, paths?, ref?, load? }` (`load`: `"auto" \| "diff" \| "excerpt" \| "summary"`) | `.commitSha()`, `.summary()`, `.available()`, `.file(path?)` (`{ path, commitSha, contentHash, text, truncated, unavailable, error }`), `.text(path?)`, `.json<T>(path?)` |
+| `RuleDocHandle` (`doc(target, opts?)`) | `{ provider?, spaceName?, pageId?, pageIds?, revision?, load? }` (`load`: `"auto" \| "excerpt" \| "summary"`) | `.revision()`, `.title()`, `.content()`, `.summary()`, `.text()`, `.available()`, `.json<T>()` |
+
+### Calibrated decisions (`ctx.decide`)
+
+`ctx.decide` shares the same batch (`decide({ name?, input?, context?, questions, model?, cache?, timeout?, onUnavailable? })`) and shorthand (`.yesNo`, `.choose`, `.score`) API and answer shapes as [hosted jobs](/core-concepts/jobs/ctx-reference#ctxdecide), with rulebook-specific guardrails:
+
+- **Allowed triggers:** `on` (step, `$thread.*`, `$job.*`) and `after` rules only. Disallowed in `before` rules (keep `can()` deterministic and fast) and in `hooks.beforeStore` / `hooks.context`.
+- **Per-rule budget:** At most 4 `decide` calls per rule evaluation (`MaxRuleDecisions = 4`, up to 64 keyed questions per batch). Per-call timeout defaults to `3s` and is capped at `10s`.
+- **Context input:** Pass `[context.policy, thread]` or `{ step?, thread?, parent?, rulebooks?, repos?, docs?, knowledge? }`.
+- **Unavailability policy:** `onUnavailable` accepts `"error"` (default, records a rule evaluation error) or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true` so your rule can handle degradation explicitly).
+- **Immutable audit & 0ms backtest replay:** Every live rule decision is stored in `thread_rule_decisions` with its `questionHash`, `inputHash`, source revisions, and calibrated probabilities. Replaying historical threads with `backtest_rulebook_draft` or `threadify rule test` replays matching decisions at **0ms** with zero model calls—and automatically recalibrates answers if you adjust only thresholds or margins (such as changing `threshold: 0.85` to `0.70`). For new or rewritten prompts with no recorded evidence, pass `mockDecisions` or `redecide: true` (capped at 25 live calls per backtest); otherwise unrecorded calls report `missingEvidence: ["rule_decision"]`.
+
+```ts
+import { rulebook, buildRule } from "@threadify/rules";
+
+export default rulebook(
+  "refunds",
+  [
+    // Fast deterministic `before` check reading cached JSON limits (zero live HTTP)
+    buildRule("Enforce configured refund cap", {
+      before: "issue_refund",
+      severity: "critical",
+      check({ step, context, deny }) {
+        if (!step || !context.limits.available()) return;
+        const { maxAutoRefundUsd } = context.limits.json<{ maxAutoRefundUsd: number }>();
+        const amount = Number(step.context.amount ?? 0);
+        if (amount > maxAutoRefundUsd) {
+          deny(`Refund of $${amount} exceeds auto-approval cap ($${maxAutoRefundUsd})`);
+        }
+      },
+    }),
+
+    // Calibrated `on` check evaluating unstructured refund justification against a cached Notion policy doc
+    buildRule("Refund justification matches policy", {
+      on: "issue_refund",
+      severity: "major",
+      check({ step, thread, context, decide, violate, triggerJob }) {
+        if (!step) return;
+        const verdict = decide.yesNo(
+          "Does the stated refund reason satisfy the eligibility rules in the Ops Refund Policy?",
+          {
+            name: "refund_policy_check",
+            input: { amount: step.context.amount, reason: step.context.reason },
+            context: [context.policy, thread],
+            threshold: 0.75,
+            uncertainBand: [0.4, 0.65],
+            cache: "1h",
+            onUnavailable: "uncertain",
+          },
+        );
+        if (verdict.uncertain) {
+          triggerJob("review_refund_exception", { threadId: thread.id, reason: String(step.context.reason ?? "") });
+        } else if (!verdict.yes) {
+          violate("Refund reason does not satisfy the refund policy", {
+            evidence: { p: verdict.p, model: verdict.$meta.model, reason: step.context.reason },
+          });
+        }
+      },
+    }),
+  ],
+  {
+    hooks: {
+      context({ repo, doc }) {
+        return {
+          limits: repo("acme/payments", { branch: "main", paths: ["config/refund-limits.json"] }),
+          policy: doc("notion:space-ops:refund-policy"),
+        };
+      },
+    },
+  },
+);
+```
+
 ## Sandbox constraints
 
-- **Synchronous & isolated:** No `async`/Promises, network, filesystem, timers, or environment access; only `"@threadify/rules"` may be imported.
+- **Synchronous & isolated:** No `async`/Promises, arbitrary network, filesystem, timers, or environment access; only `"@threadify/rules"` may be imported. `repo(...)` and `doc(...)` read Engine-cached snapshots synchronously, and `ctx.decide` calls the Engine's bounded decision bridge (`on` and `after` rules only).
 - **No wall clock or randomness:** `Date.now()`, `new Date()` (no args), and `Math.random()` throw. Compare timestamps via `new Date(step.at)`, `thread.startedAt`, or `deadlineAt`.
 - **Stringified context values:** SDKs such as `@threadify/sdk` serialize values as strings (`false` arrives as `"false"`, which is truthy in JS). Coerce explicitly with `Number(...)`, `String(...)`, and `v === true || v === "true"`.
 - **Bounded execution:** CPU time and memory per evaluation are strictly limited by the Engine.

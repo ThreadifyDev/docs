@@ -150,12 +150,12 @@ People are identified by context fields (`requestedBy`, `approver`) rather than 
 
 | Trigger | Runs when | What it can do |
 | --- | --- | --- |
-| `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation; reads [entity profile](/core-concepts/rulebook-rules#read-entity-profiles) metrics through `profiles` |
-| `on` (`$thread.started`) | The thread is created (or a rulebook is attached mid-flight) | `next(steps, { mode?, reason? })` sets expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `attachRulebook(name, { reason? })`; `violate(...)` |
-| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
-| `after` | A delay (`100ms`–`7d`) passes after thread start (or attach) or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
-| `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
-| `on` (`$job.*`) | A [job](/core-concepts/jobs/overview) triggered on the thread finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`, or scoped `"$job.<name>.completed"`, `"$job.<name>.failed"`, `"$job.<name>.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation; reads [entity profile](/core-concepts/rulebook-rules#read-entity-profiles) metrics via `profiles` and cached repo/doc snapshots via `context`, `repo()`, or `doc()` (`decide` is disallowed in `before`) |
+| `on` (`$thread.started`) | The thread is created (or a rulebook is attached mid-flight) | `next(steps, { mode?, reason? })` sets expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `attachRulebook(name, { reason? })`; `violate(...)`; `decide(...)` |
+| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `after` | A delay (`100ms`–`7d`) passes after thread start (or attach) or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
+| `on` (`$job.*`) | A [job](/core-concepts/jobs/overview) triggered on the thread finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`, or scoped `"$job.<name>.completed"`, `"$job.<name>.failed"`, `"$job.<name>.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)` |
 | `steps` (rulebook option) | Before any step enters the thread or runs `can` | Restricts allowed steps (`threadify.ALL`, `threadify.DECLARED`, or a glob list), drops noisy steps (`ignore` / `onUnknown: threadify.IGNORE`), or rejects unlisted steps (`onUnknown: threadify.DENY`) |
 | `maxDuration` (rulebook option) | The thread stays active longer than `100ms`–`7d` | The Engine records a timeout violation and closes the thread as `"closed"` |
 
@@ -164,6 +164,19 @@ Three things follow from this table:
 - **Only `before` rules can stop a step.** `on` and `after` rules judge what already happened; they record violations, steer with `next`, close threads and trigger jobs. To stop a step, call `can` first.
 - **`can` runs `before` rules only,** after checking that the thread is active, that the step is allowed by `steps`, and that it satisfies any STRICT `next`. An earlier violation doesn't block `can` by itself. A `before` rule that should refuse after a violation has to check for it. See [What `can` checks](/core-concepts/execution-waits#what-can-checks).
 - **`waitFor` runs no rules.** It reads verdicts that `on` rules already recorded. See [Wait for what happened](/core-concepts/execution-waits#wait-for-what-happened-waitfor).
+
+## Combining deterministic rules, cached sources, and `ctx.decide`
+
+Keep structural, ordering, and threshold rules deterministic—and read team-managed repo configs or policy docs synchronously by binding handles once in `hooks.context({ repo, doc })`. Those handles read Engine-cached snapshots (`rulebook_source_snapshots`, pre-warmed on sync/publish and refreshed on `code.push` and `docs.page_updated`) with zero live HTTP inside checks, so even `before` gates stay fast and repeatable.
+
+When a check requires judgment over unstructured text (such as whether a free-form refund justification matches a Notion runbook), use `ctx.decide` in an `on` or `after` rule (up to 4 calls per rule; disallowed in `before` and hooks). Handle `uncertain` results explicitly—for example by triggering a hosted review job—and keep `violate(...)` for confident failures. See [Cached sources and `ctx.decide`](/core-concepts/rulebook-rules#cached-sources-and-ctxdecide) for full signatures and examples.
+
+### Backtesting rules that use `ctx.decide`
+
+Every live `ctx.decide` call is recorded immutably in `thread_rule_decisions`. When you backtest a draft rulebook with `threadify rule test` or [`backtest_rulebook_draft`](/core-concepts/mcp-integration#tools):
+
+- **0ms deterministic replay:** Whenever `(questionHash, inputHash)` matches a recorded decision, Threadify replays the saved answer at 0ms without calling the AI gateway—and automatically recalibrates outcomes if you tune thresholds or margins (for example, tightening `threshold: 0.70` to `0.85`).
+- **New or rewritten prompts:** Pass `mockDecisions` (keyed by decision `name`, rule name, `"decide"`, or question key) to simulate unrecorded questions deterministically, or set `redecide: true` to invoke the live decision model (capped at 25 calls per backtest). Unrecorded calls with neither option set are flagged under `missingEvidence: ["rule_decision"]`.
 
 ## Use it on a thread
 

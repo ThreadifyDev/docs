@@ -79,7 +79,11 @@ Hosted jobs running inside Threadify's QuickJS sandbox also expose:
 
 | Helper | Signature | Details |
 | --- | --- | --- |
-| `ctx.agent` | `JobAgentBuilder` | Checkpointed headless AI agent builder (requires `--with-agent`). Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, and `.limits()`, then call `await .run(instructions, { name? })`. Call directly inside `run(ctx)`. |
+| `ctx.repo` | `(target, opts?) => JobRepoHandle` | Creates a frozen, allowlisted code repository handle for `ctx.decide({ context })`, `ctx.agent.context(...)`, and bound reads inside `ctx.step`. |
+| `ctx.doc` | `(target, opts?) => JobDocHandle` | Creates a frozen, allowlisted documentation handle for `ctx.decide({ context })`, `ctx.agent.context(...)`, and bound reads inside `ctx.step`. |
+| `ctx.rulebook` | `(name) => JobRulebookHandle` | Creates a frozen team-scoped rulebook handle for `ctx.decide({ context })` and `ctx.agent.context(...)`. |
+| `ctx.decide` | `JobDecide` | Checkpointed calibrated decision client (`ctx.decide(spec)` batch plus `.yesNo()`, `.choose()`, `.score()` shorthands). Call directly inside `run(ctx)`. |
+| `ctx.agent` | `JobAgentBuilder` | Checkpointed headless AI agent builder (requires `--with-agent`). Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, `.context()`, and `.limits()`, then call `await .run(instructions, { name? })`. Call directly inside `run(ctx)`. |
 | `ctx.checkKnowledge` | `() => Promise<KnowledgeCheckResult>` | Checks connector revisions for saved team knowledge without calling the AI gateway (`{ kind: "knowledge_check", checked, stale, summary, outcome: "no_action" }`). Used by the system `check-knowledge-revisions` job. |
 | `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Unified connector client that auto-routes to the team's connected [Fused](/connectors#fused) or [Nango](/connectors#nango) provider (pass `provider: "fused" \| "nango"` to override). Exposes `.fused` and `.nango` sub-clients. **Call it inside `ctx.step`.** |
 | `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
@@ -96,16 +100,103 @@ Hosted jobs running inside Threadify's QuickJS sandbox also expose:
 
 Trigger-only steps call your service’s own clients and databases directly.
 
+### Context handles (`ctx.repo`, `ctx.doc`, `ctx.rulebook`)
+
+Create reusable, read-only handles once and share them across `ctx.decide({ context })`, `ctx.agent.context(...)`, and bound connector reads inside `ctx.step(...)`:
+
+| Factory | Options | Bound `ctx.step` methods / fields |
+| --- | --- | --- |
+| `ctx.repo(target, opts?)` | `{ provider?, branch?, paths?, load? }` where `provider` is `"github" \| "gitlab" \| "bitbucket"` and `load` is `"auto" \| "diff" \| "excerpt" \| "summary"` | `.readFile(path, opts?)`, `.diff(opts?)`, `.search(query, opts?)`, `.commits(opts?)`, `.tree(path?, opts?)`, `.branches()`, `.call(action, input?)` (all return `Promise<JobCategoryConnectorResponse<T>>` and must run inside `ctx.step(...)`) |
+| `ctx.doc(target, opts?)` | `{ provider?, spaceName?, pageId?, pageIds?, load? }` where `provider` is `"notion" \| "confluence" \| "google_docs"` and `load` is `"auto" \| "excerpt" \| "summary"` | `.read(pageId?, opts?)`, `.pages(opts?)`, `.search(query, opts?)`, `.revisions(pageId?, opts?)`, `.call(action, input?)` (all return `Promise<JobCategoryConnectorResponse<T>>` and must run inside `ctx.step(...)`) |
+| `ctx.rulebook(name)` | Exact team-scoped rulebook name | Frozen handle (`{ __threadifyRef: "rulebook", name }`) for `ctx.decide` and `ctx.agent.context(...)` |
+
+When passed to `ctx.decide`, the Engine resolves governed context under a bounded byte cap (up to 3 files or pages × 200 lines per excerpt, diffs, or saved team knowledge summaries) while enforcing team allowlists.
+
+### `ctx.decide`
+
+`ctx.decide` runs fast, calibrated structured judgments against the [AI gateway](/personal-ai-gateway#decision-model-routing-ctxdecide) (native `POST /v1/decisions` with automatic single-pass `/chat/completions` fallback) and checkpoints each call in `job_run_steps` (default step name `"decide"`, `"decide_2"`, ...):
+
+```ts
+const billingRepo = ctx.repo("acme/payments", { branch: "main", paths: ["src/billing/refund.ts"] });
+const policyDoc = ctx.doc("notion:space-ops", { pageIds: ["page-refunds"] });
+
+// Batch call (1–64 keyed questions in one request)
+const triage = await ctx.decide({
+  name: "triage_refund",
+  input: { amount: ctx.input.amount, reason: ctx.input.reason },
+  context: [billingRepo, policyDoc, ctx.thread],
+  cache: "1h",
+  onUnavailable: "uncertain",
+  questions: {
+    needsAudit: { kind: "yes_no", prompt: "Does this refund deviate from policy?", threshold: 0.7, uncertainBand: [0.35, 0.65] },
+    route: {
+      kind: "choice",
+      prompt: "Select handling route",
+      choices: [
+        "auto_approve",
+        { key: "manual_review", label: "Manual review", description: "Needs ops sign-off" },
+        { key: "escalate", description: "Potential fraud or policy break" },
+      ],
+      minConfidence: 0.6,
+      minMargin: 0.15,
+    },
+    risk: { kind: "score", prompt: "Risk score 1-5", min: 1, max: 5, step: 1, anchors: { "1": "low", "5": "critical" }, maxStdDev: 1.0 },
+  },
+});
+
+// Single-question shorthands
+const ok = await ctx.decide.yesNo("Is the refund reason eligible?", { input: ctx.input, context: [policyDoc], threshold: 0.75 });
+const tier = await ctx.decide.choose("Pick support tier", ["standard", "priority", "vip"], { input: ctx.input });
+const urgency = await ctx.decide.score("Rate urgency 1-5", { input: ctx.input, min: 1, max: 5, step: 1 });
+```
+
+#### Question and answer shapes
+
+| Form / Kind | Question options | Return shape |
+| --- | --- | --- |
+| `yes_no` / `ctx.decide.yesNo(prompt, opts?)` | `threshold?` (default `0.5`, `[0, 1]`), `uncertainBand?` (`[low, high]` in `[0, 1]`) | `{ kind: "yes_no", yes: boolean, p: number, uncertain: boolean }` |
+| `choice` / `ctx.decide.choose(prompt, choices, opts?)` | `choices`: strings or `{ key, label?, description? }`, `minConfidence?` / `threshold?` (default `0.5`), `minMargin?` (default `0.15`) | `{ kind: "choice", value: K, confidence: number, probs: Record<K, number>, margin: number, uncertain: boolean }` |
+| `score` / `ctx.decide.score(prompt, opts)` | `min`, `max`, `step?`, `anchors?` (`Record<string, string>`), `maxStdDev?` | `{ kind: "score", value: number, expected: number, stdDev: number, distribution: Record<string, number>, uncertain: boolean }` |
+
+Every batch result (`{ [key]: answer, $meta }`) and shorthand result (`answer & { $meta }`) includes `$meta`:
+
+```ts
+type DecisionMeta = {
+  model: string;
+  cached: boolean;
+  unavailable: boolean;
+  questionHash: string;
+  inputHash: string;
+  durationMs: number;
+};
+```
+
+#### Common options
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | Optional checkpoint step name in `job_run_steps` (defaults to `"decide"`, `"decide_2"`, ...). |
+| `input` | `Json` | Structured JSON evidence passed to the decision model. |
+| `context` | `readonly (JobContextHandle \| ThreadSnapshot)[] \| DecisionContextObject` | Pass handles directly (`[repo, doc, rulebook, ctx.thread]`) or an object `{ thread?: boolean \| { steps?: "all" \| number \| string[], includeDenials?, includeRefs? }, parent?, rulebooks?: boolean \| (string \| JobRulebookHandle)[], repos?, docs?, knowledge? }`. |
+| `model` | `string` | Optional decision model override (defaults to `ai.gateway.decision_model`, Registry's `threadify-decision`, or `ai.gateway.model`). |
+| `cache` | `boolean \| string \| number` | Cross-run TTL cache on identical `(model, questions, input, context)`. Pass a duration string (e.g. `"1h"`) or milliseconds (capped at 24h); `false` disables caching; `true` uses the default. Same-run retries always replay from `job_run_steps`. |
+| `timeout` | `string \| number` | Per-call timeout duration string (e.g. `"15s"`) or milliseconds (default `"10s"`, capped at `"30s"`). |
+| `onUnavailable` | `"retry" \| "fail" \| "uncertain"` | Behavior when AI decisions are disabled or unreachable: `"retry"` (default, retries the job), `"fail"` (non-retryable error), or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true`). |
+
+In dry runs (`test_job_draft` or `POST /v1/jobs/test`), pass `mockDecisions` keyed by call `name`, step name, `"decide"`, or question key, and inspect `decisionCalls` and `resolvedSources`.
+
 ### `ctx.agent`
 
 `ctx.agent` is an immutable builder—each chained call returns a new copy, so you can reuse a shared base config across multiple `.run(...)` calls:
 
 ```ts
+const billingRepo = ctx.repo("acme/payments", { branch: "main", paths: ["src/checkout"] });
+const opsPolicy = ctx.doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] });
+
 const investigator = ctx.agent
   .skill("process-audit")
   .rulebooks("checkout")
-  .repo("acme/payments", { branch: "main", paths: ["src/checkout"] })
-  .doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] })
+  .context(billingRepo, opsPolicy)
   .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 });
 
 const result = await investigator.run(
@@ -117,8 +208,9 @@ const result = await investigator.run(
 
 - **`.skill(name)`** — Preloads an embedded skill (e.g. `"process-audit"`, `"thread-analysis"`, `"rulebook-design"`, `"job-design"`).
 - **`.rulebooks(...names)`** — Pins target rulebooks for context (strings or arrays).
-- **`.repo(target, opts?)`** — Grants read-only access to an allowlisted repo (`"owner/repo"` or `"gitlab:owner/repo"`, optional `{ provider?, branch?, paths? }`). Repeatable.
-- **`.doc(target, opts?)`** — Grants read-only access to an allowlisted doc space/page (`"notion:space-ops"`, optional `{ provider?, spaceName?, pageId?, pageIds? }`). Repeatable.
+- **`.repo(target, opts?)`** — Grants read-only access to an allowlisted repo (`"owner/repo"` or `"gitlab:owner/repo"`, optional `{ provider?, branch?, paths?, load? }`). Repeatable.
+- **`.doc(target, opts?)`** — Grants read-only access to an allowlisted doc space/page (`"notion:space-ops"`, optional `{ provider?, spaceName?, pageId?, pageIds?, load? }`). Repeatable.
+- **`.context(...items)`** — Attaches one or more `ctx.repo()`, `ctx.doc()`, or `ctx.rulebook()` handles (or arrays of handles) directly to the agent's read-only scope. Repeatable.
 - **`.limits({ maxRuntime?, maxTurns?, maxCostUsd? })`** — Sets execution caps (`maxRuntime`: `"10s"`–`"1h"` or ms, default `"3m"`; `maxTurns`: `1`–`50`, default `12`; `maxCostUsd`: `0`–`50`, default `0.50`).
 - **`.run(instructions, { name? })`** — Runs the agent call and checkpoints the returned `AgentRunResult` (default step name `"agent"`, `"agent_2"`, ...). Actionable `threadify-proposal` blocks appear in [Approvals](/approvals).
 

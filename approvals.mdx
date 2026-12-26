@@ -11,7 +11,7 @@ Agent jobs are standard [`@threadify/jobs`](/core-concepts/hosted-jobs) files th
 
 ## Write an agent job (`ctx.agent`)
 
-Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, and `.limits()` on `ctx.agent`, then call `.run(instructions)` inside `run(ctx)`:
+Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, `.context()`, and `.limits()` on `ctx.agent`, then call `.run(instructions)` inside `run(ctx)`:
 
 ```ts
 import { job } from "@threadify/jobs";
@@ -50,8 +50,60 @@ export default job("weekly_drift_audit", {
 ```
 
 - **Triggers:** Combine a cron `schedule`, `on` event filters (including `<event>:<target>`), manual runs (`threadify job run`), and rulebook triggers (`ctx.triggerJob`) on the same job.
-- **Repository access:** Allowlisted repos under **Connectors → Code** expose all branches by default (unless restricted by team settings). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths }` to narrow scope, or chain multiple `.repo(...)` calls.
+- **Repository & context access:** Allowlisted repos under **Connectors → Code** expose all branches by default (unless restricted by team settings). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths, load? }` to narrow scope, or create reusable `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` handles once and pass them to `.context(...handles)`.
 - **Checkpointed replay:** Each `.run(...)` call is checkpointed (default step names `"agent"`, `"agent_2"`, ...; pass `{ name }` to customize). If a later `ctx.step(...)` retries, completed agent calls replay their saved result instead of calling the model again.
+
+## Two-stage verification gate (`ctx.decide` → `ctx.agent`)
+
+For high-frequency webhook triggers (`code.push`, `docs.page_updated`, or Fused/Nango events) and frequent cron schedules, gate `ctx.agent` behind a fast, calibrated [`ctx.decide`](/core-concepts/jobs/ctx-reference#ctxdecide) check sharing the same `ctx.repo()`, `ctx.doc()`, and `ctx.rulebook()` handles. Most routine pushes and edits finish in one lightweight decision call—only real or uncertain anomalies escalate to a full multi-turn `ctx.agent` investigation, keeping **Approvals** high-signal and low-cost:
+
+```ts
+import { job } from "@threadify/jobs";
+
+export default job("checkout_push_guard", {
+  description: "Gate payment pushes with ctx.decide before running a full ctx.agent audit",
+  on: ["code.push:acme/payments:main"],
+  async run(ctx) {
+    const repo = ctx.repo("acme/payments", {
+      branch: "main",
+      paths: ["src/checkout", "src/billing"],
+      load: "diff",
+    });
+    const policy = ctx.doc("notion:space-ops", { pageIds: ["page-refunds"], load: "excerpt" });
+    const checkoutRules = ctx.rulebook("checkout");
+
+    const gate = await ctx.decide.yesNo(
+      "Could this diff change checkout ordering, refund caps, or approval requirements?",
+      {
+        name: "gate_checkout_push",
+        input: { commit: ctx.input.payload },
+        context: [repo, policy, checkoutRules],
+        threshold: 0.7,
+        uncertainBand: [0.35, 0.65],
+        cache: "1h",
+        onUnavailable: "uncertain",
+      },
+    );
+
+    if (!gate.yes && !gate.uncertain) {
+      return { outcome: "no_action", skipped: true, p: gate.p };
+    }
+
+    return await ctx.agent
+      .skill("process-audit")
+      .context(repo, policy, checkoutRules)
+      .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 })
+      .run(
+        "Audit the checkout diff against the checkout rulebook and Ops Runbooks policy. " +
+        "Emit a threadify-proposal block only when an actionable rulebook, code, or doc fix is required.",
+        { name: "audit_checkout_push" },
+      );
+  },
+});
+```
+
+- **Fail open to review on uncertainty:** Setting `onUnavailable: "uncertain"` and checking `gate.yes || gate.uncertain` ensures ambiguous diffs or transient decision-model outages still escalate for inspection instead of silently skipping.
+- **Deterministic dry runs:** Test both skip and escalate branches with `test_job_draft` or `POST /v1/jobs/test` using `mockDecisions` (for example `{ gate_checkout_push: false }` vs `{ gate_checkout_push: true }`).
 
 ## Safety budgets (`ctx.agent.limits`)
 

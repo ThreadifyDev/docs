@@ -100,7 +100,7 @@ export default job("open_incident", {
 - **Errors** retry the run. Throw `NonRetryableError` to stop it instead.
 - **Jobs have their own versions,** so you can fix one without changing rulebooks that threads are already using.
 - **`refs`** attaches the Jira issue key to the thread. When Jira later sends an event carrying only that key, an inbound event-triggered job (`on: [...]`) can rejoin the same thread with `ctx.findThread({ ref: "jira_issue", value: ... })`. To link two distinct threads together (for example, an escalation thread pointing to a timed-out parent thread), call `await ctx.linkThread(targetThreadId, { threadId?, relationship? })`.
-- **`ctx.connectors`, `ctx.http`, `ctx.fused`, `ctx.nango`, `ctx.code`, `ctx.docs`, `ctx.agent`, and `ctx.checkKnowledge`** are the hosted-only helpers (`ctx.connectors` auto-routes to Fused or Nango, with `.fused` and `.nango` sub-clients). Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
+- **`ctx.connectors`, `ctx.http`, `ctx.fused`, `ctx.nango`, `ctx.code`, `ctx.docs`, `ctx.repo`, `ctx.doc`, `ctx.rulebook`, `ctx.decide`, `ctx.agent`, and `ctx.checkKnowledge`** are the hosted-only helpers (`ctx.connectors` auto-routes to Fused or Nango, with `.fused` and `.nango` sub-clients). Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
 
 ## Agent jobs (`ctx.agent`)
 
@@ -142,11 +142,83 @@ export default job("docs_drift_watch", {
 });
 ```
 
-- **Builder methods:** Chain `.skill(name)`, `.rulebooks(...names)`, `.repo(target, opts?)`, `.doc(target, opts?)`, and `.limits({ maxRuntime?, maxTurns?, maxCostUsd? })` before `.run(instructions, { name? })`. See the [`ctx.agent` reference](/core-concepts/jobs/ctx-reference#ctxagent).
+- **Builder methods:** Chain `.skill(name)`, `.rulebooks(...names)`, `.repo(target, opts?)`, `.doc(target, opts?)`, `.context(...handles)`, and `.limits({ maxRuntime?, maxTurns?, maxCostUsd? })` before `.run(instructions, { name? })`. Pass reusable `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` handles into `.context(...)` to share the exact same scope between `ctx.decide` and `ctx.agent`. See the [`ctx.agent` reference](/core-concepts/jobs/ctx-reference#ctxagent).
 - **Checkpointed replay:** Each `.run(...)` call checkpoints its result (`{ kind, summary, outcome?: "action_recommended" | "no_action", skill? }`). If a later `ctx.step(...)` retries, completed agent calls replay without calling the model again.
-- **Declared scope:** Use literal values in `.repo()`, `.doc()`, `.rulebooks()`, `.skill()`, and `.limits()` so Threadify enforces read-only scope and links the job in process context.
+- **Declared scope:** Use literal values in `.repo()`, `.doc()`, `.rulebooks()`, `.skill()`, and `.limits()` (or in `ctx.repo()`, `ctx.doc()`, `ctx.rulebook()` handles passed to `.context()`) so Threadify enforces read-only scope and links the job in process context.
 - **Approvals:** Actionable `threadify-proposal` blocks appear in [Approvals](/approvals) for human review; `no_action` runs stay in run history.
 - **Dry runs:** `threadify job test` and `test_job_draft` simulate `ctx.agent` calls without calling the AI gateway (`POST /v1/jobs/test` also accepts `mockAgent`), reporting them in `agentCalls`.
+
+## Context handles and calibrated decisions (`ctx.decide`)
+
+Create frozen, governed context handles once with `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` and share them across a fast `ctx.decide` gate, `ctx.agent.context(...)`, and bound read methods inside `ctx.step(...)`:
+
+```ts
+import { job } from "@threadify/jobs";
+
+export default job("refund_policy_watch", {
+  description: "Triage payment code pushes with ctx.decide before escalating to ctx.agent",
+  on: ["code.push:acme/payments:main"],
+  async run(ctx) {
+    const billingRepo = ctx.repo("acme/payments", {
+      branch: "main",
+      paths: ["src/billing/refund.ts"],
+      load: "diff",
+    });
+    const policyDoc = ctx.doc("notion:space-ops", {
+      spaceName: "Ops Runbooks",
+      pageIds: ["page-refunds"],
+      load: "excerpt",
+    });
+    const refundRules = ctx.rulebook("refunds");
+
+    const check = await ctx.decide({
+      name: "triage_refund_push",
+      input: { commit: ctx.input.payload },
+      context: [billingRepo, policyDoc, refundRules],
+      cache: "1h",
+      onUnavailable: "uncertain",
+      questions: {
+        affectsRefunds: {
+          kind: "yes_no",
+          prompt: "Does this push change refund limits, approvals, or eligibility?",
+          threshold: 0.7,
+          uncertainBand: [0.35, 0.65],
+        },
+        severity: {
+          kind: "choice",
+          prompt: "Classify drift risk",
+          choices: [
+            { key: "none", description: "No policy impact" },
+            { key: "review", description: "Needs rulebook or doc review" },
+            { key: "urgent", description: "Breaks live approval or cap rules" },
+          ],
+          minConfidence: 0.6,
+          minMargin: 0.15,
+        },
+      },
+    });
+
+    if (check.affectsRefunds.yes || check.affectsRefunds.uncertain || check.severity.value !== "none") {
+      return await ctx.agent
+        .skill("process-audit")
+        .context(billingRepo, policyDoc, refundRules)
+        .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 })
+        .run(
+          "Audit the refund code diff against the refunds rulebook and Ops Runbooks policy. " +
+          "Emit a threadify-proposal block only if a rulebook or doc update is needed.",
+          { name: "audit_refund_drift" },
+        );
+    }
+
+    return { skipped: true, decision: check };
+  },
+});
+```
+
+- **Shared handles:** `ctx.repo(target, { provider?, branch?, paths?, load? })` (`load`: `"auto" | "diff" | "excerpt" | "summary"`), `ctx.doc(target, { provider?, spaceName?, pageId?, pageIds?, load? })` (`load`: `"auto" | "excerpt" | "summary"`), and `ctx.rulebook(name)` enforce allowlists once and can be passed directly into `ctx.decide({ context })` and `ctx.agent.context(...)`. Repo and doc handles also expose bound read helpers (`.readFile()`, `.diff()`, `.read()`, `.search()`, etc.) for use inside `ctx.step(...)`.
+- **Batch or shorthands:** Call `await ctx.decide({ questions, ... })` to ask 1–64 keyed questions (`yes_no`, `choice`, `score`) in one gateway request, or use `ctx.decide.yesNo(...)`, `ctx.decide.choose(...)`, and `ctx.decide.score(...)` for single questions. Every response includes `$meta` (`model`, `cached`, `unavailable`, `questionHash`, `inputHash`, `durationMs`). See the [`ctx.decide` reference](/core-concepts/jobs/ctx-reference#ctxdecide).
+- **Checkpointing, caching, and resilience:** Every `ctx.decide` call is automatically checkpointed in `job_run_steps` (so job retries replay without calling the gateway again). Pass a TTL duration such as `cache: "1h"` (up to 24 hours; `false` disables) to reuse identical `(model, questions, input, context)` answers across runs. Set `onUnavailable` to `"retry"` (default), `"fail"`, or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true` so your job can escalate or fall back cleanly).
+- **Dry runs:** In `test_job_draft` and `POST /v1/jobs/test`, pass `mockDecisions` (keyed by call `name`, step name, `"decide"`, or question key) to test every branch deterministically without calling the AI gateway, and inspect `decisionCalls` and `resolvedSources` in the response.
 
 ## Schedules, pausing, and system jobs
 
@@ -172,4 +244,4 @@ Any hosted job supports:
 | `threadify job runs [name]` | Shows run history (`--thread-id`, `--status`, `--limit`). |
 | `threadify job graph` | Shows rulebook → job → step wiring and flags unreferenced or mismatched triggers. |
 
-Dry runs simulate Nango and `ctx.agent` calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango`, `liveNango: true`, or `mockAgent` (see [Connectors](/connectors#job-actions)).
+Dry runs simulate Nango, `ctx.decide`, and `ctx.agent` calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango`, `liveNango: true`, `mockAgent`, and `mockDecisions` (returning `decisionCalls` and `resolvedSources`; see [Connectors](/connectors#job-actions)).
