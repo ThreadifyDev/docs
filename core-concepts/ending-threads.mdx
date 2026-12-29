@@ -56,8 +56,8 @@ curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/end \
 
 [Rulebooks](/core-concepts/rulebook-rules) can end threads automatically in two ways:
 
-- **`maxDuration`:** Set `maxDuration` (`100ms`–`7d`, e.g. `"30m"`, `"24h"`, `"7d"`) in `rulebook(name, rules, { maxDuration })`. If still active when time elapses, the Engine records a timeout violation and transitions the thread to `closed`.
-- **`ctx.closeThread(reason?, { status? })`:** Call inside an `on` (step) or `after` (timer) rule to close the thread programmatically. Defaults to `closed` (also accepts `"completed"` or `"cancelled"`), can be combined with `ctx.violate(...)`, and cannot be called from `before`, `$thread.*`, or `$job.*` rules.
+- **`maxDuration`:** Set `maxDuration` (`100ms`–`7d`, e.g. `"30m"`, `"24h"`, `"7d"`) in `rulebook(name, rules, { maxDuration })`. If still active when time elapses, the Engine records a timeout violation and transitions the thread to `closed` immediately (without waiting for open jobs).
+- **`ctx.closeThread(reason?, { status? })`:** Call inside an `on` (step), `after` (timer), or `$job.*` rule to close the thread programmatically. Defaults to `closed` (also accepts `"completed"` or `"cancelled"`), can be combined with `ctx.violate(...)`, and cannot be called from `before` or `$thread.*` rules.
 
 ```typescript Rulebook
 import { buildRule, rulebook } from "@threadify/rules";
@@ -74,6 +74,15 @@ const closeAbusiveSignup = buildRule("Close signups flagged as abuse", {
 
 export default rulebook("customer-onboarding", [closeAbusiveSignup], { maxDuration: "24h" });
 ```
+
+## Deferred closure while rulebook jobs are running
+
+When a thread is closed as `completed` or `closed` (via SDK `complete()`, CLI/REST `completed`, or `ctx.closeThread(...)`) while one or more rulebook-triggered jobs on that thread are still queued or running:
+
+- **External writes stop immediately:** The Engine records a pending close on the thread and rejects new external steps (`"Cannot add steps to closing thread"`).
+- **In-flight rulebook jobs finish cleanly:** Already queued or running rulebook-triggered jobs keep writing their checkpoint steps directly onto the thread and fire their `$job.*` rules. Once the last open rulebook job finishes, the Engine seals the thread with the requested status (`completed` or `closed`) and fires `$thread.completed` / `$thread.closed` / `$thread.*`.
+- **Immediate termination exceptions:** Explicit `cancelled` requests and rulebook `maxDuration` expirations seal the thread immediately without waiting for open jobs.
+- **Post-seal `$thread.*` jobs:** Terminal `$thread.completed`, `$thread.cancelled`, and `$thread.closed` rules run *after* the thread is sealed. Any steps written by jobs they trigger are recorded on a linked continuation thread whose steps still roll up transparently into the parent thread on [entity profiles](/entity-profiles/overview).
 
 ## Thread statuses
 

@@ -56,7 +56,7 @@ curl -H "X-API-Key: $THREADIFY_API_KEY" \
 ```
 </CodeGroup>
 
-To evaluate the same scalar step-count metrics that `before` rules read (returning `version`, `asOf`, and `values`), call the GraphQL `profileValues` query.
+To evaluate the same rulebook-readable scalar aggregations and latest-row lookups that `before`, `on`, and `after` rules read (returning `version`, `asOf`, and typed `values`), call the GraphQL `profileValues` query.
 
 ## List profiles & thread history
 

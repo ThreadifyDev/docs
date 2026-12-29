@@ -51,7 +51,7 @@ export default job("stripe_disputes", {
 
 - **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused App.
 - **Nango events**: `nango.auth`, `nango.sync`, `nango.forward`, `nango.async_action`.
-- **Code & Docs connector events**: `code.push`, `code.pr_opened`, `code.pr_merged`, `docs.page_updated`, `docs.page_created`. For these events to trigger a team's jobs (or refresh cached `rulebook_source_snapshots`), the team must also subscribe to the relevant resources and events under **Connectors → Code** / **Connectors → Docs** (see [Code and Docs connectors](/connectors#code-and-docs-connectors)). `code.push` and `docs.page_updated` route to the delivery team's scope and refresh matching rulebook snapshots; `code.pr_opened`, `code.pr_merged`, and `docs.page_created` fan out across all teams whose scopes match.
+- **Code & Docs connector events**: `repo.push`, `repo.pr_opened`, `repo.pr_merged`, `doc.page_updated`, `doc.page_created`. For these events to trigger a team's jobs (or refresh cached `rulebook_source_snapshots`), the team must also subscribe to the relevant resources and events under **Connectors → Code** / **Connectors → Docs** (see [Code and Docs connectors](/connectors#code-and-docs-connectors)). `repo.push` and `doc.page_updated` route to the delivery team's scope and refresh matching rulebook snapshots; `repo.pr_opened`, `repo.pr_merged`, and `doc.page_created` fan out across all teams whose scopes match.
 - **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`.
 
 ### Scoping to a specific repository, document, or rulebook (`<event>:<target>`)
@@ -63,8 +63,8 @@ import { job } from "@threadify/jobs";
 
 export default job("sync_payments_runbook", {
   on: [
-    "code.push:acme/payments:main",
-    "docs.page_updated:notion:ops:runbook-1",
+    "repo.push:acme/payments:main",
+    "doc.page_updated:notion:ops:runbook-1",
   ],
   async run(ctx) {
     return await ctx.step("record_change", async () => ({
@@ -77,8 +77,8 @@ export default job("sync_payments_runbook", {
 
 | Event family | Scoped `<event>:<target>` examples |
 | --- | --- |
-| Code (`code.push`, `code.pr_opened`, `code.pr_merged`) | `code.push:owner/repo`, `code.push:owner/repo:branch`, `code.push:github:owner/repo:branch` |
-| Docs (`docs.page_updated`, `docs.page_created`) | `docs.page_updated:provider:spaceId`, `docs.page_updated:provider:spaceId:pageId` |
+| Code (`repo.push`, `repo.pr_opened`, `repo.pr_merged`) | `repo.push:owner/repo`, `repo.push:owner/repo:branch`, `repo.push:github:owner/repo:branch` |
+| Docs (`doc.page_updated`, `doc.page_created`) | `doc.page_updated:provider:spaceId`, `doc.page_updated:provider:spaceId:pageId` |
 | Threads & Rules (`rule.violated`, `step.failed`, `thread.timeout`, `thread.completed`) | `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
 | Jobs (`job.completed`, `job.recovery_exhausted`) | `job.completed:weekly-drift-audit`, `job.recovery_exhausted:sync_billing` |
 
@@ -90,7 +90,7 @@ Call `ctx.agent` inside `run(ctx)` to run scoped investigations when code or doc
 import { job } from "@threadify/jobs";
 
 export default job("docs_drift_watch", {
-  on: ["docs.page_updated:notion:space-ops:runbook-1"],
+  on: ["doc.page_updated:notion:space-ops:runbook-1"],
   async run(ctx) {
     return await ctx.agent
       .skill("process-audit")

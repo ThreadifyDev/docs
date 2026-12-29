@@ -131,7 +131,7 @@ threadify-engine serve --config ./config.yaml --with-agent
 When the embedded assistant reads connected documentation (`docs.read_page`), allowlisted repositories (`repo.read_file`), or live rulebooks in interactive sessions (for users with `rulebook.read.*` and `rulebook.update.*`), the Engine automatically distills up to 4 bounded evidence windows per turn (up to 200 lines each) into team-scoped **Process Knowledge** notes—skipped for headless jobs, pinned Git refs, historical rulebook versions, standalone `/mcp` callers, or reads passing `skipKnowledge: true`.
 
 - **Manual capture & recall:** Agents can record durable discoveries with `remember_process_knowledge` (`kind`: `"documentation" | "repository" | "discovery"`, up to 4 sources) and read accumulated context plus provenance links with `get_process_context` (or GraphQL `processContext`, capped at 8 briefing items per prompt).
-- **Automatic staleness & revision checks:** Inbound `code.push` and `docs.page_updated` connector events immediately mark matching knowledge items stale (even if no job subscribes to the event). The seeded `check-knowledge-revisions` scheduled job calls `ctx.checkKnowledge()` to probe providers without webhooks (such as Bitbucket or Google Docs) and skip idle ticks when no sources changed.
+- **Automatic staleness & revision checks:** Inbound `repo.push` and `doc.page_updated` connector events immediately mark matching knowledge items stale (even if no job subscribes to the event). The seeded `check-knowledge-revisions` scheduled job calls `ctx.checkKnowledge()` to probe providers without webhooks (such as Bitbucket or Google Docs) and skip idle ticks when no sources changed.
 
 ## Verify & troubleshoot
 

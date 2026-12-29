@@ -19,7 +19,7 @@ import { job } from "@threadify/jobs";
 export default job("weekly_drift_audit", {
   description: "Audit checkout rulebooks against live threads, code, and ops docs",
   schedule: { cron: "0 9 * * 1", timezone: "America/New_York" },
-  on: ["code.push:acme/payments:main", "docs.page_updated:notion:space-ops"],
+  on: ["repo.push:acme/payments:main", "doc.page_updated:notion:space-ops"],
   async run(ctx) {
     const audit = await ctx.agent
       .skill("process-audit")
@@ -50,26 +50,26 @@ export default job("weekly_drift_audit", {
 ```
 
 - **Triggers:** Combine a cron `schedule`, `on` event filters (including `<event>:<target>`), manual runs (`threadify job run`), and rulebook triggers (`ctx.triggerJob`) on the same job.
-- **Repository & context access:** Org-allowlisted repos configured under **Settings → Engine & AI → Connector providers → Fused → Code** expose all branches by default (teams can narrow repos, branches, and events under **Connectors → Code**). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths, load? }` to narrow scope, or create reusable `ctx.repo(...)`, `ctx.doc(...)`, and `ctx.rulebook(...)` handles once and pass them to `.context(...handles)`. In interactive dashboard chat, reference connected resources inline with `@repo:owner/name[:branch]`, `@doc:provider:spaceId[:pageId]`, `@job:<name>`, or `@service:<name>`.
+- **Repository & context access:** Org-allowlisted repos configured under **Settings → Engine & AI → Connector providers → Fused → Code** expose all branches by default (teams can narrow repos, branches, and events under **Connectors → Code**). Use `.repo("acme/payments")` for all allowed branches, pass `{ branch, paths, load? }` to narrow scope, or create reusable `ctx.connectors.repo(...)`, `ctx.connectors.doc(...)`, `ctx.rulebook(...)`, and `ctx.profile(...)` handles once and pass them to `.context(...handles)`. In interactive dashboard chat, reference connected resources inline with `@repo:owner/name[:branch]`, `@doc:provider:spaceId[:pageId]`, `@job:<name>`, or `@service:<name>`.
 - **Checkpointed replay:** Each `.run(...)` call is checkpointed (default step names `"agent"`, `"agent_2"`, ...; pass `{ name }` to customize). If a later `ctx.step(...)` retries, completed agent calls replay their saved result instead of calling the model again.
 
 ## Two-stage verification gate (`ctx.decide` → `ctx.agent`)
 
-For high-frequency webhook triggers (`code.push`, `docs.page_updated`, or Fused/Nango events) and frequent cron schedules, gate `ctx.agent` behind a fast, calibrated [`ctx.decide`](/core-concepts/jobs/ctx-reference#ctxdecide) check sharing the same `ctx.repo()`, `ctx.doc()`, and `ctx.rulebook()` handles. Most routine pushes and edits finish in one lightweight decision call—only real or uncertain anomalies escalate to a full multi-turn `ctx.agent` investigation, keeping **Approvals** high-signal and low-cost:
+For high-frequency webhook triggers (`repo.push`, `doc.page_updated`, or Fused/Nango events) and frequent cron schedules, gate `ctx.agent` behind a fast, calibrated [`ctx.decide`](/core-concepts/jobs/ctx-reference#ctxdecide) check sharing the same `ctx.connectors.repo()`, `ctx.connectors.doc()`, `ctx.rulebook()`, and `ctx.profile()` handles. Most routine pushes and edits finish in one lightweight decision call—only real or uncertain anomalies escalate to a full multi-turn `ctx.agent` investigation, keeping **Approvals** high-signal and low-cost:
 
 ```ts
 import { job } from "@threadify/jobs";
 
 export default job("checkout_push_guard", {
   description: "Gate payment pushes with ctx.decide before running a full ctx.agent audit",
-  on: ["code.push:acme/payments:main"],
+  on: ["repo.push:acme/payments:main"],
   async run(ctx) {
-    const repo = ctx.repo("acme/payments", {
+    const repo = ctx.connectors.repo("acme/payments", {
       branch: "main",
       paths: ["src/checkout", "src/billing"],
       load: "diff",
     });
-    const policy = ctx.doc("notion:space-ops", { pageIds: ["page-refunds"], load: "excerpt" });
+    const policy = ctx.connectors.doc("notion:space-ops", { pageIds: ["page-refunds"], load: "excerpt" });
     const checkoutRules = ctx.rulebook("checkout");
 
     const gate = await ctx.decide.yesNo(

@@ -73,10 +73,10 @@ async with thread.step("prod:deploy") as ctx:
 
 In order, `can`:
 
-1. **Refuses if the thread isn't active.** Ended threads accept no steps.
+1. **Refuses if the thread isn't active (or is closing).** Ended threads and threads waiting to finalize a pending close accept no new external steps.
 2. **Checks step scope.** If the rulebook restricts steps (`steps.allow`) and this one isn't allowed, `can` denies with rule `$steps.allow`.
 3. **Checks pending STRICT steps.** If an earlier rule called `next(..., { mode: threadify.STRICT })` and this step doesn't match, `can` denies with rule `$next.strict`.
-4. **Runs `hooks.beforeStore` and matching `before` rules,** giving them the whole thread, the scrubbed `context` you sent, cached `repo()`/`doc()` handles (`ctx.context`), any [entity profile metrics](/core-concepts/rulebook-rules#read-entity-profiles) they read, and calibrated [`ctx.decide`](/core-concepts/rulebook-rules#calibrated-decisions-ctxdecide) calls. Any `deny` refuses the step. `can` fails closed and returns `unavailable` if a profile read can't finish in time (with profile enforcement on), if a required tokenized context field cannot be decrypted (`ErrPrivacyTokenUnavailable`), or if a `ctx.decide` call fails under default `onUnavailable: "error"`.
+4. **Runs `hooks.beforeStore` and matching `before` rules,** giving them the whole thread, the scrubbed `context` you sent, cached `ctx.connectors.repo(...)` / `ctx.connectors.doc(...)` handles, any [entity profile metrics](/core-concepts/rulebook-rules#read-entity-profiles) they read, and calibrated [`ctx.decide`](/core-concepts/rulebook-rules#calibrated-decisions-ctxdecide) calls. Any `deny` refuses the step. `can` fails closed and returns `unavailable` if a profile read can't finish in time (with profile enforcement on), if a required tokenized context field cannot be decrypted (`ErrPrivacyTokenUnavailable`), or if a `ctx.decide` call fails under default `onUnavailable: "error"`.
 5. **Reserves the step** if nothing denied it.
 
 `can` never runs `on` or `after` rules, and an earlier violation on the thread doesn't block it by itself. Anything `can` should refuse has to be expressed as a `before` rule, a step scope, or a STRICT `next`. A `before` rule can look backwards over the whole thread, for example `thread.succeeded("change_approved")`. See [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when).

@@ -59,7 +59,7 @@ threadify profile publish agents --version 1
 | **Pre-naming** | Create or rename a profile before activity with `threadify profiles create --type-id TYPE_ID --ref-value release-bot --name 'Release bot'`. Re-running updates the name and preserves the ID. |
 
 <Note>
-  New thread activity appears on entity profiles within a few seconds. Read completion rate, failed steps/retries, validation findings, and health trend together—a retried run can finish healthy after earlier errors.
+  New thread activity—including steps written by rulebook-triggered jobs (and any post-close job continuation threads)—appears on entity profiles automatically without double-counting parent threads. Read profiles from [rulebooks](/core-concepts/rulebook-rules#read-entity-profiles) (`ctx.profiles` in `before`, `on`, and `after`), [hosted jobs](/core-concepts/jobs/ctx-reference#context-handles-ctxconnectorsrepo-ctxconnectorsdoc-ctxrulebook-ctxprofile) (`ctx.profile(slug).read()`, `ctx.decide`, `ctx.agent.profile(...)`), headless instruction jobs (`entity_profiles` MCP tool), or export via REST, GraphQL, and SDKs.
 </Note>
 
 ## Next steps
