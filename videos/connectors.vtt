@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:00.240 --> 00:00:02.260
+Open the refund_policy job
+
+00:00:02.300 --> 00:00:04.170
+and add an on field.
+
+00:00:04.210 --> 00:00:06.430
+Start with the Page Updated event,
+
+00:00:06.470 --> 00:00:08.830
+then add the provider, Notion.
+
+00:00:08.870 --> 00:00:10.190
+The last two values
+
+00:00:10.230 --> 00:00:12.730
+are the space and page IDs.
+
+00:00:12.770 --> 00:00:14.240
+Replace both with the IDs
+
+00:00:14.280 --> 00:00:16.580
+from your own connector.
+
+00:00:16.620 --> 00:00:19.340
+Inside the step, return the event name
+
+00:00:19.380 --> 00:00:21.460
+from the job input.
+
+00:00:21.500 --> 00:00:23.390
+Now run the job test
+
+00:00:23.430 --> 00:00:25.890
+with a sample page update.
+
+00:00:25.930 --> 00:00:28.100
+Look for the record_change step,
+
+00:00:28.140 --> 00:00:30.990
+and check that it returns the same event.
+
+00:00:31.030 --> 00:00:32.540
+That tests the handler.
+
+00:00:32.580 --> 00:00:35.160
+For live updates, publish the job
+
+00:00:35.200 --> 00:00:38.510
+and subscribe your team to that page and event.

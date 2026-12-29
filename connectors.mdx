@@ -19,6 +19,51 @@ Open **Connectors** in the dashboard. Choose the source based on what you want T
 
 ## Code and Docs connectors
 
+To handle edits to one Notion page, use `doc.page_updated` with the provider, space ID and page ID in the job’s `on` field.
+
+<video
+  aria-label="Write and test a job for Notion page updates"
+  controls
+  playsInline
+  preload="metadata"
+  poster="/videos/connectors.jpg"
+  src="/videos/connectors.mp4"
+  className="w-full rounded-xl"
+>
+  <track kind="captions" src="/videos/connectors.vtt" srcLang="en" label="English" />
+</video>
+
+<Accordion title="Try the Notion event handler" icon="code" defaultOpen>
+
+Save this file as `threadify/jobs/refund_policy.job.ts`. The sample uses `ops` as the space ID and `refunds` as the page ID.
+
+```ts title="Record the event name" icon="code"
+import { job } from "@threadify/jobs";
+
+export default job("refund_policy", {
+  on: ["doc.page_updated:notion:ops:refunds"],
+  async run(ctx) {
+    return ctx.step("record_change", async () => ({
+      event: ctx.input.event,
+    }));
+  },
+});
+```
+
+[Sign in with the CLI](/cli#authenticate) and simulate a page update.
+
+```sh title="Test the handler with sample input" icon="terminal"
+threadify job test threadify/jobs/refund_policy.job.ts \
+  --event doc.page_updated \
+  --input '{"event":"doc.page_updated"}'
+```
+
+Check for `record_change` and `event=doc.page_updated`. This tests the handler with the input you supplied.
+
+To verify live delivery, replace both IDs with values from your connector. Select the approved page and **Page Updated** in **Connectors → Docs**, then save the team scope. [Publish the job](/core-concepts/hosted-jobs#test-and-ship-with-the-cli), edit the page and check **Jobs → refund_policy** for a new run.
+
+</Accordion>
+
 Code and Docs connectors use two-tier governance—an **organization-wide allowlist** configured by admins in Settings, and a **team-level scope** configured per team in **Connectors** (admins can switch between Organisation and individual teams with the sidebar Team Scope Switcher):
 
 1. **Provider setup (Organisation):** Under **Settings → Engine & AI → Connector providers → Fused**, choose either **Threadify Managed** (one-click setup via `POST /v1/connectors/managed/setup` and per-service OAuth via `POST /v1/connectors/services/:service/connect`) or **Bring Your Own Fused (BYO)** (uses your organization's connected Fused App directly—no separate BYO Code App form is required).

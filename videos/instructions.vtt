@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:00.250 --> 00:00:02.610
+Which checkout rules keep failing,
+
+00:00:02.650 --> 00:00:04.740
+even on different orders?
+
+00:00:04.780 --> 00:00:06.250
+Let’s make that question
+
+00:00:06.290 --> 00:00:08.770
+more precise for the agent.
+
+00:00:08.810 --> 00:00:10.470
+Select the checkout rulebook
+
+00:00:10.510 --> 00:00:12.380
+in your hosted job.
+
+00:00:12.420 --> 00:00:14.010
+Then ask for violations
+
+00:00:14.050 --> 00:00:16.320
+from the last seven days.
+
+00:00:16.360 --> 00:00:18.630
+Count a rule only if it failed
+
+00:00:18.670 --> 00:00:21.560
+on at least two different threads.
+
+00:00:21.600 --> 00:00:23.820
+Two retries on the same thread
+
+00:00:23.860 --> 00:00:25.890
+still count as one.
+
+00:00:25.930 --> 00:00:27.980
+Ask for two thread IDs per rule,
+
+00:00:28.020 --> 00:00:30.030
+so you can check the evidence.
+
+00:00:30.070 --> 00:00:32.580
+The test run simulates the answer.
+
+00:00:32.620 --> 00:00:35.210
+On a live run, compare the summary
+
+00:00:35.250 --> 00:00:37.060
+with the threads it cites.

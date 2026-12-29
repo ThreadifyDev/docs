@@ -5,6 +5,18 @@ description: "Tell an agent what to investigate, which evidence to check and wha
 
 Instructions are the text you pass to `ctx.agent.run()` inside a hosted job. Use them to define the question and the answer you need. [Pass context](/core-concepts/jobs/passing-context) to give the agent the rulebook, repository or document it should use.
 
+<video
+  aria-label="Find repeat violations at checkout"
+  controls
+  playsInline
+  preload="metadata"
+  poster="/videos/instructions.jpg"
+  src="/videos/instructions.mp4"
+  className="w-full rounded-xl"
+>
+  <track kind="captions" src="/videos/instructions.vtt" srcLang="en" label="English" />
+</video>
+
 ## Ask one question
 
 Suppose you want to know which checkout rules failed repeatedly. In the [checkout agent job](/core-concepts/jobs/agent), replace the body of `run(ctx)` with this example.
