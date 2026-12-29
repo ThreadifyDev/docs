@@ -19,10 +19,10 @@ Open **Connectors** in the dashboard. Choose the source based on what you want T
 
 ## Code and Docs connectors
 
-To handle edits to one Notion page, use `doc.page_updated` with the provider, space ID and page ID in the job’s `on` field.
+When someone edits the refund policy in Notion, open a Jira issue for Finance to review. This job listens to a single page, reads its title and puts that title in the issue summary.
 
 <video
-  aria-label="Write and test a job for Notion page updates"
+  aria-label="Subscribe to a Notion page and open a Jira review on edits"
   controls
   playsInline
   preload="metadata"
@@ -33,36 +33,79 @@ To handle edits to one Notion page, use `doc.page_updated` with the provider, sp
   <track kind="captions" src="/videos/connectors.vtt" srcLang="en" label="English" />
 </video>
 
-<Accordion title="Try the Notion event handler" icon="code" defaultOpen>
+**In the video** · 0:10 Read the event filter · 0:28 Subscribe the team · 0:54 Read the page · 1:14 Call Jira · 1:24 Test the handler · 1:42 Verify delivery
 
-Save this file as `threadify/jobs/refund_policy.job.ts`. The sample uses `ops` as the space ID and `refunds` as the page ID.
+### Ask Finance to review a policy edit
 
-```ts title="Record the event name" icon="code"
+A connector controls access to the page. The team subscribes to edits. The job’s `on` field selects which edits start a run, and `run(ctx)` defines the response.
+
+In `doc.page_updated:notion:ops:refunds`, the event is `doc.page_updated`, the provider is `notion`, the space ID is `ops` and the page ID is `refunds`. Use the last three parts again in `ctx.connectors.doc()` to read that page.
+
+Save this as `threadify/jobs/refund_policy.job.ts`. You can try the sample IDs in a dry run before connecting either service.
+
+```ts title="Read the policy and open a Jira review" icon="code"
 import { job } from "@threadify/jobs";
+
+type PageRead = { data?: { title?: string } };
 
 export default job("refund_policy", {
   on: ["doc.page_updated:notion:ops:refunds"],
   async run(ctx) {
-    return ctx.step("record_change", async () => ({
-      event: ctx.input.event,
-    }));
+    const policy = await ctx.step("policy_read", async () => {
+      const page = ctx.connectors.doc("notion:ops:refunds");
+      const res = await page.read<PageRead>();
+      if (!res.ok) throw new Error(`Read failed: ${res.status}`);
+      const pageData = res.data.data;
+      return { title: pageData?.title || page.pageId };
+    });
+
+    return ctx.step("review_opened", async () => {
+      const issue = await ctx.connectors<{ key: string }>("createIssue", {
+        project: "OPS",
+        summary: `Review changes to ${policy.title}`,
+      });
+      if (!issue.ok) throw new Error(`Jira returned ${issue.status}`);
+      return { issueKey: issue.data.key };
+    });
   },
 });
 ```
 
-[Sign in with the CLI](/cli#authenticate) and simulate a page update.
+The event tells you **when** the page changed. `page.read()` fetches the current page. The outer `res.data` holds the Docs response, whose `data` field holds the page. If the read fails, the job stops before contacting Jira. If Jira fails later, a retry of that run can reuse the title saved by `policy_read`.
 
-```sh title="Test the handler with sample input" icon="terminal"
+### Test the handler
+
+[Sign in with the CLI](/cli#authenticate) and simulate an update. The `--mock-fused` flag supplies a Jira response through the provider used in this example. The job calls [`ctx.connectors()`](/core-concepts/jobs/connectors).
+
+```sh title="Simulate a page update and issue creation" icon="terminal"
 threadify job test threadify/jobs/refund_policy.job.ts \
   --event doc.page_updated \
-  --input '{"event":"doc.page_updated"}'
+  --mock-fused '{"createIssue":{"status":201,"data":{"key":"OPS-87"}}}'
 ```
 
-Check for `record_change` and `event=doc.page_updated`. This tests the handler with the input you supplied.
+```text title="Expected steps" icon="terminal"
+1  policy_read    title=refunds
+2  review_opened  issueKey=OPS-87
+```
 
-To verify live delivery, replace both IDs with values from your connector. Select the approved page and **Page Updated** in **Connectors → Docs**, then save the team scope. [Publish the job](/core-concepts/hosted-jobs#test-and-ship-with-the-cli), edit the page and check **Jobs → refund_policy** for a new run.
+The simulated read has no title, so the first step uses the page ID. With a page titled `Refund policy`, the Jira summary would be `Review changes to Refund policy`. The CLI test exercises the handler without delivering a live event or opening a ticket.
 
-</Accordion>
+### Verify a live subscription
+
+1. Have an admin connect Notion under **Settings → Engine & AI → Connector providers → Fused** and add the page to the organisation’s allowlist. Check the [Fused App’s callable operations](/connectors/fused) for the Jira operation name, input fields and response key.
+2. Switch to the **Finance** team. In **Connectors → Docs**, select **Refund policy** and **Page Updated**, then choose **Save team scope**. If the page is missing, check the organisation’s allowlist.
+3. Replace `ops` and `refunds` in both `on` and `ctx.connectors.doc()` with your IDs. Set the Jira operation and test project. Publish to the team that saved the subscription.
+
+```sh title="Publish the event handler" icon="terminal"
+threadify job sync threadify/jobs/refund_policy.job.ts --publish
+```
+
+**A live edit can create a real ticket.** Edit the selected page, open **Jobs → refund_policy** and follow the returned key to Jira. Confirm the summary uses the page title.
+
+- **No run** — Check the published version, active team, event selection and both IDs.
+- **Failed run** — Open the failed step. Check page access for `policy_read`, or the Jira operation, permissions and project for `review_opened`.
+
+### Configure organisation and team access
 
 Code and Docs connectors use two-tier governance—an **organization-wide allowlist** configured by admins in Settings, and a **team-level scope** configured per team in **Connectors** (admins can switch between Organisation and individual teams with the sidebar Team Scope Switcher):
 

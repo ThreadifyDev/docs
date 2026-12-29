@@ -3,7 +3,7 @@ title: "Run a hosted job"
 description: "Open a Jira incident when a workspace fails to provision."
 ---
 
-A hosted job runs inside the Engine, even while your service is offline. This example takes a workspace ID and returns the new issue key.
+When workspace provisioning runs out of retries, a signup rule can pass the workspace ID to a hosted job. The job runs in the Engine, so it can open a Jira incident even if your service is offline.
 
 <video
   aria-label="Open a Jira ticket from a hosted job"
@@ -17,23 +17,34 @@ A hosted job runs inside the Engine, even while your service is offline. This ex
   <track kind="captions" src="/videos/jobs.vtt" srcLang="en" label="English" />
 </video>
 
+**In the video** · 0:00 Follow the signup rule · 0:35 Build the Jira request · 0:54 Test both responses · 1:22 Replay a saved step · 1:43 Publish
+
 ## Before you start
 
-[Sign in with the CLI](/cli#authenticate) for your test team. You can simulate the job before connecting Jira. For a live run, connect a [Fused App](/connectors/fused) and use its issue creation operation and project in the example.
+[Sign in with the CLI](/cli#authenticate) for your test team. The two tests below simulate Jira. For live calls, this example uses a [Fused App](/connectors/fused) with an operation called `createIssue` that takes `project` and `summary` and returns a `key`. Check **Callable Operations** for the name and fields your app exposes.
 
 ## Write a hosted job
 
-Save this as `threadify/jobs/open_incident.job.ts`. Wrap the external call in `ctx.step` so a retry can reuse its saved result.
+Suppose the last attempt to provision a workspace has failed. A [rule on the signup thread](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome) takes its `workspace_id` reference and passes it to the job.
 
-```ts title="Open one incident" icon="code"
+```ts title="Inside the rule for $job.workspace_provisioned.failed" icon="code"
+const workspaceId = ctx.thread.refs.workspace_id;
+if (!workspaceId) return ctx.violate("Missing workspace ID");
+ctx.triggerJob("open_incident", { workspaceId });
+```
+
+The first argument matches the name in `job("open_incident", …)`. The second becomes `ctx.input`. Save the job below as `threadify/jobs/open_incident.job.ts`. You can test it independently before enabling the rule.
+
+```ts title="Create an incident and return its key" icon="code"
 import { job } from "@threadify/jobs";
 
 export default job("open_incident", {
   async run(ctx) {
+    const { workspaceId } = ctx.input;
     return ctx.step("incident_opened", async () => {
-      const issue = await ctx.fused<{ key: string }>("createIssue", {
+      const issue = await ctx.connectors<{ key: string }>("createIssue", {
         project: "OPS",
-        summary: `Provisioning failed for workspace ${ctx.input.workspaceId}`,
+        summary: `Provisioning failed for workspace ${workspaceId}`,
       });
       if (!issue.ok) throw new Error(`Jira returned ${issue.status}`);
       return { issueKey: issue.data.key };
@@ -42,11 +53,19 @@ export default job("open_incident", {
 });
 ```
 
-Threadify supplies an idempotency key for the operation. Check that your provider [honors it](/core-concepts/jobs/durability#writing-safe-steps) in case a worker stops before saving the result.
+For `{"workspaceId":"acme"}`, support sees `Provisioning failed for workspace acme`. The step throws on a failed response so the Engine only saves a successful result.
 
 ## Test and ship with the CLI
 
-Simulate a successful response. Look for `incident_opened` and the issue key `OPS-42`. If you renamed the operation, use the same name in the mock.
+Start with an unavailable Jira service. The `--mock-fused` flag supplies the test response for the provider behind [`ctx.connectors()`](/core-concepts/jobs/connectors). Use the same operation name in the mock and in the code.
+
+```sh title="Simulate a Jira outage" icon="terminal"
+threadify job test threadify/jobs/open_incident.job.ts \
+  --input '{"workspaceId":"acme"}' \
+  --mock-fused '{"createIssue":{"status":503}}'
+```
+
+Expect `Jira returned 503` and no saved issue key. Now try a successful response with the same input.
 
 ```sh title="Simulate issue creation" icon="terminal"
 threadify job test threadify/jobs/open_incident.job.ts \
@@ -54,20 +73,35 @@ threadify job test threadify/jobs/open_incident.job.ts \
   --mock-fused '{"createIssue":{"status":201,"data":{"key":"OPS-42"}}}'
 ```
 
-Once you have configured a test project, publish the job. Running the live job creates a real issue.
+Look for `incident_opened  issueKey=OPS-42`. The key comes from the mock. Neither test creates a ticket.
 
-```sh title="Publish and run the job" icon="terminal"
+### What happens on a retry?
+
+The CLI commands are separate dry runs. In a single live run, the Engine can reuse a saved step result. In the video’s local replay test, the first Jira call fails, the second returns `OPS-42`, and replaying the same run returns that key without a third call.
+
+If Jira creates the issue and the worker stops **before** saving the result, a retry can send the request again. Check that your provider [honours the idempotency key](/core-concepts/jobs/durability#writing-safe-steps) that Threadify supplies.
+
+### Publish and verify
+
+Check the operation name, response fields and test project first. Publish under the same team as the rule.
+
+```sh title="Publish the job" icon="terminal"
 threadify job sync threadify/jobs/open_incident.job.ts --publish
+```
+
+You can now enable the rule, or run the job manually to check your connection. **The following command creates a real Jira issue.**
+
+```sh title="Run once against your test project" icon="terminal"
 threadify job run open_incident --input '{"workspaceId":"acme"}'
 ```
 
-Open **Jobs → open_incident**. Verify that the run completed and its issue key matches the new Jira issue.
+Open **Jobs → open_incident** and find the run with `workspaceId` set to `acme`. Compare its `issueKey` with the ticket in Jira.
 
 ## How a rule-triggered run works
 
-A [rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome) can call `ctx.triggerJob("open_incident", { workspaceId })` to start the same job. The Engine saves the trigger with the verdict. After the run finishes, rules on the original thread can handle `$job.open_incident.completed` or `$job.open_incident.failed`.
+The Engine saves the trigger with the rule’s verdict. Once the job finishes, rules on the original thread can handle `$job.open_incident.completed` or `$job.open_incident.failed`. A completion rule can read the key from `ctx.job.output.issueKey`.
 
-If the run is missing, [check the job name and registration](/core-concepts/jobs/troubleshooting).
+If the run is missing, [check the job name, published version and team](/core-concepts/jobs/troubleshooting).
 
 ## Subscribe directly to an event
 
