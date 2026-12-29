@@ -1,264 +1,82 @@
 ---
-title: Write and use a rulebook
-description: Write TypeScript rules for a process, test them on past threads, publish them, and see which rules run when.
+title: "Write your first rulebook"
+description: "Block a welcome email until the customer can sign in."
 ---
 
-A rulebook is a TypeScript file with the rules for one process, such as `customer-onboarding`. It lives in your repository, and the Engine runs it on every step.
+A `before` rule answers one question when your app calls `thread.can("welcome_sent")`. Has login setup succeeded on this thread?
 
-This one has a single rule: don't send the welcome email until the customer can log in.
+## Write and publish the rule
 
-```ts
-import { rulebook, buildRule } from "@threadify/rules";
+[Sign in with the CLI](/cli#authenticate) on the same test Engine and team as your [quickstart](/quickstart). Save this file in your project.
 
-export default rulebook("customer-onboarding", [
-  buildRule("Login before the welcome email", {
+```ts title="welcome-demo.rulebook.ts" icon="code"
+import { buildRule, rulebook } from "@threadify/rules";
+
+export default rulebook("welcome-demo", [
+  buildRule("Require login before welcome", {
     before: "welcome_sent",
     check({ thread, deny }) {
-      if (!thread.succeeded("sso_configured"))
-        deny("Set up login first");
+      if (!thread.succeeded("sso_configured")) deny("Set up login first");
     },
   }),
 ]);
 ```
 
-## Write, test and publish
-
-With the [CLI](/cli) installed:
-
-```sh
-threadify login --url https://threadify.example.com
-
-# Create threadify/rulebooks/customer-onboarding.rulebook.ts
-threadify rule init customer-onboarding
-
-# Try it on the last week of threads (chronological replay)
-threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --since 7d --min-threads 10 --strict
-
-# Make it live
-threadify rule sync ./threadify/rulebooks/customer-onboarding.rulebook.ts --publish
+```sh title="Publish the rulebook" icon="terminal"
+threadify rule sync ./welcome-demo.rulebook.ts --publish
 ```
 
-Then [attach it to a thread](/core-concepts/threads#attach-a-rulebook). Without `--publish`, `rule sync` uploads a draft. Commands to compare, pull, share and delete rulebooks are in the [CLI reference](/cli).
+## Test both outcomes
 
-`rule test` replays historical threads chronologically (`$thread.started` → timestamp-interleaved `before`, step, `after`, and `$job.*` events → terminal `$thread.*`, halting later events if a rule calls `closeThread`) and reports `matched`, `evaluated`, `incomplete`, `errored`, and `truncated` counts alongside `candidate` / `baseline` summaries, `newViolations`, `resolvedViolations`, and `missingEvidence` reasons (`profile_snapshot`, `before_decision`, `job_outcome`, `rule_decision`, `privacy_token`). Use `--min-threads N`, repeatable `--fail-on` thresholds (including `incomplete>0` and `errored>0`), and `--strict` (enforces `minThreads >= 1` and fails on `errored > 0`, `incomplete > 0`, or unsupported triggers) in CI to catch empty or incomplete replays.
+Reuse the [quickstart connection](/quickstart#record-two-steps). In `welcome.mjs` or `welcome.py`, replace the body of `try` and keep `finally`. In `main.go`, replace the lines from `key :=` through `fmt.Println(thread.ThreadID)` and keep the `check` helper.
 
-Once a rulebook is live, its **Results** tab in the dashboard (and GraphQL `rulebookResults.coverage` / MCP `get_rulebook_results`) shows live per-rule evaluation coverage across every declared trigger (plus synthetic `$maxDuration` and `superseded` imported rules), alongside `observationComplete`, `coverageStartedAt`, `longRunningThreads`, and timer/denial counters:
+<CodeGroup dropdown>
 
-- `INACTIVE_RULEBOOK` — rulebook version has no live traffic yet.
-- `UNEXERCISED` — rulebook has live threads, but this trigger has never matched.
-- `EVALUATED_OK` — rule ran on live traffic with no denials, violations, or errors.
-- `DENIED` / `VIOLATED` / `ERROR` — rule denied a `can()`, recorded a violation, or raised an evaluation error.
-- `PENDING_ONLY` — only armed `after` timers are pending so far (none fired yet).
-- `INCOMPLETE` — live threads are still running or observation data is incomplete.
-
-Use `options.summary` in your rulebook source (or `threadify rule summary <name>` / MCP `set_rulebook_summary`) to attach a lightweight process summary—requirements, rule translations, assumptions, and approved exceptions—shown in the dashboard's Process Summary card and used by AI assistants during audits. See [Process summary](/core-concepts/rulebook-rules#process-summary-optionssummary).
-
-<Note>
-  These commands also install types for autocomplete in your editor. Run `threadify rule setup` to refresh them.
-</Note>
-
-## Draft a rulebook from past threads
-
-If you already record a process without a rulebook, let Threadify write the first draft:
-
-1. In the dashboard, open **Rulebooks → Generate from threads**.
-2. Filter to the finished threads you want to learn from. You need at least 20 by default, and it reads up to 500, newest first.
-3. Confirm which paths are right. Threadify asks you about any it isn't sure of.
-4. Review the TypeScript draft, which can cover the starting step, step order, who reports each step, required details, completion and `after` timing. Each draft is compiled and backtested.
-5. Save it as a draft, then run `threadify rule pull` to bring it into your repository.
-
-Nothing goes live until you publish it. You can also ask [`threadify agent`](/cli#ai-agent-threadify-agent) or the dashboard's AI assistant to draft one.
-
-## A fuller example
-
-Save this as `threadify/rulebooks/production-changes.rulebook.ts`. It governs an AI release agent shipping to production:
-
-```ts
-import { rulebook, buildRule, threadify } from "@threadify/rules";
-
-export default rulebook(
-  "production-changes",
-  [
-    buildRule("Point the agent at approval", {
-      description: "After a deploy request, the next step should be an approved change.",
-      on: "deploy_requested",
-      check({ next }) {
-        next("change_approved", {
-          mode: threadify.GUIDED,
-          reason: "Production deploys need an approved change first.",
-        });
-      },
-    }),
-
-    buildRule("Approval names a change and a second person", {
-      description: "Every approval cites a change ticket, and the requester can't approve their own deploy.",
-      on: "change_approved",
-      severity: "critical",
-      check({ thread, step, violate }) {
-        if (!step) return;
-        const request = thread.step("deploy_requested");
-        if (!/^CHG-[0-9]+$/.test(String(step.context.ticket ?? ""))) {
-          violate("Approval must cite a change ticket (CHG-1234).");
-        } else if (request && step.context.approver === request.context.requestedBy) {
-          violate("The requester approved their own deploy.");
-        }
-      },
-    }),
-
-    buildRule("No production deploy without approval", {
-      description: "Answer can('prod:deploy') with a denial until the change is approved.",
-      before: "prod:deploy",
-      severity: "critical",
-      check({ thread, deny }) {
-        if (!thread.succeeded("change_approved")) {
-          deny("Get the change approved before deploying to production.");
-        }
-      },
-    }),
-
-    buildRule("Roll back a failed health check", {
-      description: "A failed health check is a violation and starts the rollback job.",
-      on: "health_check_failed",
-      severity: "critical",
-      check({ thread, violate, triggerStep }) {
-        violate("Health check failed after deploy.");
-        triggerStep("rollback_deploy", { release: thread.refs.release });
-      },
-    }),
-
-    buildRule("Close when healthy", {
-      on: "health_check_passed",
-      check({ closeThread }) {
-        closeThread("Deployed and healthy", { status: "completed" });
-      },
-    }),
-
-    buildRule("Escalate a stalled approval", {
-      description: "Page on-call if nobody approves within 4 hours.",
-      after: { step: "deploy_requested", wait: "4h" },
-      severity: "warning",
-      check({ thread, violate, triggerJob }) {
-        if (!thread.succeeded("change_approved")) {
-          violate("Release has waited 4 hours for approval.");
-          triggerJob("page_on_call", { release: thread.refs.release });
-        }
-      },
-    }),
-  ],
-  { maxDuration: "24h" }
-);
+```javascript title="Run a signup with welcome-demo"
+const thread = await conn.thread(`signup:${randomUUID()}`, { rulebook: "welcome-demo" });
+await thread.step("sso_configured", ctx => ctx.success("Login ready"));
+await thread.can("welcome_sent");
+await thread.step("welcome_sent", () => console.log("Email simulated"));
+await thread.complete("Onboarding finished");
 ```
 
-Register [`rollback_deploy` in your service](/core-concepts/jobs/durability#timeouts-retries-and-non-retryable-errors) (dispatched with `ctx.triggerStep`) and publish `page_on_call` as a [hosted job](/core-concepts/hosted-jobs) (dispatched with `ctx.triggerJob`) before using this example.
+```go title="Run a signup with welcome-demo"
+key := fmt.Sprintf("signup:%d", time.Now().UnixNano())
+thread, err := conn.Thread(ctx, key, threadify.ThreadOptions{Rulebook: "welcome-demo"})
+check(err)
 
-Inside a rule, `thread.step("deploy_requested")` reads the latest recorded request. In application code, [`thread.step(name, callback)`](/core-concepts/tracking-workflows) runs and records new work.
+check(thread.Step("sso_configured").Run(ctx, func(*threadify.StepContext) error {
+    return nil
+}))
+_, err = thread.Can(ctx, "welcome_sent", nil)
+check(err)
+check(thread.Step("welcome_sent").Run(ctx, func(*threadify.StepContext) error {
+    fmt.Println("Email simulated")
+    return nil
+}))
+_, err = thread.Complete(ctx, "Onboarding finished")
+check(err)
+```
 
-People are identified by context fields (`requestedBy`, `approver`) rather than `step.actor`, which is the API key that reported the step. Every trigger, context field and option is listed in the [rule reference](/core-concepts/rulebook-rules).
+```python title="Run a signup with welcome-demo"
+thread = await conn.thread(f"signup:{uuid4()}", {"rulebook": "welcome-demo"})
+async with thread.step("sso_configured") as step:
+    step.success("Login ready")
+await thread.can("welcome_sent")
+async with thread.step("welcome_sent"):
+    print("Email simulated")
+await thread.complete("Onboarding finished")
+```
+
+</CodeGroup>
+
+1. [Run the file](/quickstart#run-and-verify). After login succeeds, you should see `Email simulated`.
+2. Remove only the `sso_configured` step and run the file again. The new thread starts without login. Expect a denial with `Set up login first` and no email.
+
+<Warning>
+  Stop on any [permission error or timeout](/core-concepts/execution-waits#recovery). Send the email only after the check succeeds.
+</Warning>
 
 ## Which rules run when
 
-| Trigger | Runs when | What it can do |
-| --- | --- | --- |
-| `before` | Your code calls [`can`](/core-concepts/execution-waits) for a matching step (exact names or `*`/`?` globs) | `deny(msg)` blocks the step and records a coalesced denial; `next(steps, opts?)` guides the caller; `violate(...)` records a violation; `decide(...)` runs calibrated pre-flight judgment; reads [entity profile](/core-concepts/rulebook-rules#read-entity-profiles) metrics via `profiles` and cached repo/doc snapshots via `connectors.repo(...)` or `connectors.doc(...)` |
-| `on` (`$thread.started`) | The thread is created (or a rulebook is attached mid-flight) | `next(steps, { mode?, reason? })` sets expected step(s) (`threadify.GUIDED` or `threadify.STRICT`); `attachRulebook(name, { reason? })`; `violate(...)`; `decide(...)`; reads `profiles` and `connectors.repo(...)` / `connectors.doc(...)` |
-| `on` (step) | A matching step lands on the thread (exact name or `*`/`?` glob) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)`, plus `profiles` and `connectors.repo(...)` / `connectors.doc(...)` |
-| `after` | A delay (`100ms`–`7d`) passes after thread start (or attach) or a matching step, while the thread is active | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)`, plus `profiles` and `connectors.repo(...)` / `connectors.doc(...)` |
-| `on` (`$thread.*`) | The thread ends (`"$thread.completed"`, `"$thread.cancelled"`, `"$thread.closed"`, `"$thread.*"`) | `violate(msg, opts?)`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)`, plus `profiles` and `connectors.repo(...)` / `connectors.doc(...)` |
-| `on` (`$job.*`) | A [job](/core-concepts/jobs/overview) triggered on the thread finishes (`"$job.completed"`, `"$job.failed"`, `"$job.*"`, or scoped `"$job.<name>.completed"`, `"$job.<name>.failed"`, `"$job.<name>.*"`) | `violate(msg, opts?)`, `next(steps, opts?)`, `attachRulebook(name, { reason? })`, `closeThread(reason?, { status? })`, `decide(...)`, `triggerJob(name, input?)`, `triggerStep(name, input?)`, plus `profiles` and `connectors.repo(...)` / `connectors.doc(...)` |
-| `steps` (rulebook option) | Before any step enters the thread or runs `can` | Restricts allowed steps (`threadify.ALL`, `threadify.DECLARED`, or a glob list), drops noisy steps (`ignore` / `onUnknown: threadify.IGNORE`), or rejects unlisted steps (`onUnknown: threadify.DENY`) |
-| `maxDuration` (rulebook option) | The thread stays active longer than `100ms`–`7d` | The Engine records a timeout violation and closes the thread as `"closed"` |
-
-Three things follow from this table:
-
-- **Only `before` rules can stop a step.** `on` and `after` rules judge what already happened; they record violations, steer with `next`, close threads and trigger jobs. To stop a step, call `can` first.
-- **`can` runs `before` rules only,** after checking that the thread is active, that the step is allowed by `steps`, and that it satisfies any STRICT `next`. An earlier violation doesn't block `can` by itself. A `before` rule that should refuse after a violation has to check for it. See [What `can` checks](/core-concepts/execution-waits#what-can-checks).
-- **`waitFor` runs no rules.** It reads verdicts that `on` rules already recorded. See [Wait for what happened](/core-concepts/execution-waits#wait-for-what-happened-waitfor).
-
-## Combining deterministic rules, cached sources, and `ctx.decide`
-
-Keep structural, ordering, and threshold rules deterministic—and read team-managed repo configs or policy docs synchronously with `ctx.connectors.repo(...)` and `ctx.connectors.doc(...)`. Those handles read Engine-cached snapshots (`rulebook_source_snapshots`, pre-warmed on sync/publish and refreshed on `repo.push` and `doc.page_updated`) with zero live HTTP inside checks, so even `before` gates stay fast and repeatable.
-
-When a check requires judgment over unstructured text (such as whether a free-form refund justification matches a Notion runbook), use `ctx.decide` in `before` (`can()`), `on`, or `after` rules (up to 4 calls per rule; disallowed in hooks; live calls require `--with-agent` / `THREADIFY_WITH_AGENT=true`). In `before` gates, calling `ctx.decide` adds decision-model latency to `can()`, so short-circuit trivial cases with deterministic checks or `cache` first and choose `onUnavailable: "error"` (fail-closed) or `"uncertain"` explicitly. Handle `uncertain` results cleanly—for example by denying pre-flight or triggering a hosted review job—and keep `violate(...)` / `deny(...)` for confident failures. See [Cached sources and `ctx.decide`](/core-concepts/rulebook-rules#cached-sources-and-ctxdecide) for full signatures and examples.
-
-### Backtesting rules that use `ctx.decide`
-
-Every live `ctx.decide` call is recorded immutably in `thread_rule_decisions`. When you backtest a draft rulebook with `threadify rule test`, GraphQL `rulebookTest`, or [`backtest_rulebook_draft`](/core-concepts/mcp-integration#tools):
-
-- **0ms deterministic replay:** Whenever `(questionHash, inputHash)` matches a recorded decision, Threadify replays the saved answer at 0ms without calling the AI gateway—and automatically recalibrates outcomes if you tune thresholds or margins (for example, tightening `threshold: 0.70` to `0.85`).
-- **New or rewritten prompts:** Pass `--mock-decisions` / `mockDecisions` (keyed by decision `name`, rule name, `"decide"`, or question key) to simulate unrecorded questions deterministically, or `--redecide` / `redecide: true` to invoke the live decision model (capped at 25 calls per backtest). Unrecorded calls with neither option set are flagged under `missingEvidence: ["rule_decision"]` (and unreadable tokenized history is flagged under `missingEvidence: ["privacy_token"]`).
-
-## Use it on a thread
-
-Attach the published rulebook when you create the thread. Every service that resumes the thread by key inherits it.
-
-<CodeGroup>
-```javascript JavaScript
-const thread = await connection.thread('deploy:api-v2.4', {
-  label: 'Deploy api v2.4',
-  rulebook: 'production-changes',
-  refs: { release: 'api-v2.4' },
-});
-
-await thread.step('deploy_requested', ctx => {
-  ctx.addContext({ environment: 'production' });
-  ctx.success('Requested');
-  ctx.waitFor();
-});
-```
-```go Go
-thread, err := conn.Thread(ctx, "deploy:api-v2.4", threadify.ThreadOptions{
-    Label:    "Deploy api v2.4",
-    Rulebook: "production-changes",
-    Refs:     map[string]string{"release": "api-v2.4"},
-})
-if err != nil {
-    return err
-}
-
-err = thread.Step("deploy_requested").WithOptions(threadify.ReportOptions{WaitFor: true}).
-    Run(ctx, func(step *threadify.StepContext) error {
-        step.AddContext(map[string]any{"environment": "production"})
-        step.Success("Requested")
-        return nil
-    })
-if err != nil {
-    return err
-}
-```
-```python Python
-thread = await connection.thread("deploy:api-v2.4", {
-    "label": "Deploy api v2.4",
-    "rulebook": "production-changes",
-    "refs": {"release": "api-v2.4"},
-})
-
-async with thread.step("deploy_requested", wait_for=True) as ctx:
-    ctx.add_context({"environment": "production"})
-    ctx.success("Requested")
-```
-</CodeGroup>
-
-### Choose a version
-
-| `rulebook` value | Behavior |
-| --- | --- |
-| `'production-changes'` | Pins to the latest `live` version when the thread is created. |
-| `'production-changes:2'` | Pins to version `2`. |
-| Omitted on resume | Reuses the thread's stored rulebook version. |
-
-Active threads keep their pinned version after newer versions are published. Passing a different rulebook or version when resuming a thread via `connection.thread(key, { rulebook })` is rejected; to layer an additional rulebook (or promote an initially ungoverned thread) once runtime context such as region or tier is known, call [`thread.attachRulebook(...)` or `attachRulebook(...)` inside a rule](/core-concepts/threads#attach-a-rulebook-mid-flight).
-
-### When a step breaks a rule
-
-- **With synchronous validation:** The SDK call throws with the violation attached.
-- **Without synchronous validation:** The call returns as soon as the step is stored, and the step is flagged ([Recording is not the same as passing](/core-concepts/tracking-workflows#recording-is-not-the-same-as-passing)). Inspect it in the dashboard, [read its verdicts](/core-concepts/data-retrieval/getting-threads#verdicts), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated`.
-- **Ending the thread:** A thread with a rulebook ends when a rule calls `closeThread(...)`, `maxDuration` passes, or your code calls [`thread.complete()` / `thread.cancel()`](/core-concepts/ending-threads).
-
-## Versions, sharing and team ownership
-
-- **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote it to `testing` or `live` in **Rulebooks**, through the API, or with `--publish`). Active threads stay pinned to the version they started on.
-- **Shared rules:** Pass `{ imports: ["change-management", "security-baseline@3"] }` to `rulebook(...)` to reuse rules across processes, or attach a shared rulebook mid-flight via `attachRulebook(...)` / `POST /v1/threads/:id/rulebooks`. Cross-team imports and mid-flight attachments need the target rulebook to be shared (`teams`, or admin-only `engine`; the default is `private`). Sharing grants read-only access for imports, mid-flight attachment, and backtesting only: it never grants thread visibility back to the shared rulebook's owning team or changes who acts, and a shared rule's `ctx.triggerJob` / `ctx.triggerStep` calls for the owning team's jobs or app steps are skipped on importers' threads.
-- **Deprecation and unsharing:** Owners (or admins) can deprecate a rulebook (`threadify rule deprecate` or the dashboard) with a notice and optional date before unsharing. Unsharing, or narrowing sharing, blocks new threads and publishing for teams that lost access until they remove the import. Threads already running finish cleanly.
-- **Delete protection:** A rulebook (or version) can't be deleted while an active importer (`live`, `testing`, or `draft`) still imports it (`409 rulebook_has_importers`). Remove the imports first.
-- **Team scope:** Non-admins sync into their own team; admins default to **Default** unless they pass `--team <slug>`.
-- **Moving teams:** Threads inherit the starting service's team and (for same-team rulebooks) the primary rulebook's team; attaching another team's shared rulebook mid-flight does not add that team to thread visibility. Admins can reassign a rulebook with **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
+Use `before` to prevent an action. Use `on` to check a reported step or `after` to detect missing work. A recorded violation alone won’t stop the caller. To require a passing result, [wait for the verdict](/rulebooks/violations).

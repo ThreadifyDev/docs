@@ -1,26 +1,24 @@
 ---
-title: OpenTelemetry
-description: Turn the OpenTelemetry spans you choose into Threadify steps.
+title: "Send OpenTelemetry traces"
+description: "Install the bridge, select spans and confirm they reach the right thread."
 ---
 
-Already sending traces? `threadify-otel` turns the spans you choose into Threadify steps. It runs next to your services or behind an OpenTelemetry Collector. You choose what to drop, such as noise and personal data, before anything reaches your Engine.
-
-Report each operation once (either as a span through `threadify-otel` or as a direct SDK step, not both).
+Use `threadify-otel` to turn selected spans into Threadify steps. Run it next to your service or behind an OpenTelemetry Collector. If your SDK already records an operation, exclude its span to avoid duplicate steps.
 
 ## Install & quick start
 
-```sh
-# 1. Install (needs the Threadify CLI)
+[Install the CLI](/cli) and sign in to an Engine. Create the bridge configuration before starting it.
+
+```sh title="Install and initialize the bridge" icon="terminal"
 threadify otel install
-
-# 2. Create threadify-otel.toml
 threadify-otel init
+```
 
-# 3. Check the config and the connection to your Engine
-threadify-otel test --config threadify-otel.toml
+**Choose at least one span.** The bridge drops unselected spans. Set `threadify.step_name` on a span in code or [select operations in TOML](/otel/configuration). From the directory where you ran `init`, check the Engine connection and start the bridge.
 
-# 4. Start receiving traces
-threadify-otel start --config threadify-otel.toml
+```sh title="Test the connection and receive traces" icon="terminal"
+threadify-otel test
+threadify-otel start
 ```
 
 - **One file per service:** `threadify-otel init payments` creates one in `threadify/otel/`.
@@ -43,18 +41,29 @@ The API key only needs standard `thread.write` permission.
 
 `threadify-otel` accepts both **OTLP/gRPC** (`:4317`) and **OTLP/HTTP protobuf** (`:4318/v1/traces`, optional `gzip`):
 
-<CodeGroup>
-```sh OTLP/HTTP (env vars)
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="OTLP/HTTP (env vars)" icon="terminal">
+
+```sh
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT='http://127.0.0.1:4318/v1/traces'
 export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL='http/protobuf'
 ```
 
-```sh OTLP/gRPC (env vars)
+</Tab>
+
+<Tab title="OTLP/gRPC (env vars)" icon="terminal">
+
+```sh
 export OTEL_EXPORTER_OTLP_ENDPOINT='http://127.0.0.1:4317'
 export OTEL_EXPORTER_OTLP_PROTOCOL='grpc'
 ```
 
-```yaml OpenTelemetry Collector
+</Tab>
+
+<Tab title="OpenTelemetry Collector" icon="gear">
+
+```yaml
 exporters:
   otlp/threadify:
     endpoint: 127.0.0.1:4317
@@ -68,165 +77,43 @@ service:
       processors: [batch]
       exporters: [otlp/threadify]
 ```
-</CodeGroup>
 
-## TOML configuration (`threadify-otel.toml` & `threadify/otel/*.toml`)
+</Tab>
 
-`threadify-otel` is **default-deny**: nothing is forwarded to Threadify until you either tick it in `[[rows]]` (exact, trailing `*`, or `regex:<expr>`) or explicitly mark the span in code. Dropped spans are counted in memory (attribute **names** only, never values) so you can discover operations before capturing them.
+</Tabs>
 
-When running `threadify-otel` as a sidecar for a single service, set top-level `service = "..."` once in `threadify-otel.toml` so every `[[rows]]` entry inherits it automatically, and use top-level `exclude = [...]` to drop noisy or SDK-instrumented operations (overrides wildcard/regex `[[rows]]` and marked spans, while an exact `[[rows]]` entry still wins).
+## Mark spans in code
 
-When `--config` is omitted, `threadify-otel` loads `threadify-otel.toml` (and any `include` paths/globs) if present, or falls back to loading every `*.toml` file inside `threadify/otel/`. You can also point `--config` at a specific file or directory (`--config threadify/otel`).
+On an existing span, set the step name and a key shared by the spans in this run. Use the same key as your application if it also writes to the thread.
 
-```toml
-# threadify-otel.toml
-engine_url = "https://threadify.example.com"
-service = "provisioning"
-use_workflow_run_id = true
+<CodeGroup dropdown>
 
-# Optional correlation across all spans (including unticked parent spans)
-thread_key_attributes = ["order.id", "app.order_id"]
-thread_key_name = "order"
-
-# Optional opt-in correlation via the X-Threadify-Thread-Key HTTP header / gRPC metadata
-# (off by default — only use when each OTLP request belongs to a single session/run)
-# use_thread_key_header = true
-
-strip_attributes = [
-  "http.request.header.authorization",
-  "http.request.header.cookie",
-  "user.email",
-  "db.statement",
-]
-
-# Drop unwanted operations locally (exact, single trailing *, or regex:<expr>).
-# Overrides wildcard/regex [[rows]] and marked spans; an exact [[rows]] entry still wins.
-exclude = ["GET /health*", "execute_tool payment_status", "regex:^internal\\."]
-
-[listen]
-grpc = ":4317"
-http = ":4318"
-admin = "127.0.0.1:4319"
-
-# Quote dotted span attribute keys in TOML tables
-[refs]
-"customer.id" = "customer_id"
-
-# Rows inherit top-level `service` automatically (exact, trailing *, or regex:<expr>)
-[[rows]]
-operation = "POST /workspaces"
-ticked = true
-step_name = "workspace_provisioned"
-thread_key_attribute = "workspace.id"
-rulebook = "customer-onboarding"
-
-[[rows]]
-operation = "execute_tool *"
-ticked = true
-step_name = "tool_call"
-rulebook = "customer-onboarding"
-```
-
-Capture precedence (highest first):
-1. **Exact `[[rows]]` entry** (`ticked = true` captures; `ticked = false` drops) — always wins, even over `exclude` and code markers.
-2. **Top-level `exclude`** (service-scoped or global, merged with legacy `[advanced].exclude`) — drops matching spans even when matched by wildcard/regex `[[rows]]` or code markers.
-3. **Wildcard or regex `[[rows]]` entry** (evaluated in config order).
-4. **Code-marked spans** (`threadify.*` attributes).
-5. **Legacy `[advanced].include`** (kept for backwards compatibility).
-6. **Default-deny** — everything else is dropped locally.
-
-### Per-service TOML files (multi-service bridges)
-
-When one `threadify-otel` instance serves multiple services, omit top-level `service` from the root `threadify-otel.toml` (so its `strip_attributes`, `exclude`, `thread_key_attributes`, and `[refs]` act as global defaults), add `include = ["threadify/otel/*.toml"]`, and create one file per service under `threadify/otel/`. Setting `service = "..."` at the top of each service file scopes its rows, `thread_key_attributes`, `thread_key_name`, `strip_attributes`, `exclude`, and `[refs]` **only** to that service (merged with global defaults):
-
-```toml
-# threadify/otel/payments.toml
-service = "payments"
-thread_key_attributes = ["payment.order_id"]
-strip_attributes = ["card.last4"]
-exclude = ["GET /payments/health*"]
-
-[refs]
-"payment.id" = "payment_id"
-
-[[rows]]
-operation = "POST /refunds"
-ticked = true
-step_name = "issue_refund"
-thread_key_attribute = "order.id"
-rulebook = "refund_review"
-```
-
-Bridge-level fields (`[listen]`, `engine_url`, `api_key`, `use_workflow_run_id`, `use_thread_key_header`, `include`) belong only in the root `threadify-otel.toml`. Policy edits to `threadify-otel.toml` and included/folder TOML files hot-reload automatically within ~2 seconds of saving (sending `SIGHUP` also triggers an immediate reload) without dropping connections; restart only when changing `[listen]` ports or Engine credentials.
-
-### Inspecting discovered operations
-
-While `threadify-otel` is running, inspect its loopback admin API (`127.0.0.1:4319`) via `threadify-otel` (pass `--admin-url` if you bound `[listen].admin` to a different address):
-
-```sh
-# Check health, Engine gRPC connection status, and span counters
-threadify-otel status
-
-# List operations observed in the last 24h (with seen attribute names and capture status)
-threadify-otel operations
-threadify-otel operations --json
-threadify-otel status --admin-url http://127.0.0.1:4319
-```
-
-HTTP responses from `/v1/traces` also include an `X-Threadify-Filtered-Spans` header reporting how many spans in the request were dropped locally.
-
-## Span attributes
-
-`threadify-otel` reads these resource or span attributes; all remaining attributes (after `strip_attributes`) are forwarded as step context, with `threadify.context.*` taking precedence:
-
-| Attribute | Purpose |
-| --- | --- |
-| `threadify.thread_token` | Signed invitation token to join another team's or partner's thread (marks spans on span or resource) |
-| `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`; marks spans on span or resource) |
-| `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped; marks spans on span or resource) |
-| `threadify.rulebook` | Rulebook to enforce (`name` or `name:version`) on thread start |
-| `threadify.step_name` | Step name for the span; on the span itself it also marks the span so it is captured without a `[[rows]]` rule |
-| `threadify.label` | Human-readable thread label (defaults to root span name) |
-| `threadify.role` | Label for the party reporting the step |
-| `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
-| `threadify.tags` | String or string array of thread tags |
-| `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
-| `threadify.context.<key>` | Sets explicit step context (e.g. `threadify.context.region`) |
-| `threadify.invocation_id` | Links the span to a [`can` reservation](/core-concepts/execution-waits) |
-| `threadify.run.complete` | Set to `true` on the final span to complete a multi-trace keyed run |
-
-### Mark spans in code
-
-Using your standard OpenTelemetry SDK, set `threadify.step_name` (and optionally `threadify.thread_key`, `threadify.ref.*`, or `threadify.context.*`) directly on a span—or set `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token` on the OpenTelemetry Resource (for example via `OTEL_RESOURCE_ATTRIBUTES`). Span-level `threadify.step_name`, `threadify.thread_key`, `threadify.thread_id`, `threadify.thread_token`, or `threadify.rulebook`, as well as resource-level `threadify.thread_key`, `threadify.thread_id`, or `threadify.thread_token`, marks the span for capture even without a matching `[[rows]]` entry in `threadify-otel.toml` (unless suppressed by an exact `ticked = false` rule or top-level `exclude`).
-
-<CodeGroup>
-```javascript JavaScript
+```javascript title="Mark a span for capture"
 span.setAttributes({
   'threadify.step_name': 'workspace_provisioned',
   'threadify.thread_key': `workspace:${workspaceId}`,
-  'threadify.ref.crm_account_id': crmAccountId,
-  'threadify.context.seats': 40,
 });
 ```
 
-```go Go
+```go title="Mark a span for capture"
 span.SetAttributes(
 	attribute.String("threadify.step_name", "workspace_provisioned"),
 	attribute.String("threadify.thread_key", "workspace:"+workspaceID),
-	attribute.String("threadify.ref.crm_account_id", crmAccountID),
-	attribute.Int("threadify.context.seats", 40),
 )
 ```
 
-```python Python
+```python title="Mark a span for capture"
 span.set_attributes({
     "threadify.step_name": "workspace_provisioned",
     "threadify.thread_key": f"workspace:{workspace_id}",
-    "threadify.ref.crm_account_id": crm_account_id,
-    "threadify.context.seats": 40,
 })
 ```
+
 </CodeGroup>
+
+For extra data, set `threadify.ref.*` or `threadify.context.*` attributes. A span with a step name, rulebook, thread key, ID or token is eligible for capture even without a TOML row. You can also set a shared key, ID or token on the OpenTelemetry Resource. Check the [capture order](/otel/configuration#capture-order) for exclusions.
+
+<Accordion title="How spans map to Threadify" icon="table" defaultOpen>
 
 | OpenTelemetry | Threadify |
 | --- | --- |
@@ -235,6 +122,21 @@ span.set_attributes({
 | Span event | [Sub-step](/core-concepts/tracking-workflows#sub-steps) |
 | Status `OK` or `UNSET` | `success` |
 | Status `ERROR` | `error`, the same as an exception in the SDKs |
+
+</Accordion>
+
+## Verify delivery
+
+Run the operation in your app, then use a second terminal to check that the Engine is connected and the operation is marked for capture.
+
+```sh title="Check the bridge and observed operations" icon="terminal"
+threadify-otel status
+threadify-otel operations
+```
+
+Open **Threads** and look for `workspace_provisioned`. For [missing spans](/troubleshooting#missing-opentelemetry-spans), check the `X-Threadify-Filtered-Spans` header on HTTP responses from `/v1/traces`.
+
+The commands use `127.0.0.1:4319` by default. Pass `--admin-url` if you changed the admin address. Add `--json` to `operations` for a machine-readable list of operations seen in the last 24 hours.
 
 ## Thread identity and completion
 

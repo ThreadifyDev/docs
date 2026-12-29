@@ -1,0 +1,54 @@
+---
+title: "Pass context to a job"
+description: "Send a workspace ID from a rule to a hosted job and check the result."
+---
+
+Pass the values the job needs as the second argument to `ctx.triggerJob`. The job reads that [JSON object](/core-concepts/jobs/limits#data-in-data-out-json-only) from `ctx.input`. Use `ctx.thread` to inspect the triggering thread’s references and earlier steps.
+
+## Send the workspace ID
+
+Start with the [open_incident job](/core-concepts/hosted-jobs) and a thread with a `workspace_id` [reference](/core-concepts/threads#references). In the [failed retry rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome), pass just the ID.
+
+```ts title="Inside the rule’s check(ctx)" icon="code"
+const workspaceId = ctx.thread.refs.workspace_id;
+if (!workspaceId) return ctx.violate("Missing workspace ID");
+ctx.triggerJob("open_incident", { workspaceId });
+```
+
+If the reference is missing, the rule records a violation and skips the job.
+
+## Read the input
+
+Inside `run(ctx)` in `open_incident.job.ts`, build the summary for `createIssue` from the supplied ID.
+
+```ts title="Inside the job’s run(ctx)" icon="code"
+const summary = `Provisioning failed for workspace ${ctx.input.workspaceId}`;
+```
+
+With `{"workspaceId":"acme"}`, the summary becomes `Provisioning failed for workspace acme`. Passing the ID explicitly also works on a manual run with no triggering thread. The [run context reference](/core-concepts/jobs/ctx-reference#shared-javascript-run-context) covers event and schedule inputs.
+
+## Verify the result
+
+[Simulate issue creation](/core-concepts/hosted-jobs#test-and-ship-with-the-cli) with `acme`. Find `incident_opened` in the planned steps and check that `issueKey` is `OPS-42`. The mock creates no Jira issue.
+
+When a rule triggers the live job, `$job.open_incident.completed` receives the original input in `ctx.job.input` and the returned issue key in `ctx.job.output`.
+
+## Give an agent a profile
+
+For an [agent job](/core-concepts/jobs/agent), use `.context()` to specify what the agent can read. Use [instructions](/core-concepts/jobs/instructions) to tell it what to do with that evidence.
+
+After publishing the [agents profile](/entity-profiles/defining-profiles), use this in a separate agent job’s `run(ctx)`. It requests one section for `release-bot` over seven days.
+
+```ts title="Read release-bot’s deployment count" icon="code"
+const deployments = ctx.profile("agents", {
+  refValue: "release-bot",
+  sections: ["deployments"],
+  range: "7d",
+});
+const result = await ctx.agent
+  .context(deployments)
+  .run("Report the number of successful production deployments in the supplied profile.");
+return { summary: result.summary };
+```
+
+Compare the summary with `total_production_deploys` for the same period. If the triggering thread already has `agent_id`, omit `refValue` to use that reference.

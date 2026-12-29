@@ -1,0 +1,136 @@
+---
+title: "Attach a rulebook"
+description: "Pin a rulebook when a thread starts or add a policy to an active thread."
+---
+
+[Publish a rulebook](/core-concepts/creating-rulebooks), then give its name to the [SDK connection](/core-concepts/connection) when you create the thread. This example assumes a published `customer-onboarding` rulebook. Choose a fresh thread key if you already tried the [thread creation example](/core-concepts/threads#create-or-resume-a-thread).
+
+<CodeGroup dropdown>
+
+```javascript title="Start a thread with a rulebook"
+const thread = await conn.thread('workspace:acme:onboarding-2', {
+  rulebook: 'customer-onboarding',
+});
+```
+
+```go title="Start a thread with a rulebook"
+thread, err := conn.Thread(ctx, "workspace:acme:onboarding-2", threadify.ThreadOptions{
+    Rulebook: "customer-onboarding",
+})
+if err != nil {
+    return err
+}
+```
+
+```python title="Start a thread with a rulebook"
+thread = await conn.thread("workspace:acme:onboarding-2", {"rulebook": "customer-onboarding"})
+```
+
+</CodeGroup>
+
+<Accordion title="Rulebook version formats" icon="table" defaultOpen>
+
+| `rulebook` value | Version the thread follows |
+| --- | --- |
+| `'customer-onboarding'` | The latest `live` version when the thread is created, pinned for the thread's life |
+| `'customer-onboarding:2'` | Version `2` |
+
+</Accordion>
+
+Other services can [resume by key](/core-concepts/threads#create-or-resume-a-thread) to inherit the original rulebook. A conflicting `rulebook` option fails. Use [mid-flight attachment](#attach-a-rulebook-mid-flight) to add another rulebook.
+
+To choose a rulebook when recording [one step by key](/core-concepts/threads#record-one-step-by-key), set `rulebook` in the thread defaults. The CLI uses `threadify threads resolve --rulebook`. OpenTelemetry spans use [`threadify.rulebook`](/opentelemetry).
+
+To stop an action, [call `can`](/core-concepts/execution-waits) first. To act on the result of a reported step, [wait for its verdict](/core-concepts/wait-for) or [subscribe to `rule.violated`](/core-concepts/notifications/subscribing).
+
+## Attach a rulebook mid-flight
+
+If a billing address shows that EU rules apply, attach `eu-gdpr` to the active thread. This works even if the thread started without a rulebook. You need `thread.write` and access to a published rulebook owned by or shared with your team. Attaching a shared rulebook keeps the thread private to your team.
+
+<CodeGroup dropdown>
+
+```javascript title="Attach a regional policy"
+await thread.attachRulebook('eu-gdpr', {
+  reason: 'Billing address country is DE',
+});
+```
+
+```go title="Attach a regional policy"
+if _, err := thread.AttachRulebook(ctx, "eu-gdpr", "Billing address country is DE"); err != nil {
+    return err
+}
+```
+
+```python title="Attach a regional policy"
+await thread.attach_rulebook("eu-gdpr", reason="Billing address country is DE")
+```
+
+</CodeGroup>
+
+To attach the policy automatically, add this rule to your existing rulebook. It runs when the service reports a German billing address.
+
+```ts title="Attach the policy from a rule" icon="code"
+buildRule('Attach EU GDPR rules for German billing addresses', {
+  on: 'billing_address_captured',
+  check({ step, attachRulebook }) {
+    if (step?.context.country === 'DE') {
+      attachRulebook('eu-gdpr', { reason: 'Billing country is DE' });
+    }
+  },
+});
+```
+
+You can also attach the rulebook from the CLI or REST API.
+
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="CLI" icon="terminal">
+
+```sh
+threadify threads attach-rulebook --id THREAD_ID --rulebook eu-gdpr --reason "Billing address country is DE"
+```
+
+</Tab>
+
+<Tab title="REST" icon="cloud">
+
+```bash
+curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/rulebooks \
+  -H "X-API-Key: $THREADIFY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"rulebook":"eu-gdpr","reason":"Billing address country is DE"}'
+```
+
+</Tab>
+
+</Tabs>
+
+## Check the attachment
+
+The SDK returns `alreadyAttached`, `attachment` and `attachedRulebooks` and updates the thread handle. Look for `attachedRulebooks` in JavaScript, `AttachedRulebooks` in Go or `attached_rulebooks` in Python.
+
+Open the thread timeline or run `threadify threads get --id THREAD_ID`. A new attachment shows `stage: "midflight"`, the step and index, who attached it and why. Initial rulebooks show `stage: "start"`. MCP `threads` and GraphQL `thread.rulebooks` and `threadComparisonFlow.rulebooks` expose the same information.
+
+## Which rules apply
+
+- The new rules can read earlier steps. They judge future checks, steps, job and thread events and timers. An `on` rule that attaches a rulebook also starts matching `after` timers for that step.
+- The first attachment sets the thread's `maxDuration` timer. Later attachments leave that timer alone. A rule can attach up to 16 rulebooks per evaluation.
+- Step triggers across root rulebooks contribute to [allowed steps](/rulebooks/step-scope). Explicit `steps.ignore` wins. Independent `steps.allow` lists still apply per root.
+- A `rulebookName` filter matches any attachment. Coverage, `rulebookResults` and `thread.children(rulebook)` use the primary rulebook. Secondary rules appear under its coverage with `superseded: true`.
+
+## Version and conflict handling
+
+An attachment is permanent. Use `eu-gdpr` for the current live version or `eu-gdpr:2` or `eu-gdpr@2` to pin version 2.
+
+<Accordion title="Attachment results and conflicts" icon="table" defaultOpen>
+
+| Result | Meaning |
+| --- | --- |
+| `alreadyAttached: true` | A compatible version is already attached. No change is needed. |
+| `409 attach_conflict` | The thread has a different version. |
+| `409 hook_conflict` | One rulebook’s `beforeStore` hook drops a field another rulebook reads. Check both directions. |
+| `409` or `404` | Check whether the thread has completed or been deleted. |
+
+</Accordion>
+
+[Manage published versions and team access](/rulebooks/versions).

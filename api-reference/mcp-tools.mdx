@@ -1,0 +1,176 @@
+---
+title: "MCP tools and permissions"
+description: "Find the tool, input fields, result and access needed for a Threadify MCP request."
+---
+
+[Connect an MCP client](/core-concepts/mcp-integration) using the identity that should run the request. Use `threads` for recent activity, `get_rulebook_results` for coverage and `list_job_runs` for background work.
+
+19 tools are read-only (`readOnlyHint: true`) and 3 are write tools (`set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft`, which only saves unpublished drafts and rejects autonomous job callers):
+
+## Thread investigations
+
+### `threads`
+
+One thread's metadata, attached `rulebooks` with stage attribution (`stage`, `attachedAtStep`, `attachedAtStepIndex`, `attachedBy`, `reason`), `refs`, `steps` (with up to 20 `history` entries, `actor`, `actorService`, `latestContext`), and `notifications`; or matching thread summaries (including `rulebooks`) and `totalCount`.
+
+- **Inputs** — `id` (optional UUID) to inspect one thread; or omit `id` to search with `rulebookName` (matches both primary and mid-flight attached rulebooks), `rulebookVersion`, `status` (`ACTIVE` \| `COMPLETED` \| `FAILED`), `actor`, `tags`, `refs`, `hasViolations`, `startedAfter`, `startedBefore`, `completedAfter`, `completedBefore`, `order` (`newest` \| `oldest`), `limit` (default `50` newest / `1` oldest, max `100`), `offset`
+- **Access** — Thread read access (team-scoped)
+
+### `get_rulebook_violations`
+
+Violation records (`threadId`, `stepName`, `source`, `notificationType`, `severity`, `message`, `details`, `timestamp`).
+
+- **Inputs** — `rulebookName`, `refKey`, `refValue`, `severity` (`critical` \| `warning` \| `info`), `startedAfter`, `startedBefore`, `limit` (default `50`, max `100`)
+- **Access** — Thread read access (team-scoped)
+
+### `compare_thread_cohorts`
+
+Full-population SQL cohort aggregation, finished-cohort step shares, overdue active counts, bounded evidence thread IDs, period/version deltas, and uncertainty notes.
+
+- **Inputs** — `rulebook`, `version`, `groupByRef`, `refs`, `since`, `until`, `compareSince`, `compareUntil`, `compareVersion`, `overdueAfterHours`, `maxGroups`, `examplesPerGroup` (default `5`, max `10`)
+- **Access** — `rulebook.read.*`
+
+### `entity_profiles`
+
+Profile types, entity list and `totalCount`, or evaluated sectioned entity profile data.
+
+- **Inputs** — Omit `type`/`slug` to list profile types; pass `type` (or `slug`) alone to list/search entities (`search`, `limit`, `offset`); pass `type`/`slug` + `refKey` (optional `sections`, `range`: `7d` \| `30d` \| `90d` \| `all`, default `30d`) to read one entity. Also enabled read-only for headless `ctx.agent` jobs
+- **Access** — `entity_profile_type.read`
+
+### `query`
+
+Raw JSON result of any read-only [GraphQL](/api-reference/overview) query (rejects mutations and `rawContext` so `$tok:v1:` tokens stay sealed on MCP egress).
+
+- **Inputs** — `query` (required), `variables`
+- **Access** — Enforced per GraphQL resolver
+
+
+## Rulebooks and context
+
+### `rulebooks`
+
+Rulebook metadata, full TypeScript `source`, parsed `rules`, `imports`, `processSummary`, and `reach`; or list and `totalCount`.
+
+- **Inputs** — `id` (optional UUID) and optional `version` (positive int) to read one rulebook; or omit `id` to list/search with `search`, `limit` (default `20`, max `100`), `offset`
+- **Access** — `rulebook.read.*`
+
+### `get_rulebook_results`
+
+Thread outcome counts, live per-rule evaluation coverage (`INACTIVE_RULEBOOK`, `UNEXERCISED`, `EVALUATED_OK`, `DENIED`, `VIOLATED`, `ERROR`, `PENDING_ONLY`, `INCOMPLETE`), top broken rules, and recent violations.
+
+- **Inputs** — `name` (required), `version` (optional), `days` (optional)
+- **Access** — `rulebook.read.*`
+
+### `get_rulebook_paths`
+
+Distinct execution paths across finished threads with step frequencies, live-rulebook breaks, warnings, and example thread IDs.
+
+- **Inputs** — `selectors` (required), `thresholds` (optional)
+- **Access** — `rulebook.read.*`
+
+### `backtest_rulebook_draft`
+
+Stateless chronological replay returning matched/evaluated/incomplete/errored counts, new/resolved violations, and bounded thread examples. Replays recorded `thread_rule_decisions` at 0ms when `(questionHash, inputHash)` matches (including automatic threshold recalibration), accepts `mockDecisions` overrides, or runs bounded live `redecide: true` (capped at 25 calls per backtest; unrecorded unmocked calls report `missingEvidence: ["rule_decision"]`).
+
+- **Inputs** — `source` or `compiled`, `selectors`, `comparisonSelectors`, `overrides`, `againstVersion`, `privateKeys`, `mockDecisions`, `redecide`
+- **Access** — `rulebook.read.*`
+
+### `get_process_context`
+
+Linked docs, repo paths, profiles, jobs, Fused services, webhooks, reverse impact (`impactedRulebooks`, `impactedJobs`), and team knowledge summaries (`data.knowledge.items`).
+
+- **Inputs** — `rulebook`, or `targetType` + `targetId`; optional `relationship`, `includeDrafts`, `includeDismissed`
+- **Access** — `rulebook.read.*`
+
+
+## Jobs and integrations
+
+### `repo`
+
+Read-only connected Git repo inspection respecting allowlists and job `.repo(...)` scopes (capped at 200 lines).
+
+- **Inputs** — `action` (`list` \| `branches` \| `tree` \| `read_file` \| `search` \| `commits` \| `diff`), `provider`, `repo`, `branch`, `ref`, `path`, `startLine`, `endLine`, `maxLines`, `query`, `base`, `head`, `limit`
+- **Access** — `rulebook.read.*` or `fused_connector.read`
+
+### `docs`
+
+Read-only connected docs inspection (Notion, Confluence, Google Docs) respecting allowlists and job `.doc(...)` scopes.
+
+- **Inputs** — `action` (`list` \| `spaces` \| `pages` \| `read_page` \| `search` \| `revisions`), `provider`, `spaceId`, `pageId`, `query`, `search`, `startLine`, `endLine`, `maxLines`, `limit`
+- **Access** — `rulebook.read.*` or `fused_connector.read`
+
+### `fused_operations`
+
+Cached Fused operation names/input fields for `ctx.fused` and inbound event keys for `on`.
+
+- **Inputs** — Optional `search`, `limit`, `offset`
+- **Access** — `fused_connector.read`
+
+### `jobs`
+
+Hosted `@threadify/jobs` TypeScript source, triggers, steps, and git commit; or list of hosted and app jobs.
+
+- **Inputs** — `name` (optional), `version`, `status` (`live` \| `latest`); or omit `name` to list (`kind`, `search`, `limit`, `offset`)
+- **Access** — `rulebook.read.*`
+
+### `list_job_runs`
+
+Recent job runs and checkpointed step outcomes.
+
+- **Inputs** — `job`, `threadId`, `status`, `search`, `limit` (max `50`), `offset`
+- **Access** — `rulebook.read.*`
+
+### `get_flow_graph`
+
+End-to-end workflow graph (events, steps, rules, jobs) with missing/unpublished/cycle warnings.
+
+- **Inputs** — `rulebook` (optional), `includeDrafts` (optional)
+- **Access** — `rulebook.read.*`
+
+### `test_job_draft`
+
+In-memory QuickJS dry-run simulating outbound, `ctx.decide`, and `ctx.agent` calls (no live requests or writes), returning declared steps, recorded step results, `decisionCalls`, `resolvedSources`, `agentCalls`, and planned connector/HTTP calls.
+
+- **Inputs** — `source` or `compiled`, `input`, `threadId`, `rulebook`, `rule`, `triggerType`, `stepName`, `mockHttp`, `mockFused`, `mockNango`, `mockDecisions`
+- **Access** — `rulebook.read.*`
+
+
+## Skills
+
+### `skill_overview`
+
+Table of contents for the Threadify Agent Skills catalog with one-sentence summaries and section IDs with sizes.
+
+- **Inputs** — `topic` (optional skill name: `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, `repo-inspection`)
+- **Access** — Authenticated MCP session (unmetered)
+
+### `search_skill`
+
+Complete skill sections matching keywords or regex (up to 3 sections and 8,000 characters, listing remaining match IDs), or one section by ID.
+
+- **Inputs** — `query`, `topic`, `regex`, or `section`
+- **Access** — Authenticated MCP session (unmetered)
+
+
+## Write tools
+
+### `set_rulebook_summary`
+
+Saved lightweight process summary without bumping the rulebook version (`readOnlyHint: false`, `idempotentHint: true`).
+
+- **Inputs** — `name` (required), `summary`, `sourceLabel`, `translations`, `assumptions`, `exceptions`
+- **Access** — `rulebook.update.*`
+
+### `remember_process_knowledge`
+
+Derives and saves a refreshable team knowledge summary (`readOnlyHint: false`, `idempotentHint: true`).
+
+- **Inputs** — `kind` (`documentation` \| `repository` \| `discovery`), `question`, `sources` (up to 4)
+- **Access** — `rulebook.read.*` + `rulebook.update.*`
+
+### `create_job_draft`
+
+Compiles and saves a job strictly as an unpublished draft (`readOnlyHint: false`; blocked for autonomous job callers).
+
+- **Inputs** — `source` (`@threadify/jobs` TypeScript), optional `team`, `baseVersion`
+- **Access** — `rulebook.update.*`

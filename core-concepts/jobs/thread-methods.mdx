@@ -1,0 +1,21 @@
+---
+title: "Thread methods in hosted jobs"
+description: "Find, create, update, link and close threads from a job."
+---
+
+A rule-triggered job has a thread target. An inbound event may provide only a read-only snapshot. For a schedule or webhook, find the active thread by reference or start one with a stable key. Pass the target ID to `ctx.recordStep` when the job has no writable target.
+
+<Accordion title="Job thread methods and signatures" icon="table" defaultOpen>
+
+| Helper | Signature | Details |
+| --- | --- | --- |
+| `ctx.findThread` | `({ ref, value }) => Promise<JobFindThreadResult \| null>` | Looks up the most recent **active** thread in the same company and team by business ref (`ref` and `value`; completed/closed/cancelled threads are not matched). May be called directly in `run(ctx)` or inside `ctx.step`. |
+| `ctx.startThread` | `(opts?) => Promise<JobStartThreadResult>` | Starts (or joins by `threadKey`) a thread from a hosted job (`threadKey`, `rulebook`, `label`, `refs`, `tags`). Reserved prefixes (`threadify.*`, `linkedThread:*`) are rejected in `refs`; use `ctx.linkThread` to link threads. |
+| `ctx.recordStep` | `(stepName, opts?) => Promise<JobRecordStepResult>` | Records a step on an active thread (`opts.threadId` defaults to the job's active thread from rule dispatch or `ctx.startThread(...)`—on event-triggered jobs where `ctx.thread` is a read-only snapshot, pass `opts.threadId` explicitly; also accepts `status`, `context`, `refs`, `idempotencyKey`). |
+| `ctx.attachRulebook` | `(threadId, rulebook, opts?) => Promise<JobAttachRulebookResult>` | Attaches a published rulebook (`"name"`, `"name:version"`, or `"name@version"`) mid-flight to an active thread (`opts.reason` records why it was attached). |
+| `ctx.closeThread` | `(threadId, opts?) => Promise<JobCloseThreadResult>` | Closes an active thread (`status`: `"completed"` \| `"cancelled"`, optional `reason`). |
+| `ctx.linkThread` | `(targetThreadId, opts?) => Promise<JobLinkThreadResult>` | Links an active source thread (`opts.threadId`, defaulting to `ctx.thread.id`) to another thread (`targetThreadId`, which may be active or closed) via `linkedThread:<relationship>` (default `"parent"`). Enforces company and team scope on both threads and rejects self-links. See [Linked threads](/core-concepts/data-retrieval/thread-chains). |
+
+</Accordion>
+
+Use [linked threads](/core-concepts/data-retrieval/thread-chains) to connect follow-up work to a closed thread. Check [the recorded steps](/core-concepts/data-retrieval/getting-threads#steps) on the target after the run.

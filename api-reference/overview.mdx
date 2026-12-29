@@ -5,23 +5,39 @@ description: Quick reference for the Engine GraphQL endpoint, top-level queries,
 
 Every Engine serves a GraphQL API at `POST /graphql` (authenticated via `X-API-Key`) used by the SDK read methods, [CLI](/cli), and [MCP server](/core-concepts/mcp-integration).
 
-<CodeGroup>
-```bash Query (curl)
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="Query (curl)" icon="terminal">
+
+```bash
 curl https://threadify.example.com/graphql \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"{ thread(id: \"THREAD_ID\") { id status rulebookName rulebooks { rulebookName rulebookVersion stage attachedAtStep } hashChainVerified } }"}'
 ```
-```bash Introspect schema (curl)
+
+</Tab>
+
+<Tab title="Introspect schema (curl)" icon="terminal">
+
+```bash
 curl https://threadify.example.com/graphql \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"{ __schema { queryType { fields { name description } } } }"}'
 ```
-```sh Query (CLI)
+
+</Tab>
+
+<Tab title="Query (CLI)" icon="terminal">
+
+```sh
 threadify graphql --file query.graphql --variables '{"id":"THREAD_ID"}'
 ```
-</CodeGroup>
+
+</Tab>
+
+</Tabs>
 
 - **Full schema:** [threadify-go/internal/graphql/schema.graphql](https://github.com/ThreadifyDev/engine/blob/main/threadify-go/internal/graphql/schema.graphql)
 - **Live exploration:** Interactive playground at `/graphql/playground`, full introspection on `/graphql`, and `graphql://schema` via [MCP](/core-concepts/mcp-integration).
@@ -32,17 +48,21 @@ GraphQL reads archived history, which can trail live writes by a few seconds. To
 
 ## Top-level queries
 
+<Accordion title="GraphQL queries by topic" icon="table" defaultOpen>
+
 | Area | Queries | Guide |
 | --- | --- | --- |
 | Threads & chains | `thread`, `threads` (supports `hasViolations`), `threadsByRulebook`, `threadsByRef`, `threadChain` | [Find threads](/core-concepts/data-retrieval/getting-threads) |
 | Steps & validation | `stepHistory`, `validationResults`, `rulebookViolations` | [Read steps](/core-concepts/data-retrieval/getting-threads#steps) |
 | Rulebooks & context | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookSharingImpact`, `rulebookResults` (includes `coverage`), `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `processContext`, `rulesSdk` | [Write a rulebook](/core-concepts/creating-rulebooks) |
-| Hosted jobs & flows | `jobs`, `job`, `jobVersions`, `jobEvents`, `jobRuns`, `jobRunsPage`, `jobFlowGraph`, `threadComparisonFlow`, `jobsSdk` | [Hosted jobs](/core-concepts/hosted-jobs) |
+| Hosted jobs & flows | `jobs`, `job`, `jobVersions`, `jobEvents`, `jobRuns`, `jobRunsPage`, `jobFlowGraph`, `threadComparisonFlow`, `jobsSdk` | [Jobs API](/api-reference/jobs) |
 | Approvals & proposals | `proposals` | [Agent jobs & approvals](/approvals) |
 | Entity profiles | `entityProfile`, `entityProfilesByType`, `entityProfileHistory`, `entityProfileTypes`, `profileData`, `profileDefinitions`, `profileDefinition`, `profileVersions`, `profileTest`, `profileValues`, `profilesSdk` | [Query profiles](/entity-profiles/queries) |
 | Connectors | `fusedConnector`, `nangoConnector`, `fusedOpenApi`, `fusedEventMappings`, `fusedApps`, `fusedAppVersions`, `codeConnector`, `codeConnectorRepos`, `codeConnectorBranches`, `codeConnectorScope`, `docsConnector`, `docsConnectorSpaces`, `docsConnectorPages`, `docsConnectorScope` | [Connectors](/connectors) |
 | Integrity & actors | `verifyThreadIntegrity`, `verifyStepIntegrity`, `resolveActors` | [Integrity verification](/things-to-know/hash-chain) |
 | Teams & workspace | `teams`, `team`, `userProfile`, `engineSettings`, `aiSettings`, `engineUsers`, `serviceAccounts`, `apiKeys`, `roles`, `billingPlan`, `checkCredits`, `agentStatus`, `codeSamples` | [Roles and access](/things-to-know/access-levels) |
+
+</Accordion>
 
 ### Process context REST endpoints
 
@@ -55,11 +75,17 @@ Read linked resources, reverse impact (`impactedRulebooks`, `impactedJobs`), and
 
 ## Limits
 
+<Accordion title="GraphQL request limits" icon="table" defaultOpen>
+
 | Limit | Value | Notes |
 | --- | --- | --- |
 | Query complexity | 1,000 points max | 1 point per field, multiplied by list sizes; query thread lists and steps separately if exceeded |
-| List pagination (`threads`, `steps`, `validationResults`) | 100 items max | Paginate with `limit` and `offset` |
+| `threads` | 100 items max | Use `limit` and `offset` |
+| `Thread.steps` | 100 steps max | Filter by `stepName`, `idempotencyKey` or `status` |
+| `Thread.validationResults` | 100 items max | Set `limit` and `offset` inside `options`. The top-level `validationResults` query takes `threadId`, `stepName` and `idempotencyKey`. |
 | `rulebooks` / `profileDefinitions` / `jobRuns` / `jobRunsPage` | 200 items max | Default `limit: 50` |
 | `stepHistory` | 1,000 items max | Default `limit: 100` |
 | `threadChain` | Depth 10 max | Default `maxDepth: 3` |
 | Throughput & bandwidth | Plan-based | Counts toward your [plan limits](/plans-and-limits) |
+
+</Accordion>

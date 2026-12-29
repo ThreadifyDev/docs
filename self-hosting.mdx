@@ -1,9 +1,9 @@
 ---
-title: Run the Engine
-description: Install the Threadify Engine, connect PostgreSQL, and open the dashboard.
+title: "Run the Engine"
+description: "Install a binary or start a container and verify that the dashboard is available."
 ---
 
-The Engine is one program that runs the dashboard and the APIs. It keeps everything in PostgreSQL, so there's no Redis or queue to set up.
+One Engine process serves the dashboard and APIs. It uses PostgreSQL and includes an embedded NATS server for messaging.
 
 ## Before you start
 
@@ -12,8 +12,13 @@ The Engine is one program that runs the dashboard and the APIs. It keeps everyth
 
 ## Install & run
 
-<CodeGroup>
-```sh Binary (macOS / Linux / Windows Git Bash)
+Choose **one** method. Both need a license and a reachable PostgreSQL database. Replace the placeholders before running the commands.
+
+### Binary
+
+The installer supports macOS ARM64, Linux AMD64 and ARM64, and Windows AMD64 with Git Bash. Set the origin to the address you use in the browser.
+
+```sh title="Install and start the binary" icon="terminal"
 curl -fsSL --proto '=https' --proto-redir '=https' \
   https://github.com/ThreadifyDev/engine/releases/latest/download/install.sh \
   -o install.sh
@@ -22,75 +27,16 @@ export PATH="$HOME/.local/bin:$PATH"
 
 export THREADIFY_LICENSE_KEY='your-license-key'
 export POSTGRES_URL='postgres://USER:PASSWORD@localhost:5432/threadify?sslmode=disable'
+export THREADIFY_PUBLIC_URL=http://localhost:8081
+export THREADIFY_BROWSER_ORIGIN=http://localhost:8081
 threadify-engine --config "${XDG_CONFIG_HOME:-$HOME/.config}/threadify/config.yaml"
 ```
 
-```sh Docker
-docker volume create threadify-data
-docker run -d --name threadify --restart unless-stopped \
-  --env-file ./threadify.env \
-  -p 8081:8081 \
-  -v threadify-data:/data \
-  ghcr.io/threadifydev/engine:latest
-```
-</CodeGroup>
+### Docker
 
-- **Platforms:** macOS ARM64, Linux AMD64/ARM64, and Windows AMD64 (Git Bash).
-- **Config resolution:** Pass `--config` explicitly; otherwise the Engine checks `CONFIG_PATH`, then `config/config.yaml`.
-- **Docker notes:** Pin a version tag instead of `latest`, mount custom configs at `/app/config/config.yaml`, and ensure bind mounts are writable by UID/GID `65532`.
+Create `threadify.env` first. Use a database host the container can reach. Keep the file out of version control. Set the two URLs to your deployment’s public origin.
 
-### What it serves
-
-| Address | For |
-| --- | --- |
-| `/` | Dashboard |
-| `/graphql` | [GraphQL API](/api-reference/overview) |
-| `/mcp` | [MCP server](/core-concepts/mcp-integration) for AI assistants |
-| `/threadify.v1.ThreadifyService/` | SDKs, over gRPC and gRPC-Web |
-
-To receive OpenTelemetry traces, run [`threadify-otel`](/opentelemetry) alongside your services.
-
-## Domain and URL configuration
-
-Set your Engine's public URL, browser origin, database, and license via `config.yaml` (`$VAR` values expand from the environment) or `threadify.env`:
-
-| YAML key | Environment variable | Purpose |
-| --- | --- | --- |
-| `license_key` | `THREADIFY_LICENSE_KEY` | Required. License key from your Threadify account. |
-| `postgres.url` | `POSTGRES_URL` | Required. PostgreSQL DSN (use `sslmode=require` for remote databases). |
-| `server.public_url` | `THREADIFY_PUBLIC_URL` | Public address for SDKs, `threadify-otel`, and MCP; live-editable in **Settings → Engine & AI → Engine URL, MCP & Skills** (`engineSettings.endpoints` advertises `http`, `grpc`, `graphql`, and `mcp`). |
-| `server.browser_origin` | `THREADIFY_BROWSER_ORIGIN` | Exact origin users open in their browser for sign-in (HTTPS required outside loopback). |
-| `server.host` | `SERVER_HOST` | Bind interface (default `0.0.0.0`). |
-| `server.port` | `SERVER_PORT` / `PORT` | Listen port (default `8081`). |
-| `security.signing_master_key` | `THREADIFY_SIGNING_MASTER_KEY` | Optional. Encrypts hybrid PQ signing key seeds at rest in PostgreSQL (AES-256-GCM). |
-| `security.data_encryption_key` | `THREADIFY_DATA_ENCRYPTION_KEY` | Optional. Dedicated key for vaulting private and `tokenize(...)` step context values as stateless PQ SIV `$tok:v1:` tokens (AES-256-CTR + HMAC-SHA3-256 bound to company, thread, and field). If unset, the Engine derives a fallback key from its signing/JWT secrets; setting a dedicated key is recommended for clean rotation and durability. |
-
-<CodeGroup>
-```yaml config.yaml
-license_key: "$THREADIFY_LICENSE_KEY"
-
-server:
-  host: "0.0.0.0"
-  port: 8081
-  public_url: "https://threadify.example.com"
-  browser_origin: "https://threadify.example.com"
-
-postgres:
-  url: "$POSTGRES_URL"
-  max_connections: 40
-  max_idle_connections: 10
-
-security:
-  # Optional: encrypt signing key seeds at rest
-  # signing_master_key: "$THREADIFY_SIGNING_MASTER_KEY"
-  # Optional: vault private/tokenized step context fields as $tok:v1: tokens
-  # data_encryption_key: "$THREADIFY_DATA_ENCRYPTION_KEY"
-
-logging:
-  level: info
-```
-
-```dotenv threadify.env (Docker)
+```dotenv title="Create threadify.env" icon="gear"
 THREADIFY_LICENSE_KEY=your-license-key
 POSTGRES_URL=postgres://USER:PASSWORD@DATABASE_HOST:5432/threadify?sslmode=require
 THREADIFY_PUBLIC_URL=https://threadify.example.com
@@ -100,42 +46,59 @@ THREADIFY_BROWSER_ORIGIN=https://threadify.example.com
 # Optional: vault private/tokenized step context fields as $tok:v1: tokens
 # THREADIFY_DATA_ENCRYPTION_KEY=your-encryption-key
 ```
-</CodeGroup>
 
-### Reverse proxy & transport requirements
+Start the container with the environment file in your current directory. Pin a release tag in production.
 
-The Engine serves native gRPC and gRPC-Web on the same port (`8081`) as its dashboard, GraphQL, and MCP endpoints—**no separate Envoy or gRPC-Web translation proxy is required**.
+```sh title="Start the Docker container" icon="terminal"
+docker volume create threadify-data
+docker run -d --name threadify --restart unless-stopped \
+  --env-file ./threadify.env \
+  -p 8081:8081 \
+  -v threadify-data:/data \
+  ghcr.io/threadifydev/engine:latest
+```
 
-- **TLS & HTTP/2:** Terminate public TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and enable HTTP/2 both client-to-proxy and proxy-to-Engine (`h2c` cleartext HTTP/2 upstream on a trusted internal network) for native gRPC SDKs and `threadify-otel`. Browser gRPC-Web unary requests also work over HTTP/1.1 between proxy and Engine.
-- **Required headers & CORS:** Preserve `Origin`, `Content-Type`, `X-Grpc-Web`, `Grpc-Timeout`, and `X-Threadify-Session`, and let the Engine answer `OPTIONS` CORS preflight requests directly.
-- **Streaming & timeouts:** Preserve streaming responses and gRPC trailers, disable response buffering for `Watch` streams, and raise proxy response timeouts well past 30 seconds for long execution waits and notification/job streams.
-- **Exact origin:** `server.browser_origin` must exactly match the browser URL (`localhost` and `127.0.0.1` are distinct origins). Changes to `config.yaml` require a restart.
-- **Access logs:** Exclude `X-Threadify-Session` from reverse-proxy access logs—it is an active bearer session token.
+## Verify
 
-## Runtime tuning & environment overrides
+Open `http://localhost:8081` or your configured public URL. The health check should succeed before you [sign in and create an API key](/authentication#create-an-api-key).
 
-In addition to core URL and database settings, you can tune runtime mode, gRPC SDK session limits, embedded NATS bounds, PostgreSQL pooling, and rulebook profile decisions via `config.yaml` or environment variables:
+```sh title="Check Engine health" icon="terminal"
+curl --fail http://localhost:8081/health
+```
 
-| YAML key | Environment variable | Default / Values |
-| --- | --- | --- |
-| `runtime_mode` | `--mode` flag | `combined` (default), `engine`, or `writer` (split `engine`/`writer` modes require `nats.mode: external`; `writer` requires `archiver.enabled: true`). |
-| `sdk.max_in_flight_max` | — | `100` — hard ceiling on concurrent in-flight SDK calls per session. |
-| `sdk.max_in_flight_default` | — | `10` — default concurrent in-flight SDK calls per session. |
-| `sdk.read_deadline_seconds` | — | `60` — per-session gRPC SDK read deadline in seconds. |
-| `nats.mode` / `nats.url` | `NATS_MODE` / `NATS_URL` | `embedded` (default) or `external` (`nats://...`). |
-| `nats.store_dir` | `NATS_STORE_DIR` | `data/jetstream` (Docker image sets `/data/jetstream`). |
-| `nats.*_bytes` | `NATS_MAX_MEMORY_BYTES`, `NATS_MAX_STORE_BYTES`, `NATS_ARCHIVAL_MAX_BYTES`, `NATS_NOTIFICATIONS_MAX_BYTES`, `NATS_DLQ_MAX_BYTES` | Embedded JetStream memory (`64 MiB`), store (`8 GiB`), archival (`8 MiB`), notifications (`32 MiB`), and DLQ (`16 MiB`) ceilings. |
-| `postgres.max_connections` / `max_idle_connections` | `POSTGRES_MAX_CONNECTIONS` / `POSTGRES_MAX_IDLE_CONNECTIONS` | `40` / `10` — PostgreSQL connection pool limits. |
-| `rules.profile_decisions` | `RULES_PROFILE_DECISIONS` | `observe` (default; records profile denials without blocking `can`) or `enforce`. |
+Then [record a thread](/quickstart).
+
+## What it serves
+
+<Accordion title="Dashboard and API addresses" icon="table" defaultOpen>
+
+| Address | For |
+| --- | --- |
+| `/` | Dashboard |
+| `/graphql` | [GraphQL API](/api-reference/overview) |
+| `/mcp` | [MCP server](/core-concepts/mcp-integration) for AI assistants |
+| `/threadify.v1.ThreadifyService/` | SDKs, over gRPC and gRPC-Web |
+
+</Accordion>
+
+To receive OpenTelemetry traces, run [`threadify-otel`](/opentelemetry) alongside your services.
+
+## Domain and URL configuration
+
+See [Engine configuration](/engine/configuration) for the public address, browser origin, proxy headers and runtime settings.
 
 ## Keep your data
 
 Back up PostgreSQL as usual and persist the embedded JetStream directory:
 
+<Accordion title="Storage paths by deployment" icon="table" defaultOpen>
+
 | Deployment | Persistent paths |
 | --- | --- |
 | Binary | `data/jetstream` (beside the `threadify-engine` binary) |
 | Docker | Mount a persistent volume at `/data` — stores embedded JetStream in `/data/jetstream` (`NATS_STORE_DIR`). |
+
+</Accordion>
 
 If you set `THREADIFY_SIGNING_MASTER_KEY` or `THREADIFY_DATA_ENCRYPTION_KEY`, store them in your secret manager so the Engine can decrypt signing keys and tokenized step context across restarts (losing or rotating `THREADIFY_DATA_ENCRYPTION_KEY` without preserving old key material makes historical `$tok:v1:` fields unreadable: `can()` fails closed as `unavailable`, backtests report `missingEvidence: ["privacy_token"]`, and `rawContext` fails, while offline hash-chain verification continues to work). See [Hash chain](/things-to-know/hash-chain) for verification details.
 
@@ -143,7 +106,7 @@ If you set `THREADIFY_SIGNING_MASTER_KEY` or `THREADIFY_DATA_ENCRYPTION_KEY`, st
 
 Multiple Engine replicas—or split `--mode engine` and `--mode writer` (`runtime_mode`) processes—must share PostgreSQL and an external NATS JetStream server:
 
-```yaml
+```yaml title="Configure external NATS" icon="gear"
 nats:
   mode: external
   url: "nats://nats.example.com:4222"
@@ -157,6 +120,8 @@ nats:
 
 Ready-to-use deployment templates live in `deploy/` in the Engine repository:
 
+<Accordion title="Available deployment templates" icon="table" defaultOpen>
+
 | Template | Stack & Notes |
 | --- | --- |
 | `deploy/hostlier` (`.hostlier`) | Hostlier v2 manifest with persistent `/data` storage and Hostlier-managed PostgreSQL by default, plus a commented-out bundled PostgreSQL 16 sidecar option. |
@@ -164,12 +129,4 @@ Ready-to-use deployment templates live in `deploy/` in the Engine repository:
 | `deploy/vercel` (`Dockerfile.vercel`, `vercel.json`) | Stateless Fluid Compute container targeting external PostgreSQL 16+ (auto-binds `$PORT`; pair with external NATS for JetStream persistence). |
 | `deploy/cloudflare` (`Dockerfile`, `wrangler.jsonc`) | Cloudflare Containers behind a Worker + Durable Object proxy targeting external PostgreSQL 16+ (sleeps when idle; use external NATS for persistence or multi-instance scaling). |
 
-## Verify
-
-```sh
-curl --fail http://localhost:8081/health
-threadify-engine --config ./config.yaml --healthcheck
-threadify-engine --version
-```
-
-Next: [sign in and create an API key](/authentication). Healthy Engines still enforce plan allowances—see [Plans and limits](/plans-and-limits).
+</Accordion>

@@ -1,0 +1,114 @@
+---
+title: "Wait for a step verdict"
+description: "Use waitFor to require a successful step that has passed validation."
+---
+
+Use `thread.waitFor` on the [thread handle](/core-concepts/threads) to check work reported by another service. Use the step context’s `waitFor` to request a verdict on your own report. If the step has not arrived, the SDK waits for it. A passing verdict never grants permission for a later action.
+
+<Warning>
+  Inside rules, `thread.succeeded(name)` only checks the step's reported status, not whether it passed its rules. If the earlier step must also have been **judged correct**, call `waitFor` on it before calling `can`, as below.
+</Warning>
+
+## Wait for what happened: `waitFor`
+
+Use the [deployment example](/core-concepts/execution-waits#before-the-action-can) when a release needs approval. Wait for a successful, validated `change_approved` report before asking the rulebook to allow `prod:deploy`.
+
+<CodeGroup dropdown>
+
+```javascript title="Check approval before deploying"
+const approval = await thread.waitFor('change_approved', { timeout: 30000 });
+console.log(approval.stepId); // the event that passed
+
+await thread.can('prod:deploy');
+await thread.step('prod:deploy', () => deployer.ship());
+```
+
+```go title="Check approval before deploying"
+approval, err := thread.WaitFor(ctx, "change_approved", &threadify.WaitForOptions{Timeout: 30 * time.Second})
+if err != nil {
+    return err
+}
+fmt.Println(approval.StepID) // the event that passed
+
+if _, err := thread.Can(ctx, "prod:deploy", nil); err != nil {
+    return err
+}
+return thread.Step("prod:deploy").Run(ctx, func(step *threadify.StepContext) error {
+    return deployer.Ship(step)
+})
+```
+
+```python title="Check approval before deploying"
+from threadify import WaitOptions
+
+approval = await thread.wait_for("change_approved", WaitOptions(timeout=30))
+print(approval.step_id)  # the event that passed
+
+await thread.can("prod:deploy")
+async with thread.step("prod:deploy"):
+    await deployer.ship()
+```
+
+</CodeGroup>
+
+- Looks at the latest report of the step on the thread, from any service. If it's already there and correct, `waitFor` returns at once; if it hasn't happened yet, it waits.
+- Runs no rules itself. It reads the verdicts `on` rules recorded when the step landed.
+- Throws `THREADIFY_VALIDATION_VIOLATED` when a rule failed, `THREADIFY_STEP_FAILED` when the step was reported as failed, and `THREADIFY_VALIDATION_UNAVAILABLE` when it couldn't be judged. The error carries the `stepId` it looked at.
+- Pass `stepId` to wait on one exact event instead of the latest report.
+
+## After reporting the outcome
+
+To wait for the deployment’s own verdict, keep the approval and permission checks above and replace only the deployment step with this version. It runs the deployment once and waits up to ten seconds for validation.
+
+<CodeGroup dropdown>
+
+```javascript title="Wait for your own step verdict"
+const { result } = await thread.step('prod:deploy', async ctx => {
+  await deployer.ship();
+  ctx.waitFor({ timeout: 10000 });
+  return ctx;
+});
+console.log(result.stepId, result.validation.decision); // "passed"
+```
+
+```go title="Wait for your own step verdict"
+result, err := thread.Step("prod:deploy").
+    WithOptions(threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second}).
+    RunWithResult(ctx, func(step *threadify.StepContext) error {
+        return deployer.Ship(step)
+    })
+if err != nil {
+    return err
+}
+fmt.Println(result.StepID, result.Validation.Decision) // "passed"
+```
+
+```python title="Wait for your own step verdict"
+async with thread.step("prod:deploy", wait_for=True, timeout=10) as ctx:
+    await deployer.ship()
+print(ctx.result.step_id, ctx.result.validation.decision)  # "passed"
+```
+
+</CodeGroup>
+
+- You can call `ctx.failed(message)` inside the step. The SDK waits for validation when the callback or block exits and raises an error if a rule fails.
+- Reports the verdict only. Use `can` before acting to prevent an action that isn't allowed.
+
+## Recover after a timeout
+
+If you received a `stepId`, wait for that event again. Do not repeat the business operation. A timed-out wait gives no permission to proceed.
+
+## SDK methods across languages
+
+<Accordion title="Verdict methods and timeout units" icon="table" defaultOpen>
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Wait for a step | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitForOptions{Timeout: 30 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=30))` |
+| Wait for one event | `await thread.waitFor(name, { stepId })` | `thread.WaitFor(ctx, name, &threadify.WaitForOptions{StepID: id})` | `await thread.wait_for(name, step_id=id)` |
+| Verdict on report | `ctx.waitFor({ timeout })` | `WithOptions(threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})` | `async with thread.step(name, wait_for=True, timeout=10)` |
+| Timeout unit | milliseconds | `time.Duration` | seconds |
+
+</Accordion>
+
+Cancel an in-flight wait in Go by cancelling `ctx`, or in Python by cancelling the task.

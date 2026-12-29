@@ -3,36 +3,30 @@ title: Metrics & overview layouts
 description: Reference for the @threadify/profiles typed query builder, aggregations, predicates, and Overview layout blocks.
 ---
 
-Custom metrics in `.profile.ts` use the `@threadify/profiles` fluent query builder. The Engine compiles each query into parameterized PostgreSQL SQL scoped to the entity's `refs`, owning team, and time window, and validates it with `EXPLAIN`.
+Define metrics in `.profile.ts` with `@threadify/profiles`. Each query runs against the entity’s references, team and selected time window. The Engine validates the generated PostgreSQL query with `EXPLAIN`.
 
-## Read a metric in a rulebook, hosted job, or instruction job
+## Define a metric for rulebooks and hosted jobs
 
-Rulebooks (`before`, `on`, and `after` rules) can read a published metric to evaluate history across many threads—for example, counting an agent's failed health checks, summing 30-day refunds, or reading the latest risk tier written by an enrichment job:
+The [agents profile](/entity-profiles/defining-profiles) uses `agg.count()` to count failures. To read the latest risk tier instead, select one field from the most recent enrichment step. Add this query to a field called `latest_risk_tier` in the `deployments` section. Skip the import line if `query` and `col` are already in scope.
 
-```ts
-import { query, agg, col } from "@threadify/profiles";
+```ts title="Read the latest non-private risk tier" icon="code"
+import { query, col } from "@threadify/profiles";
 
-const metrics = {
-  failed_health_checks: {
-    label: "Deploys that failed their health check",
-    query: query.steps("health_check_failed").select({ count: agg.count() }),
-  },
-  latest_risk_tier: {
-    label: "Latest risk tier from enrichment job",
-    query: query
-      .steps("risk_enriched")
-      .select({ tier: col.context("risk_tier") })
-      .orderBy("finishedAt", "desc")
-      .limit(1),
-  },
-};
+const latestRiskTier = query.steps("risk_enriched")
+  .select({ tier: col.context("risk_tier") })
+  .orderBy("finishedAt", "desc")
+  .limit(1);
 ```
 
-A rule then reads `profiles.agents.failed_health_checks.within("7d")` or `.allTime()`. Rulebook-readable fields support single-value aggregations (`agg.count()`, `agg.countDistinct(...)`, `agg.sum(...)`, `agg.avg(...)`, `agg.min(...)`, `agg.max(...)`) or latest single-row lookups (`orderBy(..., "desc").limit(1)`) over `query.steps(...)`, including non-private `col.context(...)` / `col.contextNumber(...)` / `col.contextBool(...)` and `col.service`. Hosted jobs can read full profile sections via `await ctx.profile("agents").read()` or pass `ctx.profile("agents")` into `ctx.decide({ context })` and `ctx.agent.context(...)`, and instruction jobs can query `entity_profiles` over MCP. You can also read the same rulebook metrics via the GraphQL `profileValues` query.
+Set that field to `{ label: "Latest risk tier", query: latestRiskTier }` and publish the updated profile. A rule can read `profiles.agents.latest_risk_tier.within("30d")`. When the window contains no matching step, the result is `null`.
 
-Windows, observation and enforce modes, replay and concurrency are covered in [Read entity profiles](/core-concepts/rulebook-rules#read-entity-profiles).
+- A [rule](/rulebooks/profiles) can read `profiles.agents.failed_health_checks.within("7d")` or `.allTime()`. Use a single aggregate (`count`, `countDistinct`, `sum`, `avg`, `min` or `max`) or the latest row from `query.steps(...)`. These queries can read `col.service` and non-private context fields.
+- A [hosted job](/core-concepts/jobs/passing-context#give-an-agent-a-profile) on a thread with `agent_id` can call `await ctx.profile("agents").read()` for whole sections or pass the handle to `ctx.decide` or `ctx.agent.context`.
+- Use GraphQL `profileValues` for the same metrics or MCP `entity_profiles` to read a profile from an agent.
 
 ## Query roots & clauses
+
+<Accordion title="Query sources and arguments" icon="table" defaultOpen>
 
 | Root | Underlying data | Optional args |
 | --- | --- | --- |
@@ -41,9 +35,13 @@ Windows, observation and enforce modes, replay and concurrency are covered in [R
 | `query.violations()` | Rule violations (`rule.violated`) joined to matching threads | — |
 | `query.substeps(substepName?, stepName?)` | Sub-steps joined to their step and thread (rolls up job-continuation steps under the parent thread; time windows align on step `last_updated_at`) | `substepName`, `stepName` |
 
+</Accordion>
+
 Chain clauses immutably on the returned `QueryBuilder`: `.where(pred)`, `.select({ alias: expr })`, `.groupBy(...fields)`, `.having(pred)`, `.orderBy(field, "asc" | "desc")`, and `.limit(n)` (clamped to `1..1000`).
 
 ## Columns & JSONB (`col`)
+
+<Accordion title="Available columns by source" icon="table" defaultOpen>
 
 | Root | Direct `col.*` columns | Joined columns |
 | --- | --- | --- |
@@ -52,7 +50,11 @@ Chain clauses immutably on the returned `QueryBuilder`: `.where(pred)`, `.select
 | `violations` | `id`, `threadId`, `stepId`, `stepName`, `severity`, `violationType`, `rule`, `rulebook`, `timestamp` | `col.thread.*` |
 | `substeps` | `id`, `threadId`, `stepId`, `name`, `status`, `recordedAt` | `col.step.*`, `col.thread.*` |
 
+</Accordion>
+
 Read structured JSONB fields from `step.context` (`steps` / `substeps`) or `substep.payload` (`substeps`) using dot paths (`"sso.provider"`) or key arrays (`["sso", "provider"]`):
+
+<Accordion title="JSON field helpers and return types" icon="table" defaultOpen>
 
 | Helper | Returns |
 | --- | --- |
@@ -61,6 +63,8 @@ Read structured JSONB fields from `step.context` (`steps` / `substeps`) or `subs
 | `col.contextBool(path)` / `col.payloadBool(path)` | Safely cast boolean |
 | `col.field(alias)` | References a `.select(...)` alias in `.having(...)` or expressions |
 | `<timestampExpr>.bucket(granularity)` | Truncates to `"hour" \| "day" \| "week" \| "month"` |
+
+</Accordion>
 
 ## Predicates
 
@@ -75,6 +79,8 @@ Combine predicates or check thread-level existence with top-level helpers:
 
 ## Aggregations (`agg`) & arithmetic (`expr`)
 
+<Accordion title="Aggregate and arithmetic functions" icon="table" defaultOpen>
+
 | Helper | Meaning |
 | --- | --- |
 | `agg.count(expr?)` | `COUNT(*)` or non-null count of `expr` |
@@ -87,69 +93,30 @@ Combine predicates or check thread-level existence with top-level helpers:
 | `expr.add/sub/mul/div(a, b)` | Binary arithmetic on `Expr \| number` |
 | `expr.round(a, precision?)` | Round to `precision` decimal places (max `10`) |
 
+</Accordion>
+
 Each entry in `sections.<key>.fields` (or flat `metrics`) takes `{ label, description?, unit?, query }`. Group related fields with `section({ label, description?, fields })` (1–50 fields per section) so callers and dashboard tabs can fetch individual sections on demand via the Profile Data API.
 
 ### Example: percentile, rate & top violations
 
-```ts
-import { profile, section, query, agg, col, expr, view } from "@threadify/profiles";
+Use each expression as the `query` of a [profile field](/entity-profiles/defining-profiles). The first two return one value each. The last returns ranked rows.
+
+```ts title="Calculate a percentile, success rate and ranking" icon="code"
+import { query, agg, col, expr } from "@threadify/profiles";
 
 const p95DurationMs = query.threads().select({
   value: expr.round(agg.percentile(0.95, col.durationMs), 0),
 });
 
-const provisioningSuccessRate = query.steps("workspace_provisioned").select({
+const successRate = query.steps("workspace_provisioned").select({
   value: expr.round(expr.mul(agg.rate(col.status.eq("success")), 100), 2),
 });
 
-const dailyThreads = query
-  .threads()
-  .select({
-    period: col.createdAt.bucket("day"),
-    value: agg.count(),
-  })
-  .groupBy("period")
-  .orderBy("period", "asc");
-
-const topViolationRules = query
-  .violations()
+const topRules = query.violations()
   .select({ label: col.rule, value: agg.count() })
   .groupBy("label")
   .orderBy("value", "desc")
   .limit(10);
-
-export default profile("workspaces", {
-  name: "Workspaces",
-  refs: ["workspace_id"],
-  sections: {
-    reliability: section({
-      label: "Reliability",
-      fields: {
-        p95_duration_ms: { label: "P95 thread duration", unit: "ms", query: p95DurationMs },
-        provisioning_success_rate: { label: "Provisioning success rate", unit: "%", query: provisioningSuccessRate },
-        daily_threads: { label: "Threads per day", query: dailyThreads },
-      },
-    }),
-    violations: section({
-      label: "Violations",
-      fields: {
-        top_violation_rules: { label: "Top broken rules", query: topViolationRules },
-      },
-    }),
-  },
-  overview: view({
-    title: "Workspace overview",
-    range: "30d",
-    columns: 2,
-    blocks: [
-      { field: "provisioning_success_rate", display: "gauge" },
-      { field: "p95_duration_ms", display: "stat" },
-      { field: "daily_threads", display: "line", width: "wide" },
-      { field: "top_violation_rules", display: "ranking" },
-      { source: "details", title: "Profile details" },
-    ],
-  }),
-});
 ```
 
 ### Query compiler bounds
@@ -164,6 +131,8 @@ Configure a profile's dashboard Overview with `overview: view({ title, descripti
 
 **Custom metric / field blocks** (`{ field, display, title?, id?, accent?, width?, goal? }` — `metric` is accepted as an alias for `field`) reference a declared field key (type-checked in TypeScript). Optional styling: `accent` (`"blue" | "green" | "red" | "yellow" | "purple" | "orange"`), `width` (`"wide" | "full"`), and `goal` (full-scale number for `"gauge"`, defaulting to `100` when `unit` is `"%"`):
 
+<Accordion title="Chart types and required fields" icon="table" defaultOpen>
+
 | `display` | Visual | Expected `.select(...)` fields |
 | --- | --- | --- |
 | `"card"` | Multi-field KPI card | One row (any selected fields) |
@@ -174,3 +143,5 @@ Configure a profile's dashboard Overview with `overview: view({ title, descripti
 | `"donut"` | Category share donut chart | `label`, `value` |
 | `"ranking"` | Sorted horizontal ranking bars | `label`, `value` |
 | `"table"` | Multi-column table | Any selected columns |
+
+</Accordion>

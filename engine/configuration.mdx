@@ -1,0 +1,89 @@
+---
+title: "Engine configuration"
+description: "Set the public URL and browser origin, configure reverse proxies and tune runtime limits."
+---
+
+Use the configuration file passed to `threadify-engine --config`. Without that flag the Engine checks `CONFIG_PATH`, then `config/config.yaml`. In Docker, mount your config at `/app/config/config.yaml` and allow UID/GID `65532` to write to the data volume.
+
+## Domain and URL configuration
+
+Set your Engine's public URL, browser origin, database, and license via `config.yaml` (`$VAR` values expand from the environment) or `threadify.env`:
+
+<Accordion title="Core Engine settings" icon="table" defaultOpen>
+
+| YAML key | Environment variable | Purpose |
+| --- | --- | --- |
+| `license_key` | `THREADIFY_LICENSE_KEY` | Required. License key from your Threadify account. |
+| `postgres.url` | `POSTGRES_URL` | Required. PostgreSQL DSN (use `sslmode=require` for remote databases). |
+| `server.public_url` | `THREADIFY_PUBLIC_URL` | Public address for SDKs, `threadify-otel`, and MCP; live-editable in **Settings → Engine & AI → Engine URL, MCP & Skills** (`engineSettings.endpoints` advertises `http`, `grpc`, `graphql`, and `mcp`). |
+| `server.browser_origin` | `THREADIFY_BROWSER_ORIGIN` | Exact origin users open in their browser for sign-in (HTTPS required outside loopback). |
+| `server.host` | `SERVER_HOST` | Bind interface (default `0.0.0.0`). |
+| `server.port` | `SERVER_PORT` / `PORT` | Listen port (default `8081`). |
+| `security.signing_master_key` | `THREADIFY_SIGNING_MASTER_KEY` | Optional. Encrypts hybrid PQ signing key seeds at rest in PostgreSQL (AES-256-GCM). |
+| `security.data_encryption_key` | `THREADIFY_DATA_ENCRYPTION_KEY` | Optional. Dedicated key for vaulting private and `tokenize(...)` step context values as stateless PQ SIV `$tok:v1:` tokens (AES-256-CTR + HMAC-SHA3-256 bound to company, thread, and field). If unset, the Engine derives a fallback key from its signing/JWT secrets; setting a dedicated key is recommended for clean rotation and durability. |
+
+</Accordion>
+
+```yaml title="Set server, database and security options" icon="gear"
+license_key: "$THREADIFY_LICENSE_KEY"
+
+server:
+  host: "0.0.0.0"
+  port: 8081
+  public_url: "https://threadify.example.com"
+  browser_origin: "https://threadify.example.com"
+
+postgres:
+  url: "$POSTGRES_URL"
+  max_connections: 40
+  max_idle_connections: 10
+
+security:
+  # Optional: encrypt signing key seeds at rest
+  # signing_master_key: "$THREADIFY_SIGNING_MASTER_KEY"
+  # Optional: vault private/tokenized step context fields as $tok:v1: tokens
+  # data_encryption_key: "$THREADIFY_DATA_ENCRYPTION_KEY"
+
+logging:
+  level: info
+```
+
+### Reverse proxy & transport requirements
+
+The Engine serves native gRPC and gRPC-Web on the same port (`8081`) as its dashboard, GraphQL, and MCP endpoints—**no separate Envoy or gRPC-Web translation proxy is required**.
+
+- **TLS & HTTP/2:** Terminate public TLS at your proxy, route the root of your hostname (no subpath) to port `8081`, and enable HTTP/2 both client-to-proxy and proxy-to-Engine (`h2c` cleartext HTTP/2 upstream on a trusted internal network) for native gRPC SDKs and `threadify-otel`. Browser gRPC-Web unary requests also work over HTTP/1.1 between proxy and Engine.
+- **Required headers & CORS:** Preserve `Origin`, `Content-Type`, `X-Grpc-Web`, `Grpc-Timeout`, and `X-Threadify-Session`, and let the Engine answer `OPTIONS` CORS preflight requests directly.
+- **Streaming & timeouts:** Preserve streaming responses and gRPC trailers, disable response buffering for `Watch` streams, and raise proxy response timeouts well past 30 seconds for long execution waits and notification/job streams.
+- **Exact origin:** `server.browser_origin` must exactly match the browser URL (`localhost` and `127.0.0.1` are distinct origins). Changes to `config.yaml` require a restart.
+- **Access logs:** Exclude `X-Threadify-Session` from reverse-proxy access logs—it is an active bearer session token.
+
+## Runtime tuning & environment overrides
+
+In addition to core URL and database settings, you can tune runtime mode, gRPC SDK session limits, embedded NATS bounds, PostgreSQL pooling, and rulebook profile decisions via `config.yaml` or environment variables:
+
+<Accordion title="Runtime defaults and overrides" icon="table" defaultOpen>
+
+| YAML key | Environment variable | Default / Values |
+| --- | --- | --- |
+| `runtime_mode` | `--mode` flag | `combined` (default), `engine`, or `writer` (split `engine`/`writer` modes require `nats.mode: external`; `writer` requires `archiver.enabled: true`). |
+| `sdk.max_in_flight_max` | — | `100` — hard ceiling on concurrent in-flight SDK calls per session. |
+| `sdk.max_in_flight_default` | — | `10` — default concurrent in-flight SDK calls per session. |
+| `sdk.read_deadline_seconds` | — | `60` — per-session gRPC SDK read deadline in seconds. |
+| `nats.mode` / `nats.url` | `NATS_MODE` / `NATS_URL` | `embedded` (default) or `external` (`nats://...`). |
+| `nats.store_dir` | `NATS_STORE_DIR` | `data/jetstream` (Docker image sets `/data/jetstream`). |
+| `nats.*_bytes` | `NATS_MAX_MEMORY_BYTES`, `NATS_MAX_STORE_BYTES`, `NATS_ARCHIVAL_MAX_BYTES`, `NATS_NOTIFICATIONS_MAX_BYTES`, `NATS_DLQ_MAX_BYTES` | Embedded JetStream memory (`64 MiB`), store (`8 GiB`), archival (`8 MiB`), notifications (`32 MiB`), and DLQ (`16 MiB`) ceilings. |
+| `postgres.max_connections` / `max_idle_connections` | `POSTGRES_MAX_CONNECTIONS` / `POSTGRES_MAX_IDLE_CONNECTIONS` | `40` / `10` — PostgreSQL connection pool limits. |
+| `rules.profile_decisions` | `RULES_PROFILE_DECISIONS` | `observe` (default; records profile denials without blocking `can`) or `enforce`. |
+
+</Accordion>
+
+## Verify a binary installation
+
+Use the same path you passed at startup.
+
+```sh title="Check the binary and its configuration" icon="terminal"
+curl --fail http://localhost:8081/health
+threadify-engine --config "${XDG_CONFIG_HOME:-$HOME/.config}/threadify/config.yaml" --healthcheck
+threadify-engine --version
+```

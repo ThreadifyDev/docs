@@ -1,0 +1,61 @@
+---
+title: "Test a rulebook on past threads"
+description: "Compare a draft with recorded behavior, then check which rules run on live traffic."
+---
+
+Use historical replay when your Engine already has matching threads. On an empty Engine, [test a new rule with a sample run](/core-concepts/creating-rulebooks) first.
+
+## Run a backtest
+
+[Sign in with the CLI](/cli#authenticate) and choose a local rulebook. This example checks the past week. Adjust the file path and time window to match your process.
+
+```sh title="Replay the last seven days" icon="terminal"
+threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --since 7d
+```
+
+Check that the run matched the intended threads. Review new violations, resolved violations and missing evidence before you publish. A replay with no matching threads gives you no evidence about a change.
+
+## Require enough evidence in CI
+
+This check fails unless at least ten threads can be evaluated.
+
+```sh title="Require ten evaluated threads" icon="terminal"
+threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --since 7d --min-threads 10 --strict
+```
+
+- `--strict` requires at least one evaluated thread and rejects incomplete, errored or unsupported checks. Set `--min-threads` for a larger minimum. Repeat `--fail-on` to set several thresholds.
+- Compare `matched` and `evaluated` first. Review `incomplete`, `errored` and `truncated`, then compare `candidate` and `baseline` for `newViolations` and `resolvedViolations`.
+- If evidence is missing, check `missingEvidence` for `profile_snapshot`, `before_decision`, `job_outcome`, `rule_decision` or `privacy_token`.
+
+Replay follows the original order of thread, step, permission, timer and job events. A rule that calls `closeThread` ends the replay for that thread.
+
+## Backtesting rules that use `ctx.decide`
+
+When `questionHash` and `inputHash` match a saved answer, the Engine reuses it and applies the new thresholds or margins without calling the model.
+
+For a new prompt, supply `--mock-decisions` for a simulated answer or `--redecide` for a live call. A backtest allows up to 25 live calls. Without either option, unrecorded answers appear as `rule_decision` in `missingEvidence`.
+
+GraphQL `rulebookTest` and MCP [`backtest_rulebook_draft`](/api-reference/mcp-tools) use the corresponding `mockDecisions` and `redecide` options.
+
+## Check live coverage
+
+Once a rulebook is live, its **Results** tab in the dashboard (and GraphQL `rulebookResults.coverage` / MCP `get_rulebook_results`) shows live per-rule evaluation coverage across every declared trigger (plus synthetic `$maxDuration` and `superseded` imported rules), alongside `observationComplete`, `coverageStartedAt`, `longRunningThreads`, and timer/denial counters:
+
+- `INACTIVE_RULEBOOK` — rulebook version has no live traffic yet.
+- `UNEXERCISED` — rulebook has live threads, but this trigger has never matched.
+- `EVALUATED_OK` — rule ran on live traffic with no denials, violations, or errors.
+- `DENIED` / `VIOLATED` / `ERROR` — rule denied a `can()`, recorded a violation, or raised an evaluation error.
+- `PENDING_ONLY` — only armed `after` timers are pending so far (none fired yet).
+- `INCOMPLETE` — live threads are still running or observation data is incomplete.
+
+## Draft a rulebook from past threads
+
+If you already record a process without a rulebook, let Threadify write the first draft:
+
+1. In the dashboard, open **Rulebooks → Generate from threads**.
+2. Filter to the finished threads you want to learn from. You need at least 20 by default, and it reads up to 500, newest first.
+3. Confirm which paths are right. Threadify asks you about any it isn't sure of.
+4. Review the TypeScript draft, which can cover the starting step, step order, who reports each step, required details, completion and `after` timing. Each draft is compiled and backtested.
+5. Save it as a draft, then run `threadify rule pull` to bring it into your repository.
+
+Nothing goes live until you publish it. You can also ask [`threadify agent`](/cli/agent) or the dashboard's AI assistant to draft one.

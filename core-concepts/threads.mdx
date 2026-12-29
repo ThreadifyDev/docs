@@ -1,91 +1,42 @@
 ---
-title: Threads
-description: Connect an SDK, open a thread for each run of a process, tag it with your own IDs, and resume it from anywhere.
+title: "Create or resume a thread"
+description: "Use a shared key to record one run across services. Keep stable customer and workspace IDs in references."
 ---
 
-A thread records one run of a process (one customer onboarding, one deploy, one deletion request) across every service, agent and person involved. Keep each thread to a single run. Use [references](#references) to tie it to your own IDs, and [entity profiles](/entity-profiles/overview) to see patterns across many runs.
-
-To have Threadify judge each step against your rules, [attach a rulebook](#attach-a-rulebook) when you create the thread. When the run is over, [finish the thread](/core-concepts/ending-threads).
+Give each run a unique **thread key**. Use that key across services to report work on the same thread. Store IDs shared across runs as [references](#references).
 
 ## Connect to your Engine
 
-Open one connection when your service starts and reuse it. Pass your Engine URL (**Settings → Engine**), an [API key](/authentication#create-an-api-key) and a name for your service. Other settings are in [connection options](#connection-options).
-
-<CodeGroup>
-```javascript JavaScript
-import { Threadify } from '@threadify/sdk';
-
-const connection = await Threadify.connect(
-  'https://threadify.example.com',
-  process.env.THREADIFY_API_KEY,
-  'provisioning',
-);
-
-// On shutdown (waits up to 5s for in-flight replies)
-await connection.close();
-```
-```go Go
-import threadify "github.com/ThreadifyDev/go-sdk"
-
-conn, err := threadify.Connect(ctx, "https://threadify.example.com", os.Getenv("THREADIFY_API_KEY"),
-    threadify.WithServiceName("provisioning"),
-)
-if err != nil {
-    log.Fatal(err)
-}
-defer conn.Close()
-```
-```python Python
-import os
-from threadify import Threadify
-
-connection = await Threadify.connect(
-    "https://threadify.example.com",
-    os.environ["THREADIFY_API_KEY"],
-    service_name="provisioning",
-)
-
-# On shutdown (waits up to 5s for in-flight replies)
-await connection.close()
-```
-</CodeGroup>
-
-<Tip>
-For one operation, [pass your thread key directly to the step](#record-one-step-by-key). The Engine receives the key and the outcome together when the work finishes.
-</Tip>
+Use a [server SDK connection](/core-concepts/connection) shared by your service. For a complete program, see [Record your first thread](/quickstart).
 
 ## Create or resume a thread
 
-Identify each thread with a **thread key** from your domain, such as `workspace:acme` or a session ID. The first call creates the thread; later calls with the same key from any service in your team resume it.
+Use an open `conn` from the [connection guide](/core-concepts/connection). The quickstart closes its connection and finishes its thread, so start a new run here. The first call creates the thread. Asking for the same key from another service on your team resumes it with the same ID.
 
-<CodeGroup>
-```javascript JavaScript
-const thread = await connection.thread('workspace:acme', {
-  label: 'Onboarding: Acme',
-  refs: { workspace_id: 'acme', crm_account_id: '0015g00000XyZ' },
-  tags: ['self-serve'],
-});
+<CodeGroup dropdown>
+
+```javascript title="Create or resume a workspace thread"
+const thread = await conn.thread('workspace:acme');
 ```
-```go Go
-thread, err := conn.Thread(ctx, "workspace:acme", threadify.ThreadOptions{
-    Label: "Onboarding: Acme",
-    Refs:  map[string]string{"workspace_id": "acme", "crm_account_id": "0015g00000XyZ"},
-    Tags:  []string{"self-serve"},
-})
+
+```go title="Create or resume a workspace thread"
+thread, err := conn.Thread(ctx, "workspace:acme")
 if err != nil {
     return err
 }
 ```
-```python Python
-thread = await connection.thread("workspace:acme", {
-    "label": "Onboarding: Acme",
-    "refs": {"workspace_id": "acme", "crm_account_id": "0015g00000XyZ"},
-    "tags": ["self-serve"],
-})
+
+```python title="Create or resume a workspace thread"
+thread = await conn.thread("workspace:acme")
 ```
+
 </CodeGroup>
 
-Options apply on creation only and are ignored on resume (use [`addRefs()`](#references) to add references later):
+Use `thread` to [record steps](/core-concepts/tracking-workflows) and [finish the run](/core-concepts/ending-threads).
+
+Creation options set defaults for a new thread. Resuming keeps the original values and rejects a conflicting rulebook. Use [`addRefs`](#references) to add references later.
+
+<Accordion title="Thread creation options" icon="table" defaultOpen>
 
 | JavaScript | Go (`ThreadOptions`) | Python | Meaning |
 | --- | --- | --- | --- |
@@ -96,70 +47,43 @@ Options apply on creation only and are ignored on resume (use [`addRefs()`](#ref
 | `serviceName` | `ServiceName` | `service_name` | Overrides the connection's service name for this thread |
 | `role` | `Role` | `role` | Label for your service's part in the run (with a rulebook, defaults to the service name) |
 
+</Accordion>
+
 ### Thread key rules
 
 - **Scoped per team:** Keys are unique per team (the `Default` team uses unscoped keys).
 - **Format:** Trimmed, non-empty, and up to 1024 UTF-8 bytes.
 - **Concurrent creates:** Simultaneous `thread()` calls with the same new key in one team return the same thread.
 - **Terminal threads:** Ended threads cannot reopen or accept steps. Use a new key for another run (for example `workspace:acme:retry-1`).
-- **Cross-team access:** Mint an [invitation token](/core-concepts/thread-collaboration/inviting-parties) so other teams can [join](/core-concepts/thread-collaboration/inviting-parties#join-a-thread). The internal `thread.id` is for [GraphQL](/api-reference/overview) and same-team joins (cross-team joins by ID fail with `invite_required`).
+- **Cross-team access:** Mint an [invitation token](/core-concepts/thread-collaboration/inviting-parties) so other teams can [join](/core-concepts/thread-collaboration/inviting-parties#join-a-thread). The internal `thread.threadId` is for [GraphQL](/api-reference/overview) and same-team joins (cross-team joins by ID fail with `invite_required`).
 
 ## References
 
-References are string key–value pairs, such as `workspace_id: acme`, that tie a thread to your own IDs. Use them to find threads later and to key [entity profiles](/entity-profiles/overview).
+Attach string IDs to an existing thread or pass `refs` when you create it. OpenTelemetry spans use `threadify.ref.<key>`.
 
-Pass `refs` when you create the thread, call `addRefs()` later, or set `threadify.ref.<key>` on an [OpenTelemetry](/opentelemetry) span. Values must be strings.
+<CodeGroup dropdown>
 
-<CodeGroup>
-```javascript JavaScript
-await thread.addRefs({
-  okta_org_id: sso.orgId,
-  plan_id: workspace.planId,
-});
+```javascript title="Attach an account ID"
+await thread.addRefs({ crm_account_id: '0015g00000XyZ' });
 ```
-```go Go
-err := thread.AddRefs(ctx, map[string]string{
-    "okta_org_id": sso.OrgID,
-    "plan_id":     workspace.PlanID,
-})
-if err != nil {
+
+```go title="Attach an account ID"
+if err := thread.AddRefs(ctx, map[string]string{"crm_account_id": "0015g00000XyZ"}); err != nil {
     return err
 }
 ```
-```python Python
-await thread.add_refs({
-    "okta_org_id": sso.org_id,
-    "plan_id": workspace.plan_id,
-})
+
+```python title="Attach an account ID"
+await thread.add_refs({"crm_account_id": "0015g00000XyZ"})
 ```
+
 </CodeGroup>
 
-Find threads by reference:
-
-<CodeGroup>
-```javascript JavaScript
-const threads = await connection.getThreadsByRef({ crm_account_id: '0015g00000XyZ' });
-```
-```go Go
-threads, err := conn.GetThreadsByRef(ctx, map[string]string{"crm_account_id": "0015g00000XyZ"})
-if err != nil {
-    return err
-}
-```
-```python Python
-threads = await connection.get_threads_by_ref({"crm_account_id": "0015g00000XyZ"})
-```
-</CodeGroup>
-
-| Operation | JavaScript | Go | Python |
-| --- | --- | --- | --- |
-| Add references | `await thread.addRefs(refs)` | `thread.AddRefs(ctx, refs)` | `await thread.add_refs(refs)` |
-| Find all matching threads | `await connection.getThreadsByRef(refs, opts?)` | `conn.GetThreadsByRef(ctx, refs, query...)` | `await connection.get_threads_by_ref(refs, **filters)` |
-| Find first matching thread | `await connection.getThreadByRef(refs)` | `conn.GetThreadByRef(ctx, refs)` | `await connection.get_thread_by_ref(refs)` |
-
-See [Read threads](/core-concepts/data-retrieval/getting-threads) for filters and pagination.
+Use the same account ID to [find matching runs](/core-concepts/data-retrieval/getting-threads#by-reference) or [build an entity profile](/entity-profiles/overview).
 
 ### References, keys and context
+
+<Accordion title="How to identify runs and entities" icon="table" defaultOpen>
 
 | | Purpose | Uniqueness | OpenTelemetry attribute |
 | --- | --- | --- | --- |
@@ -167,183 +91,59 @@ See [Read threads](/core-concepts/data-retrieval/getting-threads) for filters an
 | **Reference** | Ties the thread to your IDs (`workspace_id`, `crm_account_id`) | Shared across many threads; never merges threads | `threadify.ref.<key>` |
 | **[Step context](/core-concepts/tracking-workflows#context)** | Facts a step found or did (`region`, `seats`, `verifiedBy`) | Belongs to one step | `threadify.context.<key>` |
 
+</Accordion>
+
 Use references for identity and context for facts. A rule that needs a fact reads it from the step that produced it, so the evidence stays with the step.
 
 ## Attach a rulebook
 
-A rulebook holds the rules Threadify judges every step of a thread against. [Write and publish one](/core-concepts/creating-rulebooks), then pass its name in `rulebook` when you create the thread. Services that resume the thread by key inherit the rulebook, so they only need the key.
-
-<CodeGroup>
-```javascript JavaScript
-// Create the thread with its rulebook
-await connection.thread('workspace:acme', {
-  label: 'Onboarding: Acme',
-  rulebook: 'customer-onboarding',
-});
-
-// Resume from any later request or worker: the key alone is enough
-const thread = await connection.thread('workspace:acme');
-await thread.step('workspace_provisioned', ctx => {
-  ctx.success('Provisioned');
-  ctx.waitFor();
-});
-```
-```go Go
-// Create the thread with its rulebook
-if _, err := conn.Thread(ctx, "workspace:acme", threadify.ThreadOptions{
-    Label:    "Onboarding: Acme",
-    Rulebook: "customer-onboarding",
-}); err != nil {
-    return err
-}
-
-// Resume from any later request or worker: the key alone is enough
-thread, err := conn.Thread(ctx, "workspace:acme")
-if err != nil {
-    return err
-}
-err = thread.Step("workspace_provisioned").WithOptions(threadify.ReportOptions{WaitFor: true}).
-    Run(ctx, func(step *threadify.StepContext) error {
-        step.Success("Provisioned")
-        return nil
-    })
-```
-```python Python
-# Create the thread with its rulebook
-await connection.thread("workspace:acme", {
-    "label": "Onboarding: Acme",
-    "rulebook": "customer-onboarding",
-})
-
-# Resume from any later request or worker: the key alone is enough
-thread = await connection.thread("workspace:acme")
-async with thread.step("workspace_provisioned", wait_for=True) as ctx:
-    ctx.success("Provisioned")
-```
-</CodeGroup>
-
-| `rulebook` value | Version the thread follows |
-| --- | --- |
-| `'customer-onboarding'` | The latest `live` version when the thread is created, pinned for the thread's life |
-| `'customer-onboarding:2'` | Version `2` |
-
-- **Preserved on resume:** Resuming an existing thread via `connection.thread(key, { rulebook })` keeps its stored primary rulebook and rejects conflicting `rulebook` options so typos never silently stack workflows. To layer additional rulebooks (or attach the first rulebook to an active thread that started without one), use [mid-flight attachment](#attach-a-rulebook-mid-flight).
-- **Every step is judged:** Rules run as each step lands. Request [synchronous validation](/core-concepts/execution-waits#after-reporting-the-outcome) to wait for the verdict and get an error if a rule is violated; otherwise the step is flagged and you can [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` (see [When a step breaks a rule](/core-concepts/creating-rulebooks#when-a-step-breaks-a-rule)).
-- **Before actions you can't undo:** Rules on recorded steps catch problems after the fact. Call [`can`](/core-concepts/execution-waits) first to stop them before they happen.
-- **Other entry points:** [A step by key](#record-one-step-by-key) takes `rulebook` in its `thread` defaults, the CLI takes `threadify threads resolve --rulebook`, and OpenTelemetry spans set [`threadify.rulebook`](/opentelemetry).
+Pass `rulebook` in the creation options to [pin a published version](/core-concepts/attach-rulebooks). Other services only need the thread key to resume it.
 
 ### Attach a rulebook mid-flight
 
-When a compliance or regional workflow only becomes known part-way through execution (for example, once `billing_address_captured` reveals `country === "DE"`), attach additional published rulebooks to the active thread—from your application SDK, inside a rulebook check, from a hosted job, or via the CLI/REST API. You can also attach a rulebook mid-flight to an active thread that started without one.
-
-<CodeGroup>
-```javascript JavaScript
-// From an application service
-await thread.attachRulebook('eu-gdpr', {
-  reason: 'Billing address country is DE',
-});
-
-// Or declaratively inside a @threadify/rules check
-buildRule('Attach EU GDPR rules for EEA billing addresses', {
-  on: 'billing_address_captured',
-  check({ step, attachRulebook }) {
-    if (step?.context.country === 'DE') {
-      attachRulebook('eu-gdpr', { reason: 'Billing country is DE' });
-    }
-  },
-});
-```
-```go Go
-_, err := thread.AttachRulebook(ctx, "eu-gdpr", "Billing address country is DE")
-if err != nil {
-    return err
-}
-```
-```python Python
-await thread.attach_rulebook("eu-gdpr", reason="Billing address country is DE")
-```
-```sh CLI
-threadify threads attach-rulebook --id THREAD_ID --rulebook eu-gdpr --reason "Billing address country is DE"
-```
-```bash REST
-curl -X POST https://threadify.example.com/v1/threads/THREAD_ID/rulebooks \
-  -H "X-API-Key: $THREADIFY_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"rulebook":"eu-gdpr","reason":"Billing address country is DE"}'
-```
-</CodeGroup>
-
-- **Append-only and version-pinned:** Pass `'eu-gdpr'` to pin the current `live` version at attach time, or `'eu-gdpr:2'` / `'eu-gdpr@2'` to pin version `2`. Re-attaching the same rulebook at a compatible version is a no-op (`alreadyAttached: true`); a conflicting version is rejected (`409 attach_conflict`). Attaching to a completed or deleted thread is rejected (`409` / `404`). SDK calls return `{ alreadyAttached, attachment, attachedRulebooks }` and update `thread.attachedRulebooks` (`AttachedRulebooks` in Go, `attached_rulebooks` in Python). Rules may invoke `attachRulebook(...)` up to 16 times per rule evaluation.
-- **Forward evaluation with full history:** Newly attached rules govern every subsequent `can`, step, `$job.*`, `$thread.*`, and `after` timer while still reading all earlier steps via `thread.step(...)` and `thread.steps`. Promoting an initially ungoverned thread automatically backfills prior recorded steps so newly attached rules see full history, and arms the rulebook's `maxDuration` timer (secondary rulebooks attached to a thread that already has a primary rulebook do not schedule a new `maxDuration`). Step-triggered `after` timers on a rulebook attached by an `on: "<step>"` rule arm immediately for that step.
-- **Step scope unioning & hook safety:** When multiple attached root rulebooks are active, steps declared on any attached root's `on`, `before`, or `after.step` triggers are unioned across roots (while explicit `steps.ignore` takes precedence and explicit `steps.allow` lists that aren't backed by rule triggers stay enforced per root). Hook drop/read conflicts are enforced bidirectionally—attaching a rulebook whose `beforeStore` hook drops a key read by an already-attached rulebook, or whose rules read a key dropped by an already-attached `beforeStore` hook, is rejected with `409 hook_conflict`.
-- **Permissions & cross-team sharing:** Requires `thread.write` and access to a rulebook owned by or shared with the caller's team. Attaching another team's shared rulebook never grants thread visibility back to that rulebook's owning team.
-- **Stage attribution & query scope:** GraphQL `thread.rulebooks`, `threadComparisonFlow.rulebooks`, MCP `threads`, `threadify threads get`, and the Thread UI header and execution timeline record which rulebooks started with the thread (`stage: "start"`) and which attached mid-flight (`stage: "midflight"`, `attachedAtStep`, `attachedAtStepIndex`, `attachedBy`, `reason`). Filtering threads by `rulebookName` matches both primary and mid-flight attached rulebooks, whereas `rulebookResults` / coverage and `thread.children(rulebook)` scope to the primary `rulebook_name` (secondary rules appear under the primary rulebook's coverage marked `superseded: true`).
+If you learn which policy applies later, [attach it to the active thread](/core-concepts/attach-rulebooks#attach-a-rulebook-mid-flight).
 
 ## Record one step by key
 
-Use a key when the service knows the business ID and has no thread handle. The SDK starts timing locally. When the work finishes, it sends a single request with the key, timestamps, outcome, selected data and any sub-steps. The Engine creates or resumes that key and records the step. A failed operation can also be the first step on a new thread.
+If your service only knows the key, call `conn.step` directly. The SDK runs the callback first and sends one report. The Engine creates or resumes the thread when it receives the report.
 
-<CodeGroup>
-```javascript JavaScript
-const { result } = await connection.step('workspace:acme', 'welcome_sent', async ctx => {
-  ctx.thread({ label: 'Onboarding: Acme', refs: { workspace_id: 'acme' } });
-  const delivery = await sendWelcome('acme');
-  ctx.addContext({ deliveryId: delivery.id });
-  return ctx;
-});
-console.log(result.threadId);
+<Warning>
+Use a thread handle and [check permission first](/core-concepts/execution-waits) if an action can be denied. Reporting by key only reveals a closed thread, missing permission or a conflicting rulebook after the action runs.
+</Warning>
+
+<CodeGroup dropdown>
+
+```javascript title="Record a welcome email by key"
+await conn.step('workspace:acme', 'welcome_sent', () => sendWelcome('acme'));
 ```
-```go Go
-defaults := threadify.ThreadOptions{
-    Label: "Onboarding: Acme", Refs: map[string]string{"workspace_id": "acme"},
-}
-result, err := conn.Step("workspace:acme", "welcome_sent").
-    WithOptions(threadify.ReportOptions{Thread: &defaults}).
-    RunWithResult(ctx, func(step *threadify.StepContext) error {
-        delivery, err := sendWelcome(step, "acme")
-        if err != nil {
-            return err
-        }
-        step.AddContext(map[string]any{"deliveryId": delivery.ID})
-        return nil
-    })
-if err != nil {
+
+```go title="Record a welcome email by key"
+if err := conn.Step("workspace:acme", "welcome_sent").Run(ctx, func(step *threadify.StepContext) error {
+    _, err := sendWelcome(step, "acme")
+    return err
+}); err != nil {
     return err
 }
-fmt.Println(result.ThreadID)
 ```
-```python Python
-async with connection.step(
-    "workspace:acme", "welcome_sent",
-    thread={"label": "Onboarding: Acme", "refs": {"workspace_id": "acme"}},
-) as ctx:
-    delivery = await send_welcome("acme")
-    ctx.add_context({"deliveryId": delivery.id})
-print(ctx.result.thread_id)
+
+```python title="Record a welcome email by key"
+async with conn.step("workspace:acme", "welcome_sent"):
+    await send_welcome("acme")
 ```
+
 </CodeGroup>
 
-The creation defaults are optional. Use the thread handle when you need to run [`can`](/core-concepts/execution-waits) before work. With a key alone, the SDK learns about missing permissions, a closed thread or a conflicting rulebook only after the work runs.
+Optional creation defaults go in `ctx.thread({...})` in JavaScript, `ReportOptions.Thread` in Go or the `thread=` argument in Python.
 
 If you already have an internal ID, use an explicit ID target. This requires an existing writable thread. A string always means a key, even when it looks like a UUID.
 
+<Accordion title="Step calls by thread ID" icon="table" defaultOpen>
+
 | JavaScript | Go | Python |
 | --- | --- | --- |
-| `connection.step({ threadId }, name, fn)` | `conn.StepByID(id, name).Run(ctx, fn)` | `async with connection.step({"thread_id": tid}, name)` |
+| `conn.step({ threadId }, name, fn)` | `conn.StepByID(id, name).Run(ctx, fn)` | `async with conn.step({"thread_id": tid}, name)` |
 
-- **Repeats:** Pass an explicit `idempotencyKey` when repeating the same step with identical context, or repeats are treated as [duplicates](/core-concepts/tracking-workflows#idempotency).
+</Accordion>
+
+- **Repeats:** Pass an explicit `idempotencyKey` when repeating the same step with identical context, or repeats are treated as [duplicates](/core-concepts/retries#idempotency).
 - **Availability** — The Engine must support recording by key. The SDK never retries through a separate thread lookup. [Browser grants](/core-concepts/browser) need both `startThread` and `recordThreadEvent` on the permitted key.
-
-## Connection options
-
-Server SDKs connect over gRPC (HTTP/2).
-
-| JavaScript | Go | Python | Default | Purpose |
-| --- | --- | --- | --- | --- |
-| `maxInFlight` | `WithMaxInFlight` | `max_in_flight` | `10` | Max unacknowledged [notifications](/core-concepts/notifications/subscribing) (`1`–`100`) |
-| `debug` | `WithDebug` | `debug` | `false` | Log protocol messages |
-| — | `WithConnectTimeout` | `connect_timeout` | `10s` | Timeout to open the connection (fixed at `10s` in JS) |
-| — | `WithRequestTimeout` | — | `1s` | Default per-call timeout |
-| — | `WithLogger` | `logger` | — | Custom structured logger |
-| `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/triggered-steps) to register at startup |
-| `stepConcurrency` | `WithStepConcurrency` | `step_concurrency` | `10` | Concurrent triggered runs per connection (`1`–`100`) |

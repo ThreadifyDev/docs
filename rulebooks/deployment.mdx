@@ -1,0 +1,84 @@
+---
+title: "Require approval for a deployment"
+description: "Block a production deployment until a second person approves a valid change ticket."
+---
+
+Use one thread per release. Record two steps from a trusted service using authenticated user IDs. The API key in `step.actor` may be shared by several people.
+
+<Accordion title="Required request and approval fields" icon="table" defaultOpen>
+
+| Step | Required context |
+| --- | --- |
+| `deploy_requested` | `requestedBy` identifies the requester. |
+| `change_approved` | `approver` identifies a different person. `ticket` matches a change ID such as `CHG-123`. |
+
+</Accordion>
+
+## Define the approval check
+
+Save this rulebook as `production-changes.rulebook.ts`. The rule checks the latest request and approval when the application asks to deploy.
+
+```ts title="Require a valid ticket and a second person" icon="code"
+import { buildRule, rulebook } from "@threadify/rules";
+
+export default rulebook("production-changes", [
+  buildRule("Require a second approver", {
+    before: "prod:deploy",
+    check({ thread, deny }) {
+      const request = thread.step("deploy_requested");
+      const approval = thread.step("change_approved");
+      const requester = request?.context.requestedBy;
+      const approver = approval?.context.approver;
+      const ticket = approval?.context.ticket;
+
+      if (request?.status !== "success" || approval?.status !== "success" ||
+          approval.at < request.at) {
+        deny("Get approval for the latest request");
+      } else if (typeof ticket !== "string" || !/^CHG-[0-9]+$/.test(ticket)) {
+        deny("Provide a valid change ticket");
+      } else if (typeof requester !== "string" || !requester.trim() ||
+                 typeof approver !== "string" || !approver.trim() ||
+                 requester.trim() === approver.trim()) {
+        deny("A different person must approve the deployment");
+      }
+    },
+  }),
+]);
+```
+
+## Gate the deployment
+
+[Publish the rulebook](/core-concepts/creating-rulebooks#write-and-publish-the-rule) and [start a thread](/core-concepts/attach-rulebooks) with `rulebook: "production-changes"`. Use your release function in place of `deploy`.
+
+<CodeGroup dropdown>
+
+```javascript title="Wait for the verdict and ask to deploy"
+await thread.waitFor("change_approved");
+await thread.can("prod:deploy");
+await thread.step("prod:deploy", () => deploy());
+```
+
+```go title="Wait for the verdict and ask to deploy"
+if _, err := thread.WaitFor(ctx, "change_approved", nil); err != nil {
+    return err
+}
+if _, err := thread.Can(ctx, "prod:deploy", nil); err != nil {
+    return err
+}
+return thread.Step("prod:deploy").Run(ctx, func(*threadify.StepContext) error {
+    return deploy()
+})
+```
+
+```python title="Wait for the verdict and ask to deploy"
+await thread.wait_for("change_approved")
+await thread.can("prod:deploy")
+async with thread.step("prod:deploy"):
+    await deploy()
+```
+
+</CodeGroup>
+
+Stop on any error. In a test environment, verify that `CHG-123` approved by a second person runs `deploy`. Repeat with a malformed ticket or the requester as approver. In both cases `can` should reject before `deploy` runs.
+
+For multiple attempts on one thread, [require a fresh approval each time](/core-concepts/execution-waits#each-attempt-needs-its-own-approval).

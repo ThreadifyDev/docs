@@ -1,0 +1,84 @@
+---
+title: "threadify agent"
+description: "Start an interactive session or run a single prompt against the Engine’s AI assistant."
+---
+
+[Sign in](/cli#authenticate) to an Engine with [the assistant enabled](/personal-ai-gateway). From your repository, start a conversation or ask one question.
+
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="Interactive" icon="terminal">
+
+```sh
+threadify agent
+```
+
+</Tab>
+
+<Tab title="One question" icon="comment">
+
+```sh
+threadify agent --once "Which checkout steps are missing?"
+```
+
+</Tab>
+
+<Tab title="Read-only JSON" icon="file-code">
+
+```sh
+threadify agent --once --read-only --json < prompt.txt
+```
+
+</Tab>
+
+</Tabs>
+
+## Review changes
+
+The CLI reads your repository and can inspect Mermaid, BPMN and PDF files. Use `--doc` or `--skill` to add read-only context. The agent can fetch an exact HTTP or HTTPS URL you provide using `fetch_url`.
+
+Review each patch before applying it. Press `o` to open it, `s` to save, `y` to apply or `n` to decline. Use `/changes` to inspect the result and `/undo` to revert the last batch. Without Git the CLI writes confirmed changes directly. It compiles proposed rulebooks locally before saving.
+
+The CLI deletes the session when you exit. Save any patches you want to keep first.
+
+## Flags
+
+The default timeout is five minutes. Use `--timeout` to change it. Both `--yes` and `--auto` can apply changes without confirmation.
+
+<Accordion title="Agent command options" icon="table" defaultOpen>
+
+| Flag | Default / Env | Behavior |
+| --- | --- | --- |
+| `--dir PATH` | Git root or current directory | Repository root exposed to read-only local tools. |
+| `--rulebooks-dir PATH` | `threadify/rulebooks` | Output directory for proposed `.rulebook.ts` files. |
+| `--skill PATH` | — | Mounts a read-only external skill directory or file at `@skills/<name>` (repeatable). |
+| `--doc PATH` | — | Mounts a read-only doc directory or file (PDF, BPMN, Mermaid, Markdown) at `@docs/<name>` (repeatable). |
+| `--model ID` | `THREADIFY_CLI_AGENT_MODEL` → `THREADIFY_AGENT_MODEL` | Overrides the model for CLI agent turns (otherwise uses the Engine's `ai.gateway.cli_model` / `model`). |
+| `--thinking` | `false` | Expands full agent reasoning blocks live instead of collapsing them. |
+| `--once` | `false` | Runs a single prompt (from positional arguments or piped stdin) and exits. |
+| `--yes`, `-y` | `false` | Applies valid proposed rulebooks and code changes without prompting. |
+| `--auto` | `false` | Runs one clear task non-interactively: implies `--once --yes` and disables `ask_question`. |
+| `--read-only` | `false` | Disables local file-edit, patch, and write tools (for CI checks, git hooks, or read-only audits). |
+| `--max-turns N` | — | Caps the maximum reasoning/tool turns for the CLI agent session. |
+| `--json` | `false` | Emits structured JSON output (only valid with `--once` or `--auto`). |
+
+</Accordion>
+
+## Interactive slash commands
+
+<Accordion title="Session commands and actions" icon="table" defaultOpen>
+
+| Command | Behavior |
+| --- | --- |
+| `/thoughts` | Expands reasoning blocks from the last turn. |
+| `/thinking` | Toggles live expanded reasoning (default: hidden). |
+| `/changes`, `/patches` | Lists proposed, applied, saved, or reverted patches from the session. |
+| `/undo` | Cleanly reverts the last applied patch batch (refuses if modified on disk since applying). |
+| `/patch save [PATH]` | Exports all session patches into a single `.patch` file (default: `threadify-changes.patch`). |
+| `/clear` | Deletes the current ephemeral session and starts a fresh one. |
+| `/help` | Displays available interactive commands. |
+| `/exit`, `/quit` | Ends the session and deletes ephemeral session state. |
+
+</Accordion>
+
+[CLI login and global flags](/cli#authenticate)

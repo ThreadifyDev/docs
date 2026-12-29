@@ -1,0 +1,54 @@
+---
+title: "Rulebook versions and sharing"
+description: "Choose a version, import shared rules and understand which teams can use them."
+---
+
+[Sync a rulebook](/cli/rulebooks) as a draft for review. Publish it to make it available to new threads. Existing threads keep their pinned version.
+
+## Choose a version
+
+<Accordion title="How rulebook names select versions" icon="table" defaultOpen>
+
+| `rulebook` value | Behavior |
+| --- | --- |
+| `'production-changes'` | Pins to the latest `live` version when the thread is created. |
+| `'production-changes:2'` | Pins to version `2`. |
+| Omitted on resume | Reuses the thread's stored rulebook version. |
+
+</Accordion>
+
+Active threads keep their pinned version after newer versions are published. Passing a different rulebook or version when resuming a thread via `connection.thread(key, { rulebook })` is rejected; to layer an additional rulebook (or promote an initially ungoverned thread) once runtime context such as region or tier is known, call [`thread.attachRulebook(...)` or `attachRulebook(...)` inside a rule](/core-concepts/attach-rulebooks#attach-a-rulebook-mid-flight).
+
+## Versions, sharing and team ownership
+
+- **Immutable versions:** `threadify rule sync` uploads a `draft` version (promote it to `testing` or `live` in **Rulebooks**, through the API, or with `--publish`). Active threads stay pinned to the version they started on.
+- **Shared rules:** Pass `{ imports: ["change-management", "security-baseline@3"] }` to `rulebook(...)` to reuse rules across processes, or attach a shared rulebook mid-flight via `attachRulebook(...)` / `POST /v1/threads/:id/rulebooks`. Cross-team imports and mid-flight attachments need the target rulebook to be shared (`teams`, or admin-only `engine`; the default is `private`). Sharing grants read-only access for imports, mid-flight attachment, and backtesting only: it never grants thread visibility back to the shared rulebook's owning team or changes who acts, and a shared rule's `ctx.triggerJob` / `ctx.triggerStep` calls for the owning team's jobs or app steps are skipped on importers' threads.
+- **Deprecation and unsharing:** Owners (or admins) can deprecate a rulebook (`threadify rule deprecate` or the dashboard) with a notice and optional date before unsharing. Unsharing, or narrowing sharing, blocks new threads and publishing for teams that lost access until they remove the import. Threads already running finish cleanly.
+- **Delete protection:** A rulebook (or version) can't be deleted while an active importer (`live`, `testing`, or `draft`) still imports it (`409 rulebook_has_importers`). Remove the imports first.
+- **Team scope:** Non-admins sync into their own team; admins default to **Default** unless they pass `--team <slug>`.
+- **Moving teams:** Threads inherit the starting service's team and (for same-team rulebooks) the primary rulebook's team; attaching another team's shared rulebook mid-flight does not add that team to thread visibility. Admins can reassign a rulebook with **Move to team** in the dashboard or `PUT /v1/rulebooks/:name/team`.
+
+## Process summary (`options.summary`)
+
+Document the requirement, the rule that implements it and any approved exceptions. The dashboard and AI assistants can read this information. Add a string or a `RulebookProcessSummary` object of up to 16 KiB to your rulebook options. You can also set it with `threadify rule summary <name>` or MCP `set_rulebook_summary`.
+
+Pass `options` as the third argument to `rulebook()`.
+
+```ts title="Document a refund rule" icon="code"
+const options = {
+  summary: {
+    summary: "Refunds above $500 require manager approval.",
+    sourceLabel: "Ops refund policy",
+    translations: [{
+      requirement: "Apply the $500 limit",
+      implementation: "Check approval before issuing a refund",
+      rules: ["Require manager approval"],
+    }],
+    assumptions: ["Amounts are in USD."],
+    exceptions: [{ scope: "Pilot accounts", reason: "Approved waiver for Q4" }],
+  },
+};
+```
+
+- **Field limits:** `summary` ≤ 4,000 chars; `sourceLabel` ≤ 200 chars; up to 30 `translations` (each `requirement`/`implementation` ≤ 500 chars, up to 10 `rules` × 200 chars); up to 20 `assumptions` (≤ 500 chars each); up to 30 `exceptions` (`scope`/`reason` ≤ 500 chars, plus optional `approvedBy`/`approvedAt`).
+- **Sync & approval preservation:** Syncing a rulebook without `options.summary` preserves any existing rulebook-level `processSummary` set via `threadify rule summary`, MCP `set_rulebook_summary`, or `PUT /v1/rulebooks/:name/summary`. Declaring `options.summary` without `exceptions` preserves existing approved exceptions (including exceptions added when declining a proposal with `recordException: true`). Clear a stored summary with `threadify rule summary <name> --remove` or `DELETE /v1/rulebooks/:name/summary`.

@@ -1,0 +1,94 @@
+---
+title: "Rule context · CheckContext"
+description: "Look up the inputs and actions available to a synchronous rulebook check."
+---
+
+A rule receives a read-only snapshot of the thread. Use `ctx.trigger` to identify what started the check. For job handlers, use the separate [job context](/core-concepts/jobs/ctx-reference).
+
+## CheckContext
+
+<Accordion title="Inputs available to a rule" icon="table" defaultOpen>
+
+| Member | Type / Signature | Details |
+| --- | --- | --- |
+| `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
+| `require.has(name)` | `(string) => boolean` | Tracks a dependency and checks whether the step was recorded. |
+| `require.succeeded(name)` | `(string) => boolean` | Tracks a dependency and checks whether the latest report succeeded. |
+| `profiles` | `KnownProfiles` | Read [profile metrics](/rulebooks/profiles) for referenced entities with `.within("7d")` or `.allTime()`. |
+| `connectors` | `RuleConnectors` | `.repo()` and `.doc()` read [cached team snapshots](/rulebooks/decisions) without live HTTP. |
+| `decide` | `RuleDecide` | [Synchronous decision](/rulebooks/decisions) with `decide(spec)`, `.yesNo()`, `.choose()` or `.score()`. Limit of four calls per rule. |
+| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
+| `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
+| `job` | `JobOutcome \| null` | Finished run details (`name`, `kind`, `runId`, `version`, `workerVersion`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`, `output`) for `$job.*` rules; `null` otherwise. |
+| `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
+
+</Accordion>
+
+Use `require` only in `before` and step-based `on` rules. A dependency check returns a boolean. Call `deny` or `violate` to enforce the result.
+
+Profiles and decisions work in `before`, `on` and `after`. The Engine loads profile metrics for matching rules that statically reference them. Backtests replay saved decisions. Hooks cannot call `decide`.
+
+## Actions
+
+<Accordion title="Actions a rule can take" icon="table" defaultOpen>
+
+| Member | Type / Signature | Details |
+| --- | --- | --- |
+| `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
+| `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects) and records a coalesced denial on the thread. **`before` rules only.** |
+| `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Set a `GUIDED` (default) or `STRICT` expectation. A match clears it on success. Repeating the rule replaces it. Unavailable on terminal `$thread.*` events. |
+| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | [End the thread](/core-concepts/ending-threads) from a step, timer or job rule. Accepts `closed` (default), `completed` or `cancelled`. Can accompany a violation. |
+| `attachRulebook(name, opts?)` | `(string, { reason? }) => void` | [Attach a rulebook](/core-concepts/attach-rulebooks) from a step, timer, job or `$thread.started` rule. Up to 16 calls per evaluation. |
+| `triggerJob(name, input?)` | `(KnownJobName, input?) => void` | Queue a [hosted job](/core-concepts/hosted-jobs) in Threadify. |
+| `triggerStep(name, input?)` | `(KnownAppStepName, input?) => void` | Queue a [trigger-only step](/core-concepts/jobs/triggered-steps) registered in your service. |
+
+</Accordion>
+
+A close with status `closed` or `completed` waits for in-flight rulebook jobs before sealing the thread.
+
+Both triggers work in step, timer, terminal thread and job rules, including when the check records a violation. They are disallowed in `before` and do not dispatch from `$thread.started`. See [dispatch and sharing rules](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome).
+
+## Thread and step API
+
+<Accordion title="Thread properties and methods" icon="table" defaultOpen>
+
+| `Thread` member | Returns | Description |
+| --- | --- | --- |
+| `id`, `rulebook`, `status`, `startedAt` | `string` | Thread identity, rulebook name, status, and ISO 8601 start time. |
+| `parentId` | `string \| null` | Linked parent thread ID from `linkedThread:parent`, or `null`. |
+| `refs`, `tags`, `steps` | `Record`, `string[]`, `Step[]` | External refs, tags, and recorded steps (oldest first). |
+| `denials` | `readonly StepDenial[]` | Coalesced denied `can` / disallowed step attempts (`step`, `rule`, `message`, `actor`, `count`, `firstAt`, `lastAt`), oldest first. |
+| `omittedSteps` | `Readonly<Record<string, number>>` | Capped counter map of ignored/omitted steps (max 32 keys + `"_other"`). |
+| `nextSteps` | `readonly ExpectedNextStep[]` | Active `ctx.next(...)` expectations (`steps`, `mode`, `reason`, `rule`, `rulebook`, `setAt`). |
+| `step(name)` | `Step \| null` | Latest step with `name`, or `null`. |
+| `stepsNamed(name)` | `readonly Step[]` | All steps with `name`, oldest first. |
+| `stepsMatching(pattern)` | `readonly Step[]` | All steps matching a `*`/`?` glob pattern, oldest first. |
+| `denialCount(stepPattern?)` | `number` | Sum of coalesced denial counts across the thread, optionally filtered by exact step name or glob pattern. |
+| `has(name)` | `boolean` | `true` if any step with `name` was recorded. |
+| `succeeded(name)` | `boolean` | `true` if the latest step with `name` has status `"success"`. |
+| `parent()` | `Thread \| null` | Lazily loads and caches the linked [parent thread](/core-concepts/data-retrieval/thread-chains). |
+| `children(rulebook?)` | `readonly Thread[]` | Lazily loads direct child threads (oldest first), optionally filtered by rulebook name. |
+| `child(rulebook?)` | `Thread \| null` | Latest direct child thread (optionally filtered by rulebook name), or `null`. |
+
+</Accordion>
+
+### Step fields
+
+<Accordion title="Step properties and types" icon="table" defaultOpen>
+
+| `Step` field | Type | Notes |
+| --- | --- | --- |
+| `name`, `status` | `string` | Step name and status (e.g. `"success"`, `"failed"`, `"in_progress"`). |
+| `context` | `Record<string, Json>` | Flat context payload recorded on the step. |
+| `actor` | `string` | Authenticated API-key / principal ID (**not** the SDK service name or end-user ID). |
+| `service` | `string` | SDK `serviceName` that recorded the step. |
+| `at` | `string` | ISO 8601 completion timestamp. Use this instead of the system clock. |
+| `retries` | `number` | Retry count for the step. |
+
+</Accordion>
+
+<Warning>
+  `succeeded(name)` checks the reported status. A successful step can still have a violation. Rules cannot read another step’s verdict. To require both a successful report and passing rules, have the caller [wait for the verdict](/core-concepts/wait-for) before asking for permission.
+</Warning>
+
+For separation of duties, record the human user’s ID in `step.context`. Several users may share the API key represented by `step.actor`.

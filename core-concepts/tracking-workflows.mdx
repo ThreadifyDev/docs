@@ -1,23 +1,48 @@
 ---
 title: Record steps
-description: Report each operation in a thread with its outcome and data, including failures, retries, sub-steps and idempotency.
+description: "Record the outcome of one operation, add context and measure child operations."
 ---
 
-A step records one operation in a thread (a workspace provisioned, an email sent, a tool called) with a name, an outcome and context.
+Use `thread.step` on an [active thread](/core-concepts/threads) to record one operation. The SDK times the callback or Python block, reports the outcome and waits for acknowledgement.
 
-This page covers **regular steps**: work your code runs now and reports once. When a rule should decide when the work runs, and Threadify should retry it until it finishes, register a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Steps, trigger-only steps and hosted jobs](/core-concepts/jobs/overview) compares the three.
+Wrap the call that sets up login in your identity service. If it succeeds, the thread timeline shows `sso_configured` with status `success`.
 
-When your application starts the work, place it inside a callback or Python block. Timing starts on entry. On exit the SDK sends the outcome, timing, context and children together, then waits for acknowledgement.
+<CodeGroup dropdown>
 
-<CodeGroup>
-```javascript JavaScript
+```javascript title="Record login setup without extra fields"
+const sso = await thread.step('sso_configured', () => identity.configureSso('acme'));
+```
+
+```go title="Record login setup without extra fields"
+if err := thread.Step("sso_configured").Run(ctx, func(step *threadify.StepContext) error {
+    return identity.ConfigureSSO(step, "acme")
+}); err != nil {
+    return err
+}
+```
+
+```python title="Record login setup without extra fields"
+async with thread.step("sso_configured"):
+    sso = await identity.configure_sso("acme")
+```
+
+</CodeGroup>
+
+## Context
+
+Add context when you need to see what happened. For example, record the region and seat count returned by your workspace provisioning service. The returned workspace stays in your application. Only the fields you add to the step appear in its context.
+
+<CodeGroup dropdown>
+
+```javascript title="Record provisioning with context"
 const workspace = await thread.step('workspace_provisioned', async ctx => {
   const created = await provisioner.create('acme');
   ctx.addContext({ region: created.region, seats: created.seats });
   return created;
 });
 ```
-```go Go
+
+```go title="Record provisioning with context"
 workspace, err := threadify.RunStep(ctx, thread, "workspace_provisioned",
     func(step *threadify.StepContext) (Workspace, error) {
         created, err := provisioner.Create(step, "acme")
@@ -30,31 +55,45 @@ if err != nil {
     return err
 }
 ```
-```python Python
+
+```python title="Record provisioning with context"
 async with thread.step("workspace_provisioned") as ctx:
     workspace = await provisioner.create("acme")
     ctx.add_context({"region": workspace.region, "seats": workspace.seats})
 ```
+
 </CodeGroup>
 
-For these immediate steps, return values stay in your code. When you only need timing and outcome, skip the context entirely.
+Call `addContext` several times to merge fields. [Rules](/core-concepts/rulebook-rules) and [entity profiles](/entity-profiles/overview) can read them. Use [references](/core-concepts/threads#references) for IDs shared across runs.
 
-<CodeGroup>
-```javascript JavaScript
-const sso = await thread.step('sso_configured', () => identity.configureSso('acme'));
+### Private context fields
+
+Pass the private flag when attaching sensitive context values that should be vaulted as stateless PQ SIV `$tok:v1:` tokens before ledger hashing and storage (uses `THREADIFY_DATA_ENCRYPTION_KEY` when set, or derives a fallback key from Engine secrets). Works on both top-level steps and sub-steps, even on threads without a rulebook:
+
+<CodeGroup dropdown>
+
+```javascript title="Mark fields as private"
+ctx.addContext({ ssn: '123-45-6789' }, true);
 ```
-```go Go
-err := thread.Step("sso_configured").Run(ctx, func(step *threadify.StepContext) error {
-    return identity.ConfigureSSO(step, "acme")
-})
+
+```go title="Mark fields as private"
+step.AddPrivateContext(map[string]any{"ssn": "123-45-6789"})
+// Or: step.AddContext(map[string]any{"ssn": "123-45-6789"}, true)
 ```
-```python Python
-async with thread.step("sso_configured"):
-    sso = await identity.configure_sso("acme")
+
+```python title="Mark fields as private"
+ctx.add_context({"ssn": "123-45-6789"}, private=True)
 ```
+
 </CodeGroup>
+
+In [hosted jobs](/core-concepts/jobs/ctx-reference#checkpointed-steps) and [triggered steps](/core-concepts/jobs/triggered-steps), pass `privateKeys` (supports exact names and `*`/`?` globs) on step checkpoints (`PrivateKeys` in Go, `private_keys` in Python).
+
+Tokenized values are detokenized in-memory only for rules whose AST reads them, scrubbed to `"[private]"` in violation messages/evidence/`closeThread`/`attachRulebook`/`triggerJob`/`triggerStep` outputs, stripped before `ctx.decide`, and kept sealed on MCP egress (authorized decryption is available only to `admin` callers via GraphQL `StepStateInfo.rawContext` with `thread.read.raw`, which is audit-logged). Rulebooks can also drop or tokenize keys centrally via [`hooks.beforeStore`](/rulebooks/before-store).
 
 ## Outcomes and SDK methods
+
+<Accordion title="Step outcome methods by language" icon="table" defaultOpen>
 
 | Action | JavaScript | Go | Python |
 | --- | --- | --- | --- |
@@ -63,81 +102,26 @@ async with thread.step("sso_configured"):
 | Mark a business failure | `ctx.failed(text)` | `step.Failed(text)` | `ctx.failed(text)` |
 | Mark a handled error | `ctx.error(text)` | `step.Error(text)` | `ctx.error(text)` |
 
+</Accordion>
+
 - A normal return defaults to `success`. Outcome methods only update the pending report. You can continue adding data until the callback or block ends.
 - An escaping exception, rejected promise, returned Go error or panic sets `error` and propagates to the caller. An explicit failure or error message can supply a safe explanation. The SDK omits raw exceptions and stack traces.
-- To [wait for the rulebook verdict](/core-concepts/execution-waits#after-reporting-the-outcome), use `ctx.waitFor()` in JavaScript, `WithOptions(threadify.ReportOptions{WaitFor: true})` in Go, or `wait_for=True` in Python.
+- To [wait for the rulebook verdict](/core-concepts/wait-for#after-reporting-the-outcome), use `ctx.waitFor()` in JavaScript, `WithOptions(threadify.ReportOptions{WaitFor: true})` in Go, or `wait_for=True` in Python.
 - If reporting fails, the SDK never reruns your work or sends a second outcome. A crash before exit leaves no step in Threadify. A delivery timeout can leave the outcome uncertain.
 
 <Note>
-For a single operation, [pass a thread key or existing ID directly to `connection.step(...)`](/core-concepts/threads#record-one-step-by-key). Call `connection.thread(...)` when you want to open a thread handle upfront.
+For a single operation, [pass a thread key or existing ID directly to `conn.step(...)`](/core-concepts/threads#record-one-step-by-key). Call `conn.thread(...)` when you want to open a thread handle upfront.
 </Note>
 
 ### Recording is not the same as passing
 
 Each step has an **outcome**, which you report, and a **verdict**, which says whether it followed your rules. They can differ: a deploy can succeed and still break a rule, because nobody approved it.
 
-Reporting a step returns as soon as it's stored, before the verdict. To wait for the verdict, use [synchronous validation](/core-concepts/execution-waits#after-reporting-the-outcome).
-
-## Context
-
-`addContext` stores string key–value pairs that [rules](/core-concepts/rulebook-rules) and [entity profiles](/entity-profiles/overview) read. Call it several times before reporting to merge fields.
-
-Context is where the facts behind a decision belong: what a step looked up, found or did. A rule that needs "how was identity verified?" reads it from the step that verified it (`ctx.thread.step("identity_verified")?.context.method`), so the evidence and the decision sit together on the ledger. Use [references](/core-concepts/threads#references) for IDs instead.
-
-### Private context fields
-
-Pass the private flag when attaching sensitive context values that should be vaulted as stateless PQ SIV `$tok:v1:` tokens before ledger hashing and storage (uses `THREADIFY_DATA_ENCRYPTION_KEY` when set, or derives a fallback key from Engine secrets). Works on both top-level steps and sub-steps, even on threads without a rulebook:
-
-<CodeGroup>
-```javascript JavaScript
-ctx.addContext({ ssn: '123-45-6789' }, true);
-```
-```go Go
-step.AddPrivateContext(map[string]any{"ssn": "123-45-6789"})
-// Or: step.AddContext(map[string]any{"ssn": "123-45-6789"}, true)
-```
-```python Python
-ctx.add_context({"ssn": "123-45-6789"}, private=True)
-```
-</CodeGroup>
-
-In [hosted jobs](/core-concepts/jobs/ctx-reference#checkpointed-steps-ctxstep) and [triggered steps](/core-concepts/jobs/triggered-steps), pass `privateKeys` (supports exact names and `*`/`?` globs) on step checkpoints (`PrivateKeys` in Go, `private_keys` in Python).
-
-Tokenized values are detokenized in-memory only for rules whose AST reads them, scrubbed to `"[private]"` in violation messages/evidence/`closeThread`/`attachRulebook`/`triggerJob`/`triggerStep` outputs, stripped before `ctx.decide`, and kept sealed on MCP egress (authorized decryption is available only to `admin` callers via GraphQL `StepStateInfo.rawContext` with `thread.read.raw`, which is audit-logged). Rulebooks can also drop or tokenize keys centrally via [`hooks.beforeStore`](/core-concepts/rulebook-rules#lifecycle-hooks).
+Reporting a step returns as soon as it's stored, before the verdict. To wait for the verdict, use [synchronous validation](/core-concepts/wait-for#after-reporting-the-outcome).
 
 ## Failures and retries
 
-Use a business failure when the operation returns normally with an unsuccessful result. Unexpected errors propagate automatically.
-
-<CodeGroup>
-```javascript JavaScript
-const available = await thread.step('region_checked', async ctx => {
-  const ok = await provisioner.isAvailable('eu');
-  if (!ok) ctx.failed('Region unavailable');
-  return ok;
-});
-```
-```go Go
-err := thread.Step("region_checked").Run(ctx, func(step *threadify.StepContext) error {
-    ok, err := provisioner.IsAvailable(step, "eu")
-    if err == nil && !ok {
-        step.Failed("Region unavailable")
-    }
-    return err
-})
-```
-```python Python
-async with thread.step("region_checked") as ctx:
-    available = await provisioner.is_available("eu")
-    if not available:
-        ctx.failed("Region unavailable")
-```
-</CodeGroup>
-
-- **A failed step isn't automatically a violation.** Rules decide what counts as wrong. See [Recording is not the same as passing](#recording-is-not-the-same-as-passing).
-- **Retrying with [`can`](/core-concepts/execution-waits):** Each reservation covers one attempt. Call `can` again before retrying (and record a new approval first if your `before` rules require one).
-- **Retrying without `can`:** Give each attempt its own [idempotency key](#idempotency), such as `provision:acme:attempt-2`, so retries aren't dropped as duplicates.
-- For automatic retries, register a [trigger-only step](/core-concepts/jobs/triggered-steps) on your service’s shared connection at startup. A rule queues it with `ctx.triggerStep(name, input)`. The Engine records the named step on success and tracks attempts in **Jobs**.
+Report a business rejection with `failed`. Let unexpected exceptions propagate. Your application decides whether to retry a regular step. [Record retries safely](/core-concepts/retries).
 
 ## Sub-steps
 
@@ -145,8 +129,9 @@ The examples below use `ctx.step` inside an immediate step. The SDK sends these 
 
 Wrap only operations you want to appear under the parent in the dashboard. Ordinary function calls stay invisible. Each child records duration in milliseconds, optional context, a message and `success` or `failed`. Finish all children before leaving the parent. The protocol supports one level of children.
 
-<CodeGroup>
-```javascript JavaScript
+<CodeGroup dropdown>
+
+```javascript title="Measure operations within a step"
 await thread.step('workspace_provisioned', async ctx => {
   await ctx.step('database_created', () => createDatabase());
   await ctx.step('defaults_seeded', async child => {
@@ -156,8 +141,9 @@ await thread.step('workspace_provisioned', async ctx => {
   ctx.addContext({ region: 'eu' });
 });
 ```
-```go Go
-err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+
+```go title="Measure operations within a step"
+if err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
     if err := step.Step("database_created", func(child *threadify.StepContext) error {
         return createDatabase(child)
     }); err != nil {
@@ -169,9 +155,12 @@ err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepCo
         child.AddContext(map[string]any{"templates": templates})
         return err
     })
-})
+}); err != nil {
+    return err
+}
 ```
-```python Python
+
+```python title="Measure operations within a step"
 async with thread.step("workspace_provisioned") as ctx:
     async with ctx.step("database_created"):
         await create_database()
@@ -180,6 +169,7 @@ async with thread.step("workspace_provisioned") as ctx:
         child.add_context({"templates": templates})
     ctx.add_context({"region": "eu"})
 ```
+
 </CodeGroup>
 
 If a child throws, the child is marked failed. The parent reports an error if that exception escapes the parent. Marking a child failed alone leaves the parent free to recover.
@@ -189,45 +179,4 @@ If a child throws, the child is marked failed. The parent reports an error if th
 
 ## Idempotency
 
-Every step report carries an idempotency key. If the key already exists on the thread, Threadify keeps the first report and treats repeats as duplicates. By default, the key is derived from the step name and context.
-
-Set the key yourself, ideally to an ID from the system that did the work, when distinct operations share the same name and context, or when a retry may carry different context:
-
-<CodeGroup>
-```javascript JavaScript
-await thread.step('workspace_provisioned', async ctx => {
-  const job = await provisioner.start('acme');
-  ctx.idempotencyKey(job.id);
-  ctx.addContext({ region: 'eu' });
-});
-```
-```go Go
-err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
-    job, err := provisioner.Start(step, "acme")
-    if err != nil {
-        return err
-    }
-    step.IdempotencyKey(job.ID)
-    step.AddContext(map[string]any{"region": "eu"})
-    return nil
-})
-```
-```python Python
-async with thread.step("workspace_provisioned") as ctx:
-    job = await provisioner.start("acme")
-    ctx.idempotency_key(job.id)
-    ctx.add_context({"region": "eu"})
-```
-</CodeGroup>
-
-| Operation | JavaScript | Go | Python |
-| --- | --- | --- | --- |
-| Set explicit key | `ctx.idempotencyKey(key)` | `step.IdempotencyKey(key)` | `ctx.idempotency_key(key)` |
-| Check duplicate report without a verdict wait | `ctx.result.duplicate` | `threadify.IsDuplicateError(err)` | `ctx.result.duplicate` |
-
-<Warning>
-Never reuse an explicit key for a different operation: the second report will be dropped as a duplicate.
-</Warning>
-
-- **Reservations:** Steps reported after [`can`](/core-concepts/execution-waits) bind to their reservation, so each permitted attempt records separately even with identical name and context.
-- **External side effects:** Threadify prevents duplicate step records, not duplicate actions in other systems. Still pass your provider's idempotency key when you call it.
+[Use the same key for a repeated report](/core-concepts/retries#idempotency) and a new key for a new attempt.

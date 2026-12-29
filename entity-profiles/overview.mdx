@@ -3,11 +3,13 @@ title: Entity profiles
 description: See how one agent, customer, vendor or service performs across every thread it appears in.
 ---
 
-A thread shows one run. An entity profile shows the pattern across many: every run for one agent, customer, vendor or service, with its history, violations and health.
+An entity profile groups every thread with the same reference value. For example, an `agent_id` of `release-bot` lets you see that agent’s deployments, violations and health across runs.
 
-You choose what to group by, such as `agent_id`. This is a complete profile:
+## Quick workflow
 
-```ts
+[Sign in to the CLI](/cli#authenticate) and save this definition as `threadify/profiles/agents.profile.ts`.
+
+```ts title="Define an agent profile" icon="code"
 import { profile } from "@threadify/profiles";
 
 export default profile("agents", {
@@ -16,40 +18,37 @@ export default profile("agents", {
 });
 ```
 
-Add [your own metrics](/entity-profiles/metrics-and-views) when you need them.
+Publish the profile so new activity can appear in it.
 
-## Quick workflow
-
-1. **Scaffold & sign in** — generate `threadify/profiles/<slug>.profile.ts` and connect your [CLI](/cli):
-
-```sh
-threadify profile init agents
-threadify login --url https://threadify.example.com
+```sh title="Publish the agents profile" icon="terminal"
+threadify profile sync threadify/profiles/agents.profile.ts --publish
 ```
 
-2. **Attach refs on threads** — emit one of the profile's declared keys from your services (or set `threadify.ref.<key>` on OpenTelemetry spans; see [References](/core-concepts/threads#references)):
+Set `agent_id` on each [active thread](/core-concepts/threads) that belongs to this agent. With OpenTelemetry, set `threadify.ref.agent_id` on the span.
 
-<CodeGroup>
-```javascript JavaScript
+<CodeGroup dropdown>
+
+```javascript title="Identify the agent on a thread"
 await thread.addRefs({ agent_id: 'release-bot' });
 ```
-```go Go
-err := thread.AddRefs(ctx, map[string]string{"agent_id": "release-bot"})
+
+```go title="Identify the agent on a thread"
+if err := thread.AddRefs(ctx, map[string]string{"agent_id": "release-bot"}); err != nil {
+    return err
+}
 ```
-```python Python
+
+```python title="Identify the agent on a thread"
 await thread.add_refs({"agent_id": "release-bot"})
 ```
+
 </CodeGroup>
 
-3. **Backtest, sync & publish** — validate queries against historical threads before going live:
-
-```sh
-threadify profile test ./threadify/profiles/agents.profile.ts --range 30d
-threadify profile sync ./threadify/profiles/agents.profile.ts
-threadify profile publish agents --version 1
-```
+Complete a run, then [look up `release-bot`](/entity-profiles/queries#cli-commands). Run the workflow again with the same reference. Both threads should appear under one agent.
 
 ## Lifecycle & behavior
+
+<Accordion title="Profile creation and ownership" icon="table" defaultOpen>
 
 | Aspect | Behavior |
 | --- | --- |
@@ -58,12 +57,13 @@ threadify profile publish agents --version 1
 | **Auto-creation** | Profiles appear automatically when threads with matching `refs` arrive for a `live` profile type. Limits follow your [plan](/plans-and-limits). |
 | **Pre-naming** | Create or rename a profile before activity with `threadify profiles create --type-id TYPE_ID --ref-value release-bot --name 'Release bot'`. Re-running updates the name and preserves the ID. |
 
-<Note>
-  New thread activity—including steps written by rulebook-triggered jobs (and any post-close job continuation threads)—appears on entity profiles automatically without double-counting parent threads. Read profiles from [rulebooks](/core-concepts/rulebook-rules#read-entity-profiles) (`ctx.profiles` in `before`, `on`, and `after`), [hosted jobs](/core-concepts/jobs/ctx-reference#context-handles-ctxconnectorsrepo-ctxconnectorsdoc-ctxrulebook-ctxprofile) (`ctx.profile(slug).read()`, `ctx.decide`, `ctx.agent.profile(...)`), headless instruction jobs (`entity_profiles` MCP tool), or export via REST, GraphQL, and SDKs.
-</Note>
+</Accordion>
+
+Steps from rulebook-triggered jobs, including jobs that continue after closure, count toward the parent thread once.
 
 ## Next steps
 
 - [Define a profile](/entity-profiles/defining-profiles) — author `.profile.ts` files and manage versions with the CLI.
 - [Metrics & overview layouts](/entity-profiles/metrics-and-views) — `@threadify/profiles` query builder, aggregations, and `view(...)` reference.
 - [Querying entity profiles](/entity-profiles/queries) — read profiles, metrics, history, and definitions via GraphQL or the CLI.
+- [Use a metric in a rule](/rulebooks/profiles) or [read profiles from a hosted job](/core-concepts/jobs/connectors#context-handles-ctxconnectorsrepo-ctxconnectorsdoc-ctxrulebook-ctxprofile).

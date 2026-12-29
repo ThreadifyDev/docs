@@ -1,0 +1,102 @@
+---
+title: "Connect Nango"
+description: "Configure Nango actions and verify signed events for a team."
+---
+
+Threadify uses Nango’s REST API with an environment API key. Nango’s admin OAuth currently applies to its Management MCP server, so it is not used by this connector. Provider OAuth connections are still managed by Nango.
+
+Nango is configured **organization-wide** under **Settings → Engine & AI → Connector providers → Nango** (`/u/settings?tab=engine&section=providers&provider=nango`), making it available to all teams and jobs. An administrator configures:
+
+- **Base URL:** `https://api.nango.dev`, or the URL of your self-hosted Nango instance.
+- **API secret key:** an environment API key. The connection test uses `GET /integrations`, so the key needs `environment:integrations:list`; action execution needs `environment:tools:call`.
+- **Webhook signing key:** the separate key from **Environment Settings → Webhooks → Signing key**, required when inbound webhooks are enabled.
+
+Credentials are encrypted at rest and never returned by the settings API. Blank secret fields keep saved values when the base URL stays the same. Changing the URL requires new credentials. **Disconnect** removes the organization's saved configuration; it does not delete connections in Nango. Members can inspect settings and test a saved connection; only administrators can change it.
+
+## Job actions
+
+Use `ctx.nango(action, input, { providerConfigKey, connectionId, timeoutMs? })` inside `ctx.step(...)`. The host resolves credentials from the organization's saved Nango connection. Neither the API key nor the webhook signing key is exposed to job JavaScript.
+
+```ts title="Call a Nango action from a job" icon="code"
+import { job } from "@threadify/jobs";
+
+export default job("alert_on_call", {
+  async run(ctx) {
+    await ctx.step("on_call_alerted", async () => {
+      const response = await ctx.nango("send-message", {
+        text: `Workspace ${ctx.input.workspaceId} needs attention`,
+      }, {
+        providerConfigKey: "slack",
+        connectionId: String(ctx.input.connectionId),
+      });
+      if (!response.ok) throw new Error(`Nango action failed: ${response.status}`);
+      return response.data;
+    });
+  },
+});
+```
+
+This calls Nango's [tool-call REST endpoint](https://nango.dev/docs/reference/backend/http-api/tools/call), which supports both current tools and existing deployed actions. The environment API key needs `environment:tools:call`; the settings connection check also needs `environment:integrations:list`. Responses contain `{ ok, status, data }`. Network and response-validation failures throw. Calls have a 20-second default timeout, a 60-second cap, and also respect the job deadline. Redirects are refused.
+
+Completed steps replay without another action call. A crash after a remote action succeeds but before its step is saved can repeat the action: use an application-level deduplication key in action input for non-idempotent writes.
+
+Job dry runs simulate Nango calls by default. `POST /v1/jobs/test` accepts `mockNango` keyed by `integration/action` (or action name), with `{ status, data, error? }` responses, or `liveNango: true` to make real calls. Its `nangoCalls` output records action names, integration and connection IDs, status, and whether calls were mocked or simulated.
+
+## Signed inbound webhooks
+
+Enable inbound webhooks, save the signing key, and copy the displayed `/v1/webhooks/nango/<team-slug>` URL into your Nango environment's **Webhook URLs**. Nango handles provider OAuth and forwarding configuration; Threadify receives its signed notifications. See [Nango's webhook setup](https://nango.dev/docs/guides/platform/webhooks-from-nango).
+
+The shared job event catalog adds `nango.auth`, `nango.sync`, `nango.forward`, and `nango.async_action`. Run `threadify job init` to refresh local event types. `ctx.input.payload` contains the complete Nango envelope, including `providerConfigKey`, `connectionId`, and the original provider event under `payload` for forwarded webhooks.
+
+```ts title="Handle a signed Nango event" icon="code"
+import { job } from "@threadify/jobs";
+
+export default job("nango_hubspot", {
+  on: ["nango.forward"],
+  async run(ctx) {
+    const envelope = (ctx.input.payload ?? {}) as Record<string, any>;
+    const payload = (envelope.payload ?? {}) as Record<string, any>;
+    // Nango sends every integration's events here, so ignore other integrations.
+    if (envelope.providerConfigKey !== "hubspot" || !payload.objectId) return { skipped: true };
+
+    const accountId = String(payload.objectId);
+    const existing = await ctx.findThread({ ref: "crm_account_id", value: accountId });
+    const thread = existing ?? await ctx.startThread({
+      threadKey: `crm:${accountId}`,
+      label: `CRM account ${accountId}`,
+      refs: { crm_account_id: accountId },
+    });
+
+    await ctx.recordStep("crm_account_updated", {
+      threadId: thread.id,
+      status: "success",
+      context: {
+        integration: envelope.providerConfigKey,
+        connectionId: envelope.connectionId ?? "",
+      },
+    });
+  },
+});
+```
+
+Publish the job with `threadify job sync threadify/jobs/nango-hubspot.job.ts --publish`. Manage live event-triggered jobs under **Jobs** filtered to event triggers (`/u/jobs?kind=event`).
+
+Threadify verifies HMAC-SHA256 over the raw request body using `X-Nango-Hmac-Sha256`; the legacy signature and unsigned requests are rejected. Notifications marked `unverified` by Nango are rejected. Unknown future webhook types are acknowledged and ignored. Only live handlers subscribing to the exact event execute, with the existing team-scoped thread correlation and step-writing behavior.
+
+Nango supplies no delivery ID. Threadify deduplicates identical signed bodies per team for five minutes after successful processing. Concurrent deliveries serialize in PostgreSQL; failed processing retains its delivery ID for safe step replay. Identical legitimate notifications within that window are treated as duplicates. Inbound requests are limited to 4 MiB and 18 seconds.
+
+## Nango Engine API
+
+<Accordion title="Nango endpoints and permissions" icon="table" defaultOpen>
+
+| Operation | API | Permission |
+| --- | --- | --- |
+| Read configuration | GraphQL `nangoConnector` | `nango_connector.read` |
+| Save configuration | `POST /v1/connectors/nango` | `nango_connector.update` |
+| Test saved key | `POST /v1/connectors/nango/test` | `nango_connector.read` |
+| Disconnect | `DELETE /v1/connectors/nango` | `nango_connector.update` |
+| Receive webhook | `POST /v1/webhooks/nango/<team-slug>` | Nango HMAC signature |
+
+</Accordion>
+
+The save body is `{ baseUrl, secretKey?, webhookSigningKey?, webhooksEnabled }`. Because Nango is configured organization-wide, webhook URLs carry the organization's default team slug and any `team` parameter on settings routes is ignored. API mutations use the existing authenticated session/API-key and CSRF handling.

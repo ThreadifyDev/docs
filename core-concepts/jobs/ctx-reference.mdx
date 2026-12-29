@@ -1,9 +1,15 @@
 ---
-title: The ctx reference
-description: Run inputs, outcomes and checkpoints for trigger-only SDK steps and hosted jobs.
+title: "Job inputs and checkpoints"
+description: "Read the trigger and input, save progress with ctx.step and return a result from a job."
 ---
 
-A [trigger-only step](/core-concepts/jobs/triggered-steps) gets the rule’s input and a snapshot of the triggering thread. The SDK checkpoints the registered step when the callback succeeds. Add a message or context only if the rule or the person reading the thread needs it.
+For a rule-triggered run, `ctx.input` holds the values the rule sent and `ctx.thread` holds the thread snapshot. See [Pass context to a job](/core-concepts/jobs/passing-context) for a complete example.
+
+## Trigger-only steps
+
+The SDK checkpoints a [trigger-only step](/core-concepts/jobs/triggered-steps) when its callback succeeds. Add fields or a message when the rule or the person reading the thread needs them.
+
+<Accordion title="Worker methods by language" icon="table" defaultOpen>
 
 | In your service | JavaScript | Python | Go |
 |---|---|---|---|
@@ -15,6 +21,8 @@ A [trigger-only step](/core-concepts/jobs/triggered-steps) gets the rule’s inp
 | Mark a retryable error | `ctx.error(text)` | `ctx.error(text)` | `ctx.Error(text)` |
 | Save an additional checkpoint | `await ctx.step(name, fn)` | `await ctx.step(name, fn)` | `ctx.Step(name, fn)` |
 
+</Accordion>
+
 Outcome methods set the result locally. Return from the callback after a rejection to stop further work. A rule sees the final run outcome in `ctx.job` on `$job.<name>.completed` / `$job.<name>.failed` (or unscoped `$job.completed` / `$job.failed` / `$job.*`).
 
 <Note>
@@ -25,19 +33,23 @@ Outcome methods set the result locally. Return from the callback after a rejecti
 
 The following properties are available in the JavaScript SDK and hosted jobs.
 
+<Accordion title="Run context fields" icon="table" defaultOpen>
+
 | Property | Description |
 |---|---|
 | `ctx.input` | Frozen input passed to `ctx.triggerJob(name, input)` (hosted jobs) or `ctx.triggerStep(name, input)` (app steps). For an [event subscription](/core-concepts/hosted-jobs#subscribe-directly-to-an-event), this is `{ service, event, deliveryId, payload }` (plus top-level `threadId`, `category`, `type`, `source`, `resource`, and `payload.threadId` on thread-scoped Engine events). For cron schedules, this is `{ scheduledAt, cron, timezone }`. Read external event bodies from `ctx.input.payload`. |
 | `ctx.trigger` | Run metadata. For subscribed events, `triggerType` is `"event"` and `rule` holds the qualified event key; for cron schedules, `triggerType` is `"schedule"`. `{ rulebook, rulebookVersion, rule, triggerType, eventId, stepName? }` where `triggerType` is `"step" \| "after" \| "thread_end" \| "manual" \| "event" \| "schedule"`. |
 | `ctx.thread` | **Read-only** snapshot (`id`, `rulebook`, `status`, `startedAt`, `parentId`, `refs`, `tags`, `steps`, plus `step(name)`, `stepsNamed(name)`, `has(name)`, and `succeeded(name)`). Populated for rule-triggered runs and for thread-scoped Engine events (`rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`); empty for threadless external webhooks and schedules until you call `ctx.startThread(...)`. |
-| `ctx.step(name, fn, opts?)` | Runs `fn`, checkpoints the JSON return value, and records a step on the thread ledger. On retry, finished steps replay their checkpointed value without running `fn` again. |
+| `ctx.step(name, fn, opts?)` | Runs `fn` and saves its JSON result. A writable target also receives a thread step. [Event jobs](/connectors/webhooks#thread-context-on-internal-engine-events) can have a read-only snapshot and only save to the run. On retry, finished steps replay their checkpointed value without running `fn` again. |
 | `ctx.run` | Execution metadata: `{ id, attempt, version }`. (`ctx.runId` is also provided as an alias for `ctx.run.id`.) |
 
-### `ctx.step(name, fn, options?)`
+</Accordion>
 
-Use a distinct name for each checkpoint. In a trigger-only callback, the registered step already covers the full action. In an [immediate step](/core-concepts/tracking-workflows#sub-steps), `ctx.step` instead adds a child to the parent report.
+### Checkpointed steps
 
-```ts
+Call `ctx.step(name, fn, options?)` with a distinct name for each checkpoint. In a trigger-only callback, the registered step already covers the full action. In an [immediate step](/core-concepts/tracking-workflows#sub-steps), `ctx.step` instead adds a child to the parent report.
+
+```ts title="Save a checkpoint with private fields" icon="code"
 const workspace = await ctx.step(
   "database_created",
   () => provisioner.create(ctx.input.workspaceId),
@@ -57,7 +69,7 @@ const workspace = await ctx.step(
 
 The Engine saves a trigger-only callback’s JSON return value as the run output. A hosted job returns it from `run(ctx)`. In either case a `$job.<name>.completed` (or `$job.completed`) rule can read `ctx.job.output`.
 
-```ts
+```ts title="Return a workspace ID to the rule" icon="code"
 import { triggeredStep } from "@threadify/sdk";
 
 export const provisionWorkspace = triggeredStep<{ workspaceId: string }>(
@@ -75,180 +87,17 @@ Register `provisionWorkspace` on your shared connection. The [onboarding ruleboo
 
 ## Hosted-only helpers
 
-Hosted jobs running inside Threadify's QuickJS sandbox also expose:
+Use these helpers inside a hosted job’s `run(ctx)`.
 
-| Helper | Signature | Details |
-| --- | --- | --- |
-| `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Unified connector client that auto-routes to the organization's connected [Fused](/connectors#fused) or [Nango](/connectors#nango) provider (pass `provider: "fused" \| "nango"` to override). Also exposes first-class `.repo(target, opts?)` / `.doc(target, opts?)` clients (plus unscoped `.repo.list()`, `.doc.list()`, `.doc.spaces()`, `.call()`) and `.fused` / `.nango` sub-clients. **Run outbound actions inside `ctx.step`.** |
-| `ctx.rulebook` | `(name) => JobRulebookHandle` | Creates a frozen team-scoped rulebook handle for `ctx.decide({ context })` and `ctx.agent.context(...)`. |
-| `ctx.profile` | `(slug, opts?) => JobProfileHandle` | Creates a frozen team-scoped [entity profile](/entity-profiles/overview) handle (`opts`: `{ refValue?, sections?, range? }`; `refValue` defaults to the matching ref on `ctx.thread.refs`). Call `await profile.read(opts?)`, or pass directly to `ctx.decide({ context: [profile] })` and `ctx.agent.context(profile)`. |
-| `ctx.decide` | `JobDecide` | Checkpointed calibrated decision client (`ctx.decide(spec)` batch plus `.yesNo()`, `.choose()`, `.score()` shorthands; live calls require `--with-agent`). Call directly inside `run(ctx)`. |
-| `ctx.agent` | `JobAgentBuilder` | Checkpointed headless AI agent builder (requires `--with-agent`). Chain `.skill()`, `.rulebooks()`, `.repo()`, `.doc()`, `.profile()`, `.context()`, and `.limits()`, then call `await .run(instructions, { name? })`. Call directly inside `run(ctx)`. |
-| `ctx.checkKnowledge` | `() => Promise<KnowledgeCheckResult>` | Checks connector revisions for saved team knowledge without calling the AI gateway (`{ kind: "knowledge_check", checked, stale, summary, outcome: "no_action" }`). Used by the system `check-knowledge-revisions` job. |
-| `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
-| `ctx.fused` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Runs an operation on the organization's connected [Fused App](/connectors#fused) with a deterministic `Idempotency-Key`. **Call it inside `ctx.step`.** |
-| `ctx.nango` | `(action, input, { providerConfigKey, connectionId, timeoutMs? })` | Runs a [Nango](/connectors#nango) action with the organization's credentials and returns `{ ok, status, data }`. **Call it inside `ctx.step`.** |
-| `ctx.findThread` | `({ ref, value }) => Promise<JobFindThreadResult \| null>` | Looks up the most recent **active** thread in the same company and team by business ref (`ref` and `value`; completed/closed/cancelled threads are not matched). May be called directly in `run(ctx)` or inside `ctx.step`. |
-| `ctx.startThread` | `(opts?) => Promise<JobStartThreadResult>` | Starts (or joins by `threadKey`) a thread from a hosted job (`threadKey`, `rulebook`, `label`, `refs`, `tags`). Reserved prefixes (`threadify.*`, `linkedThread:*`) are rejected in `refs`; use `ctx.linkThread` to link threads. |
-| `ctx.recordStep` | `(stepName, opts?) => Promise<JobRecordStepResult>` | Records a step on an active thread (`opts.threadId` defaults to the job's active thread from rule dispatch or `ctx.startThread(...)`—on event-triggered jobs where `ctx.thread` is a read-only snapshot, pass `opts.threadId` explicitly; also accepts `status`, `context`, `refs`, `idempotencyKey`). |
-| `ctx.attachRulebook` | `(threadId, rulebook, opts?) => Promise<JobAttachRulebookResult>` | Attaches a published rulebook (`"name"`, `"name:version"`, or `"name@version"`) mid-flight to an active thread (`opts.reason` records why it was attached). |
-| `ctx.closeThread` | `(threadId, opts?) => Promise<JobCloseThreadResult>` | Closes an active thread (`status`: `"completed"` \| `"cancelled"`, optional `reason`). |
-| `ctx.linkThread` | `(targetThreadId, opts?) => Promise<JobLinkThreadResult>` | Links an active source thread (`opts.threadId`, defaulting to `ctx.thread.id`) to another thread (`targetThreadId`, which may be active or closed) via `linkedThread:<relationship>` (default `"parent"`). Enforces company and team scope on both threads and rejects self-links. See [Linked threads](/core-concepts/data-retrieval/thread-chains). |
+<Accordion title="Hosted job APIs by task" icon="table" defaultOpen>
 
-Trigger-only steps call your service’s own clients and databases directly.
+| Task | API |
+| --- | --- |
+| Call an integration or read a repository | [`ctx.connectors`, `ctx.http` and provider clients](/core-concepts/jobs/connectors) |
+| Start a thread or record a step | [Thread methods](/core-concepts/jobs/thread-methods) |
+| Classify text or assign a score | [`ctx.decide`](/core-concepts/jobs/decisions) |
+| Run an investigation | [`ctx.agent`](/core-concepts/jobs/agent-reference) |
 
-### Context handles (`ctx.connectors.repo`, `ctx.connectors.doc`, `ctx.rulebook`, `ctx.profile`)
+</Accordion>
 
-Create reusable, read-only handles once and share them across `ctx.decide({ context })`, `ctx.agent.context(...)`, and bound reads:
-
-| Factory | Options | Bound methods / fields |
-| --- | --- | --- |
-| `ctx.connectors.repo(target, opts?)` | `{ provider?, branch?, paths?, load? }` where `provider` is `"github" \| "gitlab" \| "bitbucket"` and `load` is `"auto" \| "diff" \| "excerpt" \| "summary"` | `.readFile(path, opts?)`, `.diff(opts?)`, `.search(query, opts?)`, `.commits(opts?)`, `.tree(path?, opts?)`, `.branches()`, `.createPullRequest(input)`, `.call(action, input?)` (all return `Promise<JobCategoryConnectorResponse<T>>` and must run inside `ctx.step(...)`) |
-| `ctx.connectors.doc(target, opts?)` | `{ provider?, spaceName?, pageId?, pageIds?, load? }` where `provider` is `"notion" \| "confluence" \| "google_docs"` and `load` is `"auto" \| "excerpt" \| "summary"` | `.read(pageId?, opts?)`, `.pages(opts?)`, `.search(query, opts?)`, `.revisions(pageId?, opts?)`, `.createOrUpdate(input)`, `.call(action, input?)` (all return `Promise<JobCategoryConnectorResponse<T>>` and must run inside `ctx.step(...)`) |
-| `ctx.rulebook(name)` | Exact team-scoped rulebook name | Frozen handle (`{ __threadifyRef: "rulebook", name }`) for `ctx.decide` and `ctx.agent.context(...)` |
-| `ctx.profile(slug, opts?)` | `{ refValue?, sections?, range? }` (`range`: `"7d" \| "30d" \| "90d" \| "all"`; `refValue` auto-resolves from `ctx.thread.refs` matching the profile's declared `refs`) | `.read(opts?) => Promise<JobProfileData>` (read-only evaluated profile sections directly from Threadify; usable in `run(ctx)` or `ctx.step(...)`), plus passable to `ctx.decide({ context: [profile] })` and `ctx.agent.context(profile)` |
-
-When passed to `ctx.decide`, the Engine resolves governed context under a bounded `24 KiB` cap (up to 3 files or pages × 200 lines per excerpt, diffs, evaluated profile sections, or saved team knowledge summaries) while enforcing team allowlists. With `load: "auto"`, `ctx.connectors.repo` loads `"diff"` on `repo.push`/`repo.pr_opened`/`repo.pr_merged` when `paths` is empty, `"excerpt"` when `paths` is non-empty, and `"summary"` otherwise; `ctx.connectors.doc` auto-fills `pageId` from `doc.page_updated`/`doc.page_created` when `pageIds` is empty, loads `"excerpt"` when `pageIds` is non-empty, and `"summary"` otherwise.
-
-### `ctx.decide`
-
-`ctx.decide` runs fast, calibrated structured judgments against the [AI gateway](/personal-ai-gateway#decision-model-routing-ctxdecide) (native `POST /v1/decisions`) and checkpoints each call in `job_run_steps` (default step name `"decide"`, `"decide_2"`, ...):
-
-```ts
-const billingRepo = ctx.connectors.repo("acme/payments", { branch: "main", paths: ["src/billing/refund.ts"] });
-const policyDoc = ctx.connectors.doc("notion:space-ops", { pageIds: ["page-refunds"] });
-const customerProfile = ctx.profile("customers", { range: "30d" });
-
-// Batch call (1–64 keyed questions in one request)
-const triage = await ctx.decide({
-  name: "triage_refund",
-  input: { amount: ctx.input.amount, reason: ctx.input.reason },
-  context: [billingRepo, policyDoc, customerProfile, ctx.thread],
-  cache: "1h",
-  onUnavailable: "uncertain",
-  questions: {
-    needsAudit: { kind: "yes_no", prompt: "Does this refund deviate from policy?", threshold: 0.7, uncertainBand: [0.35, 0.65] },
-    route: {
-      kind: "choice",
-      prompt: "Select handling route",
-      choices: [
-        "auto_approve",
-        { key: "manual_review", label: "Manual review", description: "Needs ops sign-off" },
-        { key: "escalate", description: "Potential fraud or policy break" },
-      ],
-      minConfidence: 0.6,
-      minMargin: 0.15,
-    },
-    risk: { kind: "score", prompt: "Risk score 1-5", min: 1, max: 5, step: 1, anchors: { "1": "low", "5": "critical" }, maxStdDev: 1.0 },
-  },
-});
-
-// Single-question shorthands
-const ok = await ctx.decide.yesNo("Is the refund reason eligible?", { input: ctx.input, context: [policyDoc], threshold: 0.75 });
-const tier = await ctx.decide.choose("Pick support tier", ["standard", "priority", "vip"], { input: ctx.input });
-const urgency = await ctx.decide.score("Rate urgency 1-5", { input: ctx.input, min: 1, max: 5, step: 1 });
-```
-
-#### Question and answer shapes
-
-| Form / Kind | Question options | Return shape |
-| --- | --- | --- |
-| `yes_no` / `ctx.decide.yesNo(prompt, opts?)` | `threshold?` (default `0.5`, `[0, 1]`), `uncertainBand?` (default `[0.4, 0.6]` inclusive, in `[0, 1]`) | `{ kind: "yes_no", yes: boolean, p: number, uncertain: boolean }` |
-| `choice` / `ctx.decide.choose(prompt, choices, opts?)` | `choices`: >=2 strings or `{ key, label?, description? }`, `minConfidence?` / `threshold?` (default `0.5`), `minMargin?` (default `0.15`) | `{ kind: "choice", value: K, confidence: number, probs: Record<K, number>, margin: number, uncertain: boolean }` |
-| `score` / `ctx.decide.score(prompt, opts)` | `min`, `max`, `step?` (quantizes `value`, leaves `expected` unquantized), `anchors?` (`Record<string, string>`), `maxStdDev?` (default `0.25 * (max - min)`) | `{ kind: "score", value: number, expected: number, stdDev: number, distribution: Record<string, number>, uncertain: boolean }` |
-
-Every batch result (`{ [key]: answer, $meta }`) and shorthand result (`answer & { $meta }`) includes `$meta`:
-
-```ts
-type DecisionMeta = {
-  model: string;
-  cached: boolean;
-  unavailable: boolean;
-  questionHash: string;
-  inputHash: string;
-  durationMs: number;
-};
-```
-
-#### Common options
-
-| Option | Type | Description |
-| --- | --- | --- |
-| `name` | `string` | Optional checkpoint step name in `job_run_steps` (defaults to `"decide"`, `"decide_2"`, ...). |
-| `input` | `Json` | Structured JSON evidence passed to the decision model. |
-| `context` | `readonly (JobContextHandle \| ThreadSnapshot)[] \| DecisionContextObject` | Pass handles directly (`[repo, doc, rulebook, profile, ctx.thread]`) or an object `{ thread?: boolean \| { steps?: "all" \| number \| string[], includeDenials?, includeRefs? }, parent?, rulebooks?: boolean \| (string \| JobRulebookHandle)[], repos?, docs?, profiles?, knowledge? }`. |
-| `model` | `string` | Optional decision model override (defaults to `ai.gateway.decision_model`, or Registry's managed `threadify-decision` under `threadify_license`; custom gateways require `ai.gateway.decision_model` or a per-call `model` override with no fallback to `ai.gateway.model`). |
-| `cache` | `boolean \| string \| number` | Cross-run TTL cache on identical `(model, questions, input, context)`. Pass `true` for the default `5m` TTL, or a duration string (e.g. `"1h"`) / positive milliseconds (capped at `24h`); omitting `cache` or passing `false` / `0` disables cross-run caching. Same-run retries always replay from `job_run_steps`. |
-| `timeout` | `string \| number` | Per-call timeout duration string (e.g. `"15s"`) or milliseconds (default `"10s"`, capped at `"30s"`). |
-| `onUnavailable` | `"retry" \| "fail" \| "uncertain"` | Behavior when AI decisions are disabled or unreachable: `"retry"` (default, retries the job), `"fail"` (non-retryable error), or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true`). |
-
-In dry runs (`threadify job test --mock-decisions`, `test_job_draft`, or `POST /v1/jobs/test`), pass `mockDecisions` keyed by call `name`, step name, `"decide"`, or question key, and inspect `decisionCalls` and `resolvedSources`.
-
-### `ctx.agent`
-
-`ctx.agent` is an immutable builder—each chained call returns a new copy, so you can reuse a shared base config across multiple `.run(...)` calls:
-
-```ts
-const billingRepo = ctx.connectors.repo("acme/payments", { branch: "main", paths: ["src/checkout"] });
-const opsPolicy = ctx.connectors.doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] });
-const customerProfile = ctx.profile("customers", { range: "30d" });
-
-const investigator = ctx.agent
-  .skill("process-audit")
-  .rulebooks("checkout")
-  .context(billingRepo, opsPolicy, customerProfile)
-  .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 });
-
-const result = await investigator.run(
-  "Check whether recent checkout changes diverge from the refund policy.",
-  { name: "audit_checkout" },
-);
-// result: { kind, summary, outcome?: "no_action" | "action_recommended" | "decision_needed" | "blocked", skill?, actions?, details?, proposalCount?, proposals? }
-```
-
-- **`.skill(name)`** — Preloads an embedded skill (e.g. `"process-audit"`, `"thread-analysis"`, `"rulebook-design"`, `"job-design"`).
-- **`.rulebooks(...names)`** — Pins target rulebooks for context (strings or arrays).
-- **`.repo(target, opts?)`** — Grants read-only access to an allowlisted repo (`"owner/repo"` or `"gitlab:owner/repo"`, optional `{ provider?, branch?, paths?, load? }`). Repeatable.
-- **`.doc(target, opts?)`** — Grants read-only access to an allowlisted doc space/page (`"notion:space-ops"`, optional `{ provider?, spaceName?, pageId?, pageIds?, load? }`). Repeatable.
-- **`.profile(slug, opts?)`** — Pins a team-scoped [entity profile](/entity-profiles/overview) (`opts`: `{ refValue?, sections?, range? }`; `refValue` auto-resolves from the triggering thread's refs when omitted) into the agent's context briefing. Repeatable. Headless `ctx.agent` jobs also have read-only access to the `entity_profiles` MCP tool directly.
-- **`.context(...items)`** — Attaches one or more `ctx.connectors.repo()`, `ctx.connectors.doc()`, `ctx.rulebook()`, or `ctx.profile()` handles (or arrays of handles) directly to the agent's read-only scope. Repeatable.
-- **`.limits({ maxRuntime?, maxTurns?, maxCostUsd? })`** — Sets execution caps (`maxRuntime`: `"10s"`–`"1h"` or ms, default `"3m"`; `maxTurns`: `1`–`50`, default `12`; `maxCostUsd`: strictly positive `> 0` up to `50`, default `0.50`).
-- **`.run(instructions, { name? })`** — Runs the agent call and checkpoints the returned `AgentRunResult` (default step name `"agent"`, `"agent_2"`, ...). Actionable `threadify-proposal` blocks appear in [Approvals](/approvals).
-
-### Fused call options
-
-When a Fused App is connected for your team, `threadify job init` downloads `.threadify/types/fused-operations.d.ts` from the App's OpenAPI 3.1 spec, so operation names, inputs and outputs autocomplete.
-
-```ts
-const issues = await ctx.step("issues_loaded", async () => {
-  const res = await ctx.fused("listIssues", { project: "OPS" }, {
-    selector: { endUserRef: String(ctx.input.accountId), authType: "oauth" },
-    pagination: { maxPages: 3 },
-  });
-  if (!res.ok) throw new Error(`Fused listIssues failed (${res.status})`);
-  return res.data;
-});
-```
-
-- `selector`: routes connected-user or runtime credentials (`endUserRef`, `authType`, `authName`, `resourceId`, `environment`).
-- `bucketId`: optional runtime Fused bucket UUID override.
-- `pagination`: `{ maxPages }` for paginated physical Fused operations.
-- `targets`, `selectors`, `targetPagination`: routing and per-target pagination options for Fused Unified Operations.
-- `timeoutMs`: optional timeout override in milliseconds.
-- `idempotencyKey`: optional override (defaults to a deterministic per-run, per-step key).
-
-### Nango call example
-
-```ts
-await ctx.step("on_call_alerted", async () => {
-  const res = await ctx.nango(
-    "send-message",
-    { channel: "#on-call", text: `Workspace ${String(ctx.input.workspaceId)} needs attention` },
-    { providerConfigKey: "slack", connectionId: "ops" },
-  );
-  if (!res.ok) throw new Error(`Nango action failed: ${res.status}`);
-  return res.data;
-});
-```
-
-Calls have a 20-second default timeout and a 60-second cap, and respect the job's deadline. See [Connectors → Nango](/connectors#nango) for keys and permissions.
+A trigger-only step uses your service’s own clients and databases.

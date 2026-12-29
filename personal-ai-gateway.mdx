@@ -1,15 +1,15 @@
 ---
-title: AI assistant
-description: Enable the Engine's AI assistant with your Threadify license, Ollama, or your own OpenAI-compatible gateway.
+title: "Enable the AI assistant"
+description: "Choose a gateway, start the Engine with the assistant enabled and test a request."
 ---
 
-The Engine includes an optional AI assistant for thread investigation, rulebook drafting, the [`threadify agent`](/cli) CLI, `ctx.agent` [hosted jobs](/core-concepts/hosted-jobs#agent-jobs-ctxagent) (reviewable in [Approvals](/approvals)), and calibrated `ctx.decide` checks in [hosted jobs](/core-concepts/hosted-jobs#context-handles-and-calibrated-decisions-ctxdecide) and [rulebooks](/core-concepts/rulebook-rules#cached-sources-and-ctxdecide). Out of the box it uses your Threadify license and prepaid AI credits, or you can point agent sessions at Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling** (`ctx.decide` requires a gateway implementing native `POST <base_url>/decisions` with an explicit `decision_model`).
+The Engine includes an optional AI assistant for thread investigation, rulebook drafting, the [`threadify agent`](/cli) CLI, `ctx.agent` [hosted jobs](/core-concepts/jobs/agent) (reviewable in [Approvals](/approvals)), and calibrated `ctx.decide` checks in [hosted jobs](/core-concepts/jobs/decisions) and [rulebooks](/rulebooks/decisions). Out of the box it uses your Threadify license and prepaid AI credits, or you can point agent sessions at Ollama or any gateway supporting **OpenAI-compatible Chat Completions with streaming and function calling** (`ctx.decide` requires a gateway implementing native `POST <base_url>/decisions` with an explicit `decision_model`).
 
 ## Enable the assistant
 
 Start the Engine with `--with-agent` (or `THREADIFY_WITH_AGENT=true`). In Docker, pass `serve --with-agent` after the image name (or set `THREADIFY_WITH_AGENT=true` in `threadify.env`). No persistent agent cache volume is required:
 
-```sh
+```sh title="Start the Engine with the assistant enabled" icon="terminal"
 threadify-engine serve --config ./config.yaml --with-agent
 ```
 
@@ -19,105 +19,11 @@ threadify-engine serve --config ./config.yaml --with-agent
 
 ## Gateway configuration
 
-Configure the gateway in `config.yaml`, via environment variables, or live at runtime without restarting the Engine.
-
-<CodeGroup>
-```yaml Threadify license (explicit)
-ai:
-  enabled: true
-  gateway:
-    auth: threadify_license
-    # Optional overrides (managed defaults: threadify-agent / threadify-decision)
-    # model: threadify-agent
-    # decision_model: threadify-decision
-    # cli_model: your-cli-model-id
-```
-```yaml Ollama (chat & agent sessions)
-ai:
-  enabled: true
-  gateway:
-    base_url: http://127.0.0.1:11434/v1
-    model: your-installed-model
-    # Standard Ollama does not expose POST /decisions (required for ctx.decide).
-    # For ctx.decide on a custom gateway, point base_url at a gateway implementing
-    # native POST <base_url>/decisions and set decision_model explicitly.
-```
-```yaml API key gateway
-ai:
-  enabled: true
-  gateway:
-    base_url: https://ai.example.com/v1
-    model: your-model-id
-    decision_model: your-decision-model-id
-    cli_model: your-cli-model-id
-    api_key_env: THREADIFY_AI_GATEWAY_KEY
-```
-```yaml TLS / mTLS gateway
-ai:
-  enabled: true
-  gateway:
-    base_url: https://ai.internal.example.com/v1
-    model: your-model-id
-    tls:
-      ca_file: certs/gateway-ca.pem
-      cert_file: certs/client.pem
-      key_file: certs/client-key.pem
-```
-</CodeGroup>
-
-| YAML field | Environment variable | Notes |
-| --- | --- | --- |
-| `--with-agent` flag | `THREADIFY_WITH_AGENT` | `true` or `1` enables the bundled local agent at startup. |
-| `ai.enabled` | `THREADIFY_AI_ENABLED` | `true` / `false`. Disables the assistant completely when `false`. |
-| `ai.gateway.auth` | `THREADIFY_AI_GATEWAY_AUTH` | `threadify_license` (uses your Threadify license and prepaid AI credits) or `custom` (default whenever `base_url` or custom gateway fields are set; never sends your license). |
-| `ai.gateway.base_url` | `THREADIFY_AI_GATEWAY_URL` | API prefix (usually `/v1`), without `/chat/completions`. No redirects or HTTP proxy env vars are used. |
-| `ai.gateway.model` | `THREADIFY_AI_GATEWAY_MODEL` | Exact model ID supporting function calling (defaults to `threadify-agent` for `threadify_license`). |
-| `ai.gateway.decision_model` | `THREADIFY_AI_GATEWAY_DECISION_MODEL` | Dedicated decision model ID for `ctx.decide` calls (`POST <base_url>/decisions`). Defaults to Registry's managed `threadify-decision` under `threadify_license`; required on custom gateways unless a per-call `model` override is passed (no fallback to `ai.gateway.model`). |
-| `ai.gateway.cli_model` | `THREADIFY_AI_GATEWAY_CLI_MODEL` | Optional default model override for CLI [`threadify agent`](/cli) sessions (CLI `--model` / `THREADIFY_CLI_AGENT_MODEL` / `THREADIFY_AGENT_MODEL` still take precedence per invocation). |
-| `ai.gateway.api_key_env` | `THREADIFY_AI_GATEWAY_API_KEY_ENV` | Env var name holding the custom gateway bearer key (must be non-empty if set). Your Threadify license is never sent to custom gateways. |
-| `ai.gateway.tls.ca_file` | `THREADIFY_AI_GATEWAY_CA_FILE` | PEM CA bundle for private CAs. Relative paths resolve from `config.yaml`. |
-| `ai.gateway.tls.cert_file` / `key_file` | `THREADIFY_AI_GATEWAY_CERT_FILE` / `THREADIFY_AI_GATEWAY_KEY_FILE` | Unencrypted PEM client cert and key for mTLS. Combinable with `api_key_env`. |
-
-YAML values support `$VAR:default` expansion, and `THREADIFY_AI_GATEWAY_*` environment variables fill any unset YAML fields. Restart the Engine after editing `config.yaml` or rotating file-based keys/certificates.
-
-### Decision model routing (`ctx.decide`)
-
-Live `ctx.decide` calls require the Engine to be started with `--with-agent` (`THREADIFY_WITH_AGENT=true`); without it, `ctx.decide` fails as `agent unavailable`. When a hosted job or rulebook calls `ctx.decide`, the Engine sends the structured decision batch strictly to native `POST <base_url>/decisions` (for example `POST /v1/decisions` on standard `/v1` gateways, or Registry's `/api/ai/v1/decisions` under `threadify_license`):
-
-- **Model resolution:** Uses the per-call `model` override first, then `ai.gateway.decision_model` (**Settings → Engine & AI → AI → Decision model ID**), then Registry's managed `threadify-decision` alias under `threadify_license`. On custom gateways, `ai.gateway.decision_model` (or a per-call `model`) must be set explicitly—there is no fallback to `ai.gateway.model`. Switching **Settings → AI** from `threadify_license` to `custom` automatically clears `threadify-decision`.
-- **No `/chat/completions` fallback:** The Engine never falls back to chat completions JSON prompting. If no decision model is configured or the gateway does not implement `POST /decisions` (e.g., returns HTTP `404`, `405`, or `501`), the call fails cleanly and invokes the rule or job's `onUnavailable` policy.
-- **Native `POST <base_url>/decisions` contract (custom gateways):** The Engine sends `Authorization: Bearer <key>` (when `api_key_env` / saved key is set) and a JSON body `{ model, input: { data, context }, questions: { [key]: { kind, prompt, threshold?, uncertain?, choices?: [{ id, description? }], min?, max?, rubric?, min_confidence? } } }` (`score.anchors` are flattened into a `rubric` string `"k1: v1; k2: v2"`). The gateway returns JSON up to `512 KiB`: `{ model?, answers | decisions | results: { [key]: <answer> } }` where each answer carries calibrated probabilities/values for its kind (`yes_no`, `choice`, or `score`).
-- **Connection test caveat:** **Test connection** (`POST /v1/engine/settings/ai/test` and `threadify ai test`) probes `GET /models` (and `/chat/completions` if needed) for `ai.gateway.model`—it does not probe `POST /decisions` or validate `decision_model`.
-
-### Live configuration (Dashboard & CLI)
-
-Admins can also configure, test, and update the embedded agent live without restarting the Engine via **Settings → Engine & AI → AI** (including **Model ID** and **Decision model ID**) in the dashboard or the `threadify ai` CLI commands. Saved overrides are persisted in PostgreSQL (with bearer API keys and mTLS client keys encrypted at rest), inline PEM certificates are parsed directly in memory without writing key files to disk, and changes hot-swap immediately while taking precedence over `config.yaml` / environment defaults:
-
-```sh
-threadify ai status
-printf '%s' "$GATEWAY_KEY" | threadify ai set \
-  --enabled true \
-  --base-url https://ai.example.com/v1 \
-  --model your-model-id \
-  --decision-model your-decision-model-id \
-  --api-key-stdin
-threadify ai test
-threadify ai reset   # Clears saved DB overrides and falls back to config.yaml / env defaults
-```
-
-Use `--clear-decision-model` with `threadify ai set` to clear a stored decision model override without resetting the rest of your AI gateway configuration.
-
-<Note>
-Inside Docker, `127.0.0.1` refers to the container itself. Use a container-resolvable hostname to reach Ollama on the host, and use in-container paths for certs.
-</Note>
+Choose [a managed or custom gateway](/engine/ai-gateway). Use a separate decision model if your rules or jobs call `ctx.decide` with a custom gateway.
 
 ## Offline & read-only deployments
 
 Because the Harnest Loop agent is compiled directly into `threadify-engine`, `--with-agent` works completely offline and on read-only containers out of the box—no preinstall step, runtime download, or writable cache directory is required:
-
-```sh
-threadify-engine serve --config ./config.yaml --with-agent
-```
 
 - **Startup conflict rules:** The Engine rejects conflicting configurations before opening databases:
   - Do not combine `--with-agent` (or `THREADIFY_WITH_AGENT=true`) with `ai.enabled: false` (or `THREADIFY_AI_ENABLED=false`).
@@ -126,16 +32,11 @@ threadify-engine serve --config ./config.yaml --with-agent
 - **Conversations:** Persisted in the Engine's PostgreSQL database (`harnest_loop_sessions` and `harnest_loop_journals`). Pending interactive client-tool continuations belong to the instance serving that turn, so keep a conversation's requests routed to the same Engine (sticky sessions behind a load balancer).
 - **Live updates:** Changes saved in **Settings → AI** (including inline PEM certificates) hot-swap in memory with no restart or key files written to disk. For file-based `config.yaml` edits or disk key rotation, restart the Engine.
 
-## Process knowledge across sessions
-
-When the embedded assistant reads connected documentation (`docs.read_page`), allowlisted repositories (`repo.read_file`), or live rulebooks in interactive sessions (for users with `rulebook.read.*` and `rulebook.update.*`), the Engine automatically distills up to 4 bounded evidence windows per turn (up to 200 lines each) into team-scoped **Process Knowledge** notes—skipped for headless jobs, pinned Git refs, historical rulebook versions, standalone `/mcp` callers, or reads passing `skipKnowledge: true`.
-
-- **Manual capture & recall:** Agents can record durable discoveries with `remember_process_knowledge` (`kind`: `"documentation" | "repository" | "discovery"`, up to 4 sources) and read accumulated context plus provenance links with `get_process_context` (or GraphQL `processContext`, capped at 8 briefing items per prompt).
-- **Automatic staleness & revision checks:** Inbound `repo.push` and `doc.page_updated` connector events immediately mark matching knowledge items stale (even if no job subscribes to the event). The seeded `check-knowledge-revisions` scheduled job calls `ctx.checkKnowledge()` to probe providers without webhooks (such as Bitbucket or Google Docs) and skip idle ticks when no sources changed.
-
 ## Verify & troubleshoot
 
 Run `threadify ai status` and `threadify ai test`, or open a thread in the dashboard and ask: `Summarize this thread's status. Don't change anything.`
+
+<Accordion title="AI assistant issues and fixes" icon="table" defaultOpen>
 
 | Symptom | Check |
 | --- | --- |
@@ -150,3 +51,12 @@ Run `threadify ai status` and `threadify ai test`, or open a thread in the dashb
 | `ctx.decide`: HTTP 404 / 405 / 501 on `/decisions` | Gateway must implement native `POST <base_url>/decisions` (standard Ollama and chat-only gateways are unsupported; there is no `/chat/completions` fallback) |
 | `ctx.decide`: `agent unavailable` / `AI decisions disabled` | Engine started with `--with-agent` (`THREADIFY_WITH_AGENT=true`) and `ai.enabled` is `true` |
 | Assistant unavailable | Inspect Engine logs and gateway configuration |
+
+</Accordion>
+
+## Process knowledge across sessions
+
+When the embedded assistant reads connected documentation (`docs.read_page`), allowlisted repositories (`repo.read_file`), or live rulebooks in interactive sessions (for users with `rulebook.read.*` and `rulebook.update.*`), the Engine automatically distills up to 4 bounded evidence windows per turn (up to 200 lines each) into team-scoped **Process Knowledge** notes—skipped for headless jobs, pinned Git refs, historical rulebook versions, standalone `/mcp` callers, or reads passing `skipKnowledge: true`.
+
+- **Manual capture & recall:** Agents can record durable discoveries with `remember_process_knowledge` (`kind`: `"documentation" | "repository" | "discovery"`, up to 4 sources) and read accumulated context plus provenance links with `get_process_context` (or GraphQL `processContext`, capped at 8 briefing items per prompt).
+- **Automatic staleness & revision checks:** Inbound `repo.push` and `doc.page_updated` connector events immediately mark matching knowledge items stale (even if no job subscribes to the event). The seeded `check-knowledge-revisions` scheduled job calls `ctx.checkKnowledge()` to probe providers without webhooks (such as Bitbucket or Google Docs) and skip idle ticks when no sources changed.

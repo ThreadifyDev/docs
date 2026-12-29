@@ -1,166 +1,71 @@
 ---
-title: Check before acting
-description: Ask the rulebook whether a step may run next with can, or wait until a step has happened and been judged correct with waitFor.
+title: "Check before acting with can"
+description: "Ask for permission, run the reserved step and recover after a timeout."
 ---
 
-Two calls coordinate work around a thread. `can` looks forward and `waitFor` looks back.
+Call `thread.can` immediately before an action that the rulebook may refuse. If the call fails or times out, stop. Reporting a step after the action cannot prevent it.
 
-| Call | Answers | Use it for |
-| --- | --- | --- |
-| `can(step, { context })` | May this step run next? | Actions you can't undo: a production deploy, deleting a user, an agent's tool call. Runs your `before` rules and **reserves** the step for this caller. |
-| `waitFor(step)` | Has this step happened, and was it judged correct? | Waiting on another service's work, such as continuing only once `change_approved` passed. |
-| `ctx.waitFor()` inside the step | Was the step I just reported judged correct? | Getting the verdict on your own report straight away. |
-
-A step is **correct** when it succeeded and every rule on it passed.
+Use an [active thread](/core-concepts/threads) with a [published rulebook](/core-concepts/attach-rulebooks) that checks `before: "prod:deploy"`. The example calls your deployment service only if the check succeeds.
 
 ## Before the action: `can`
 
-<CodeGroup>
-```javascript JavaScript
-const grant = await thread.can('prod:deploy', {
-  context: { release: 'api-v2.4', environment: 'production' },
-  timeout: 10000,
-});
-const rollout = await thread.step('prod:deploy', async ctx => {
-  ctx.addContext({ release: 'api-v2.4', environment: 'production' });
-  const shipped = await deployer.ship('api-v2.4');
-  ctx.addContext({ commit: shipped.commit });
-  return shipped;
-});
+<CodeGroup dropdown>
+
+```javascript title="Check permission before deploying"
+await thread.can('prod:deploy');
+await thread.step('prod:deploy', () => deployer.ship());
 ```
-```go Go
-grant, err := thread.Can(ctx, "prod:deploy", &threadify.CanOptions{
-    Context: map[string]any{"release": "api-v2.4", "environment": "production"},
-    Timeout: 10 * time.Second,
-})
-if err != nil {
+
+```go title="Check permission before deploying"
+if _, err := thread.Can(ctx, "prod:deploy", nil); err != nil {
     return err
 }
-_ = grant
-
-err = thread.Step("prod:deploy").Run(ctx, func(step *threadify.StepContext) error {
-    step.AddContext(map[string]any{"release": "api-v2.4", "environment": "production"})
-    rollout, err := deployer.Ship("api-v2.4")
-    if err == nil {
-        step.AddContext(map[string]any{"commit": rollout.Commit})
-    }
-    return err
+return thread.Step("prod:deploy").Run(ctx, func(step *threadify.StepContext) error {
+    return deployer.Ship(step)
 })
-if err != nil {
-    return err
-}
 ```
-```python Python
-from threadify import WaitOptions
 
-grant = await thread.can(
-    "prod:deploy", WaitOptions(timeout=10),
-    context={"release": "api-v2.4", "environment": "production"},
-)
-async with thread.step("prod:deploy") as ctx:
-    ctx.add_context({"release": "api-v2.4", "environment": "production"})
-    rollout = await deployer.ship("api-v2.4")
-    ctx.add_context({"commit": rollout.commit})
+```python title="Check permission before deploying"
+await thread.can("prod:deploy")
+async with thread.step("prod:deploy"):
+    await deployer.ship()
 ```
+
 </CodeGroup>
 
-- **If `can` throws or times out, don't run the action.** A `deny(...)` in a `before` rule comes back as `THREADIFY_PERMISSION_DENIED`, with the rule's message.
-- `context` is the data the step will be reported with, so `before` rules can judge it (here, which release and environment).
-- On "allowed", the step is reserved for this invocation. Another caller's `can` for the same step waits until you report it or call `grant.cancel()`, so two callers can't act on the same "yes".
-- The next matching step on that thread handle takes the reservation when it begins and includes it in the final report. `on` rules still judge the step when it's reported.
+Use the same step name and thread handle for both calls. The next matching step uses the reservation. Other callers wait until you report the result or [cancel the reservation](#recovery). Save the grant returned by `can` if you might need to cancel.
+
+If your rule checks a proposed value such as a release ID, pass it in [`context`](#sdk-methods-across-languages) and [report it on the step](/core-concepts/tracking-workflows#context) too. The Engine evaluates `on` rules when the step is reported.
 
 ### What `can` checks
 
-In order, `can`:
+1. The Engine checks that the thread is active and has no pending close.
+2. It checks [step scope](/rulebooks/step-scope) and any strict `next` expectation. A mismatch returns `$steps.allow` or `$next.strict`.
+3. It applies `hooks.beforeStore` and runs matching `before` rules on the cleaned context. Rules can read cached [sources](/rulebooks/decisions) and [profile metrics](/rulebooks/profiles). Any `deny` stops the action.
+4. If all checks allow the action, the Engine reserves the step.
 
-1. **Refuses if the thread isn't active (or is closing).** Ended threads and threads waiting to finalize a pending close accept no new external steps.
-2. **Checks step scope.** If the rulebook restricts steps (`steps.allow`) and this one isn't allowed, `can` denies with rule `$steps.allow`.
-3. **Checks pending STRICT steps.** If an earlier rule called `next(..., { mode: threadify.STRICT })` and this step doesn't match, `can` denies with rule `$next.strict`.
-4. **Runs `hooks.beforeStore` and matching `before` rules,** giving them the whole thread, the scrubbed `context` you sent, cached `ctx.connectors.repo(...)` / `ctx.connectors.doc(...)` handles, any [entity profile metrics](/core-concepts/rulebook-rules#read-entity-profiles) they read, and calibrated [`ctx.decide`](/core-concepts/rulebook-rules#calibrated-decisions-ctxdecide) calls. Any `deny` refuses the step. `can` fails closed and returns `unavailable` if a profile read can't finish in time (with profile enforcement on), if a required tokenized context field cannot be decrypted (`ErrPrivacyTokenUnavailable`), or if a `ctx.decide` call fails under default `onUnavailable: "error"`.
-5. **Reserves the step** if nothing denied it.
+An enforced profile lookup timeout, unavailable tokenized data (`ErrPrivacyTokenUnavailable`) or a failed `ctx.decide` call with `onUnavailable: "error"` can return `unavailable`. Stop and resolve the failure before acting.
 
-`can` never runs `on` or `after` rules, and an earlier violation on the thread doesn't block it by itself. Anything `can` should refuse has to be expressed as a `before` rule, a step scope, or a STRICT `next`. A `before` rule can look backwards over the whole thread, for example `thread.succeeded("change_approved")`. See [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when).
+### JavaScript options and errors
 
-<Warning>
-  Inside rules, `thread.succeeded(name)` only checks the step's reported status, not whether it passed its rules. If the earlier step must also have been **judged correct**, call `waitFor` on it before calling `can`, as below.
-</Warning>
+`thread.can(stepName, options?)` returns a promise for an `InvocationGrant`. Pass `context`, a `timeout` in milliseconds (default 10,000, maximum 300,000), an `AbortSignal` as `signal` or your own `invocationId` for recovery.
+
+- For `THREADIFY_PERMISSION_DENIED`, read `error.decision?.decision` and `error.message` to distinguish a denial from an unavailable check.
+- For `THREADIFY_WAIT_TIMEOUT` or `THREADIFY_WAIT_CANCELLED`, [recover the reservation](#recovery) before trying again.
 
 ## Wait for what happened: `waitFor`
 
-<CodeGroup>
-```javascript JavaScript
-const approval = await thread.waitFor('change_approved', { timeout: 30000 });
-console.log(approval.stepId); // the event that passed
-
-const grant = await thread.can('prod:deploy', { context: { release: 'api-v2.4' } });
-```
-```go Go
-approval, err := thread.WaitFor(ctx, "change_approved", &threadify.WaitForOptions{Timeout: 30 * time.Second})
-if err != nil {
-    return err
-}
-fmt.Println(approval.StepID) // the event that passed
-
-grant, err := thread.Can(ctx, "prod:deploy", &threadify.CanOptions{
-    Context: map[string]any{"release": "api-v2.4"},
-})
-```
-```python Python
-approval = await thread.wait_for("change_approved", WaitOptions(timeout=30))
-print(approval.step_id)  # the event that passed
-
-grant = await thread.can("prod:deploy", context={"release": "api-v2.4"})
-```
-</CodeGroup>
-
-- Looks at the latest report of the step on the thread, from any service. If it's already there and correct, `waitFor` returns at once; if it hasn't happened yet, it waits.
-- Runs no rules itself. It reads the verdicts `on` rules recorded when the step landed.
-- Throws `THREADIFY_VALIDATION_VIOLATED` when a rule failed, `THREADIFY_STEP_FAILED` when the step was reported as failed, and `THREADIFY_VALIDATION_UNAVAILABLE` when it couldn't be judged. The error carries the `stepId` it looked at.
-- Pass `stepId` to wait on one exact event instead of the latest report.
+An earlier step can report success while breaking a rule. If you require a passing verdict, [wait for the earlier step](/core-concepts/wait-for) before calling `can`.
 
 ## After reporting the outcome
 
-<CodeGroup>
-```javascript JavaScript
-const { result } = await thread.step('prod:deploy', ctx => {
-  ctx.addContext({ release: 'api-v2.4', commit: '9f2c1ab', approver: 'on-call-lead' });
-  ctx.success('Deployed');
-  ctx.waitFor({ timeout: 10000 });
-  return ctx;
-});
-console.log(result.stepId, result.validation.decision); // "passed"
-```
-```go Go
-result, err := thread.Step("prod:deploy").
-    WithOptions(threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second}).
-    RunWithResult(ctx, func(step *threadify.StepContext) error {
-        step.AddContext(map[string]any{"release": "api-v2.4", "commit": "9f2c1ab", "approver": "on-call-lead"})
-        step.Success("Deployed")
-        return nil
-    })
-if err != nil {
-    return err
-}
-fmt.Println(result.StepID, result.Validation.Decision) // "passed"
-```
-```python Python
-async with thread.step("prod:deploy", wait_for=True, timeout=10) as ctx:
-    ctx.add_context({
-        "release": "api-v2.4", "commit": "9f2c1ab", "approver": "on-call-lead",
-    })
-    ctx.success("Deployed")
-print(ctx.result.step_id, ctx.result.validation.decision)  # "passed"
-```
-</CodeGroup>
-
-- You can call `ctx.failed(message)` inside the step. The SDK waits for validation when the callback or block exits and raises an error if a rule fails.
-- Reports the verdict only. Use `can` before acting to prevent an action that isn't allowed.
+To receive the verdict on your own step, [request synchronous validation](/core-concepts/wait-for#after-reporting-the-outcome).
 
 ## Each attempt needs its own approval
 
 An approval is an ordinary step. To require a new one for every deploy, compare timestamps in a `before` rule. Here `thread.step(name)` reads a past event from the rulebook's thread history.
 
-```ts
+```ts title="Require fresh approval for every attempt" icon="code"
 import { rulebook, buildRule } from "@threadify/rules";
 
 export default rulebook("repeatable-deploys", [
@@ -179,9 +84,11 @@ export default rulebook("repeatable-deploys", [
 ]);
 ```
 
-Two callers can't share one approval: the first `can` reserves the deploy, the second waits, and once the first deploy is reported the rule sees the approval is older than it and denies.
+The first caller reserves the deployment. The second caller waits. After the first reports its deployment, the rule denies the next attempt until a new approval arrives.
 
 ## Recovery
+
+<Accordion title="Recovery calls by failure" icon="table" defaultOpen>
 
 | Failure case | Recovery call | Notes |
 | --- | --- | --- |
@@ -189,23 +96,26 @@ Two callers can't share one approval: the first `can` reserves the deploy, the s
 | Lost `can` response | `await thread.can('prod:deploy', { invocationId })` | Gets the same reservation back instead of asking for a new one. Persist your own `invocationId` before calling if crashes are possible. |
 | Report wait timed out | `await thread.waitFor('prod:deploy', { stepId: error.stepId, timeout: 30000 })` | Waits on the recorded event without reporting it again. |
 
+</Accordion>
+
 <Warning>
   Reservations don't expire automatically. After a crash, recover by `invocationId` and either use or cancel it. Always pass your downstream system's idempotency key too: Threadify deduplicates step records, not actions in other systems.
 </Warning>
 
 ## SDK methods across languages
 
+<Accordion title="Permission and reservation methods" icon="table" defaultOpen>
+
 | Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
 | Ask before acting | `await thread.can(name, { context, timeout })` | `thread.Can(ctx, name, &threadify.CanOptions{Context: c, Timeout: 10 * time.Second})` | `await thread.can(name, WaitOptions(timeout=10), context=c)` |
 | Recover a reservation | `await thread.can(name, { invocationId })` | `thread.Can(ctx, name, &threadify.CanOptions{InvocationID: id})` | `await thread.can(name, WaitOptions(invocation_id=id))` |
 | Release a reservation | `await grant.cancel()` | `grant.Cancel(ctx)` | `await grant.cancel()` |
-| Wait for a step | `await thread.waitFor(name, { timeout })` | `thread.WaitFor(ctx, name, &threadify.WaitForOptions{Timeout: 30 * time.Second})` | `await thread.wait_for(name, WaitOptions(timeout=30))` |
-| Wait for one event | `await thread.waitFor(name, { stepId })` | `thread.WaitFor(ctx, name, &threadify.WaitForOptions{StepID: id})` | `await thread.wait_for(name, step_id=id)` |
-| Verdict on report | `ctx.waitFor({ timeout })` | `WithOptions(threadify.ReportOptions{WaitFor: true, Timeout: 10 * time.Second})` | `async with thread.step(name, wait_for=True, timeout=10)` |
 | Timeout unit | milliseconds | `time.Duration` | seconds |
 
-Cancel an in-flight wait in Go by cancelling `ctx`, or in Python by cancelling the task.
+</Accordion>
+
+In Python, import `WaitOptions` from `threadify`. To stop waiting, cancel the Python task or the Go context `ctx`.
 
 ## With OpenTelemetry
 

@@ -1,0 +1,34 @@
+---
+title: "threadify threads"
+description: "Find threads, inspect a specific run and manage its lifecycle."
+---
+
+Run `threadify threads list` to find a thread ID. Use the ID to inspect a run, verify its history or close it.
+
+<Accordion title="Thread command flags" icon="table" defaultOpen>
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify threads resolve` | `--thread-key KEY`, `--label`, `--rulebook`, `--role`, `--refs JSON`, `--tags JSON` | Creates or resumes a thread by application key. |
+| `threadify threads get` | `--id ID` | Returns thread details, attached rulebooks (with stage attribution such as `from <step>`), and steps. |
+| `threadify threads list` | `--status`, `--limit 50`, `--offset 0` | Lists threads (`active`, `completed`, `closed`, `failed`, `cancelled`). |
+| `threadify threads find` | `--ref-value VAL`, `--ref-key KEY`, `--limit`, `--offset` | Finds all threads matching an external ref. |
+| `threadify threads add-refs` | `--id ID`, `--refs JSON` | Attaches external key/value refs to a thread. |
+| `threadify threads attach-rulebook` | `--id ID`, `--rulebook NAME[:VERSION]`, `--reason TEXT` | Attaches a published rulebook to an active thread mid-flight. |
+| `threadify threads close` | `--id ID`, `--status completed\|cancelled`, `--reason TEXT` | Ends an active thread. |
+| `threadify threads verify` | `--id ID` | Verifies SHA3-256 chain + hybrid PQ (`Ed25519 + ML-DSA-65`) seal; exits non-zero on failure. |
+| `threadify threads delete` | `--id ID ...` or filters or `--all`; `--include-running`, `--dry-run`, `--yes` | Hard-deletes matching threads. Filters: `--rulebook`, `--version`, `--status`, `--tag`, `--ref k=v`, `--ref-key`/`--ref-value`, `--before`, `--after`, `--completed-before`, `--completed-after`, `--team`. |
+
+</Accordion>
+
+## Individual operations
+
+Use only the command you need. The final command previews the deletion scope. Review that list before replacing `--dry-run` with `--yes`.
+
+```sh title="Attach a rulebook, verify history or preview cleanup" icon="terminal"
+threadify threads attach-rulebook --id THREAD_ID --rulebook eu-gdpr --reason "Billing country is DE"
+threadify threads verify --id THREAD_ID
+threadify threads delete --rulebook customer-onboarding --before 2026-01-01T00:00:00Z --dry-run
+```
+
+[CLI login and global flags](/cli#authenticate)

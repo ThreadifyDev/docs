@@ -7,53 +7,50 @@ description: Record steps and UI actions from a web app using short-lived, backe
 
 ## Setup
 
-1. Install the SDK: `npm install @threadify/sdk`
-2. Allow your web app's origin on the Engine (comma-separated HTTPS origins; `http://` is allowed on loopback only; restart the Engine after changing `THREADIFY_BROWSER_ORIGINS`):
+Install `@threadify/sdk` with `npm install @threadify/sdk`. Set the allowed origins on the Engine, then restart it. Use comma-separated HTTPS origins. HTTP works only on loopback.
 
-```sh
-THREADIFY_BROWSER_ORIGINS=https://app.example.com
+```sh title="Allow the web app origin" icon="terminal"
+export THREADIFY_BROWSER_ORIGINS=https://app.example.com
 ```
 
-3. Mint a grant from an authenticated backend route and connect in the browser:
+### Issue a grant on the server
 
-<CodeGroup>
-```javascript Backend (Node SDK)
+In an authenticated route such as `GET /api/threadify/browser-token`, verify that the signed-in user can access the selected workspace. Use a [server connection](/core-concepts/connection) with a service account key that has `thread.write`. Return the grant as JSON with `token` and `expires_at`.
+
+Supplying a thread key lets the SDK request the two actions needed here, `startThread` and `recordThreadEvent`. The grant lasts five minutes by default.
+
+<CodeGroup dropdown>
+
+```javascript title="Issue a browser grant"
 const grant = await conn.createBrowserToken({
   origin: 'https://app.example.com',
   threadKeys: [`workspace:${workspaceId}`],
-  actions: ['startThread', 'recordThreadEvent', 'can', 'waitFor'],
-  ttlSeconds: 300,
 });
-// Or bound to an open thread: thread.createBrowserToken({ origin, actions, ttlSeconds })
-// Or without a gRPC connection: Threadify.createBrowserToken(engineUrl, apiKey, options)
-// Return { token, expires_at } JSON to the browser
 ```
 
-```python Backend (Python SDK)
+```go title="Issue a browser grant"
+grant, err := conn.CreateBrowserToken(ctx, threadify.BrowserTokenOptions{
+    Origin:     "https://app.example.com",
+    ThreadKeys: []string{"workspace:" + workspaceID},
+})
+if err != nil {
+    return err
+}
+```
+
+```python title="Issue a browser grant"
 grant = await conn.create_browser_token(
     "https://app.example.com",
     thread_keys=[f"workspace:{workspace_id}"],
-    actions=["startThread", "recordThreadEvent", "can", "waitFor"],
-    ttl_seconds=300,
 )
-# Or bound to an open thread: await thread.create_browser_token("https://app.example.com", ...)
-# Or without a gRPC connection: await Threadify.create_browser_token(engine_url, api_key, ...)
-# Return grant.to_dict() ({"token": ..., "expires_at": ...}) as JSON
+# Return grant.to_dict() from the route.
 ```
 
-```go Backend (Go SDK)
-grant, err := conn.CreateBrowserToken(ctx, threadify.BrowserTokenOptions{
-	Origin:     "https://app.example.com",
-	ThreadKeys: []string{"workspace:" + workspaceID},
-	Actions:    []string{"startThread", "recordThreadEvent", "can", "waitFor"},
-	TTLSeconds: 300,
-})
-// Or bound to an open thread: thread.CreateBrowserToken(ctx, opts)
-// Or without a gRPC connection: threadify.CreateBrowserToken(ctx, engineURL, apiKey, opts)
-// Encode grant ({"token": "...", "expires_at": "..."}) as JSON
-```
+</CodeGroup>
 
-```javascript Backend (REST POST /v1/browser-tokens)
+If your backend uses REST, issue the grant directly from your server.
+
+```javascript title="POST /v1/browser-tokens" icon="cloud"
 // Authenticated route, e.g. GET /api/threadify/browser-token
 const res = await fetch(`${engineUrl}/v1/browser-tokens`, {
   method: 'POST',
@@ -63,16 +60,20 @@ const res = await fetch(`${engineUrl}/v1/browser-tokens`, {
   },
   body: JSON.stringify({
     origin: 'https://app.example.com',
-    actions: ['startThread', 'recordThreadEvent', 'can', 'waitFor'],
+    actions: ['startThread', 'recordThreadEvent'],
     thread_keys: [`workspace:${workspaceId}`],
-    thread_ids: [],
     ttl_seconds: 300,
   }),
 });
-// Return { token, expires_at } JSON to the browser
+if (!res.ok) throw new Error(`Grant request failed (${res.status})`);
+const grant = await res.json();
 ```
 
-```javascript Browser (@threadify/sdk/browser)
+### Connect in the browser
+
+Fetch the grant from your route. Use the same workspace ID your server authorized.
+
+```javascript title="Fetch the grant and connect in the browser" icon="code"
 import { ThreadifyBrowser } from '@threadify/sdk/browser';
 
 const conn = await ThreadifyBrowser.connect('https://threadify.example.com', {
@@ -85,7 +86,8 @@ const conn = await ThreadifyBrowser.connect('https://threadify.example.com', {
 
 const workspaceKey = `workspace:${workspaceId}`;
 ```
-</CodeGroup>
+
+<Accordion title="Browser grant fields and limits" icon="table" defaultOpen>
 
 | Grant field | Constraint |
 | --- | --- |
@@ -95,13 +97,15 @@ const workspaceKey = `workspace:${workspaceId}`;
 | `thread_ids` | Up to `32` existing thread IDs the grant may write to. |
 | `ttl_seconds` | `1` to `300` seconds. The SDK automatically renews before expiry via `getAccessToken`. |
 
+</Accordion>
+
 The Engine rejects `/v1/browser-tokens` requests that include a browser `Origin` header or use a human API key. Browser connections use standard `fetch` with `credentials: 'omit'` over binary gRPC-Web (`/threadify.v1.ThreadifyService/*`) and require `https://` outside loopback. Server-push operations—`subscribe()` and trigger-only steps (the `Watch` stream)—are outside browser grant scope.
 
 ## Recording steps
 
 To send one report without opening a thread first, grant both `startThread` and `recordThreadEvent` and list the exact key in `thread_keys`.
 
-```javascript
+```javascript title="Record signup by key" icon="code"
 await conn.step(workspaceKey, 'signup_completed', async ctx => {
   const signup = await submitSignup(form);
   ctx.addContext({ plan: signup.plan, seats: signup.seats });
@@ -110,9 +114,9 @@ await conn.step(workspaceKey, 'signup_completed', async ctx => {
 
 For an existing ID, use `conn.step({ threadId }, name, fn)`. The grant needs `recordThreadEvent` and the ID must be in `thread_ids` or already opened by the session.
 
-If you already have a thread handle, wrap the operation in `thread.step`.
+To report more work on that workspace, resume the same thread and call `thread.step`.
 
-```javascript
+```javascript title="Resume an existing workspace" icon="code"
 const thread = await conn.thread(workspaceKey);
 await thread.step('sso_configured', () => configureSso(workspaceId));
 ```
@@ -121,8 +125,7 @@ await thread.step('sso_configured', () => configureSso(workspaceId));
 
 Auto capture records the interaction itself. A click can happen even if the signup fails later, so use a distinct name for the click. Mark the element in HTML and enable capture once in JavaScript.
 
-<CodeGroup>
-```html Marked elements
+```html title="Mark a click and a form submission" icon="html5"
 <button data-threadify-step="signup_clicked" data-threadify-context-plan="team">
   Create workspace
 </button>
@@ -132,17 +135,15 @@ Auto capture records the interaction itself. A click can happen even if the sign
 </form>
 ```
 
-```javascript Auto capture for marked elements
+Pass the `thread` handle from [Recording steps](#recording-steps) when the component mounts. Click the button and look for `signup_clicked` in the thread timeline.
+
+```javascript title="Enable automatic capture" icon="js"
 const capture = ThreadifyBrowser.autoCapture({ thread });
-
-// Optional: record a component's marked elements on its own thread.
-const dispose = capture.scope(ssoSetupElement, { thread: ssoSetupThread });
-
-// On unmount / teardown
-dispose();
-capture.stop();
 ```
-</CodeGroup>
+
+Call `capture.stop()` when the component unmounts. Use [`capture.scope`](#api-reference) if a component needs its own thread.
+
+<Accordion title="HTML attributes for automatic capture" icon="table" defaultOpen>
 
 | Attribute | Behavior |
 | --- | --- |
@@ -150,7 +151,11 @@ capture.stop();
 | `data-threadify-context-<name>` | Adds attribute values from the marked element or its ancestors as context (`-` becomes `_`). |
 | `data-threadify-context="<name>"` | Inside a marked form, adds that input's value on `submit` (`password` and `file` inputs are never read). |
 
+</Accordion>
+
 ## API reference
+
+<Accordion title="Browser SDK methods" icon="table" defaultOpen>
 
 | Method | Parameters | Notes |
 | --- | --- | --- |
@@ -162,6 +167,8 @@ capture.stop();
 | `ThreadifyBrowser.autoCapture(opts)` | `thread` (required), `root`, `events`, `onRecorded`, `onError` | Listens for `click`, `submit`, and `change` on marked elements only. |
 | `capture.scope(el, opts)` | `thread` | Records a component's marked elements on its own thread; returns a `dispose()` function. |
 | `capture.stop()` | — | Removes all event listeners and clears scopes. |
+
+</Accordion>
 
 <Note>
 Browser grants cannot query GraphQL directly. To display archived history, pass a same-origin backend proxy as `graphqlUrl` that enforces user authorization. Capture persists across SPA route changes while the root stays mounted; on full page reloads, resume the same thread key.

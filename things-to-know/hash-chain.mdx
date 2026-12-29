@@ -10,11 +10,19 @@ Threadify protects every surviving thread with a two-layer cryptographic ledger:
 
 ## Verify a thread
 
-<CodeGroup>
-```sh CLI
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="CLI" icon="terminal">
+
+```sh
 threadify threads verify --id THREAD_ID
 ```
-```graphql GraphQL (full status)
+
+</Tab>
+
+<Tab title="GraphQL (full status)" icon="diagram-project">
+
+```graphql
 query VerifyThread($id: String!) {
   verifyThreadIntegrity(threadId: $id) {
     verified
@@ -29,7 +37,12 @@ query VerifyThread($id: String!) {
   }
 }
 ```
-```graphql GraphQL (list / single step)
+
+</Tab>
+
+<Tab title="GraphQL (list / single step)" icon="diagram-project">
+
+```graphql
 query CheckListAndStep($id: String!, $step: String!, $key: String!) {
   threads(limit: 20) {
     threads { id lastHash hashChainVerified }
@@ -39,9 +52,14 @@ query CheckListAndStep($id: String!, $step: String!, $key: String!) {
   }
 }
 ```
-</CodeGroup>
+
+</Tab>
+
+</Tabs>
 
 The CLI exits non-zero if verification fails. `Thread.hashChainVerified` is lazy-loaded only when selected.
+
+<Accordion title="HashChainStatus fields and meanings" icon="table" defaultOpen>
 
 | `HashChainStatus` field | Meaning |
 | --- | --- |
@@ -53,15 +71,17 @@ The CLI exits non-zero if verification fails. `Thread.hashChainVerified` is lazy
 | `sealedAt` / `seal` | RFC3339Nano UTC seal timestamp and self-contained JSON seal object |
 | `brokenAt` / `error` | First failing event ID and diagnostic reason when `verified` is `false` |
 
+</Accordion>
+
 ## Public keys & offline verification
 
 Every Engine publishes its active and retired public keys without authentication at `GET /.well-known/threadify-keys.json` (`Cache-Control: public, max-age=300`):
 
-```bash
+```bash title="Fetch public verification keys" icon="terminal"
 curl https://threadify.example.com/.well-known/threadify-keys.json
 ```
 
-```json
+```json title="Inspect the public key response" icon="code"
 {
   "keys": [
     {

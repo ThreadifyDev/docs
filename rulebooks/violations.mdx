@@ -1,0 +1,53 @@
+---
+title: "Why did can() allow a step after a violation?"
+description: "Check the difference between a successful report and a passing verdict."
+---
+
+Suppose a welcome email requires a successful login setup. A step can succeed in your service and still violate a rule. `thread.succeeded("sso_configured")` reads the reported status. It does not check the rule verdict.
+
+For example, login setup succeeded with a provider your policy disallows. An `on` rule flagged the provider. A later `before` rule checked only whether setup succeeded, so `can("welcome_sent")` allowed the email.
+
+## Check what happened
+
+Open the thread and compare the latest `sso_configured` step’s status with its rule results. If the status is `success` and a rule shows `violated`, the two checks answered different questions.
+
+## Require a passing verdict
+
+In your application, wait for the setup verdict before asking to send the email. Let errors stop the sequence.
+
+<CodeGroup dropdown>
+
+```javascript title="Stop the email when validation fails"
+await thread.waitFor("sso_configured");
+await thread.can("welcome_sent");
+await thread.step("welcome_sent", () => sendWelcomeEmail());
+```
+
+```go title="Stop the email when validation fails"
+if _, err := thread.WaitFor(ctx, "sso_configured", nil); err != nil {
+    return err
+}
+if _, err := thread.Can(ctx, "welcome_sent", nil); err != nil {
+    return err
+}
+return thread.Step("welcome_sent").Run(ctx, func(*threadify.StepContext) error {
+    return sendWelcomeEmail()
+})
+```
+
+```python title="Stop the email when validation fails"
+await thread.wait_for("sso_configured")
+await thread.can("welcome_sent")
+async with thread.step("welcome_sent"):
+    await send_welcome_email()
+```
+
+</CodeGroup>
+
+If setup can run more than once, [wait for the exact report by step ID](/core-concepts/wait-for#sdk-methods-across-languages).
+
+## Verify the fix
+
+Repeat the test with the disallowed provider. Expect `THREADIFY_VALIDATION_VIOLATED` from `waitFor` and no email attempt. With an approved provider, the caller should reach [thread.can()](/core-concepts/execution-waits).
+
+If every caller must enforce the provider restriction, check the provider in the `before` rule too. The sequence above protects only callers that use it.

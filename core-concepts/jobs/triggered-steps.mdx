@@ -1,109 +1,92 @@
 ---
-title: Trigger-only steps
-description: Register a durable step in your service once at startup, and let a rule decide when to run it. Threadify queues, retries and records it.
+title: "Register a trigger-only step"
+description: "Let a rule retry provisioning inside your own service."
 ---
 
-A **regular step** runs when your code calls `thread.step(...)`. A **trigger-only step** runs when a **rule** calls `ctx.triggerStep(name, input)`. You register it once at startup; registration tells the Engine what your service can do and never calls the function. When a rule triggers it, the Engine saves the run, sends it to one connected instance of your service, retries it until it finishes, and records the step on the thread when it succeeds.
-
-Use one when the fix needs your service's own code or data and must finish even if an instance dies. For work that must run while your app is down, use a [hosted job](/core-concepts/hosted-jobs). The [comparison](/core-concepts/jobs/overview#how-they-differ) sets all three side by side.
+Use a trigger-only step when a repair needs your service’s code or private data. Threadify queues the work, sends it to one connected instance and records the result on the thread.
 
 ## Register once at startup
 
-Define the step next to the code it calls, outside the `threadify/` folder, and pass it to `connect`. Keep the connection open for the life of the service. Use the run ID as the idempotency key for anything the step changes, so a retry doesn't do it twice.
+Assume `provisioner` is your existing service. Define the worker beside it, outside the `threadify/` folder. Pass the stable run ID as the idempotency key so retries can reuse the same workspace.
 
-<CodeGroup>
-```ts TypeScript
-import { Threadify, triggeredStep } from "@threadify/sdk";
-import { provisioner } from "./provisioner.js";
+<CodeGroup dropdown>
 
-const provisionWorkspace = triggeredStep<{ workspaceId: string }>("workspace_provisioned", {
-  timeout: "10m",
+```javascript title="Define a provisioning worker"
+import { triggeredStep } from "@threadify/sdk";
+
+const provision = triggeredStep("workspace_provisioned", {
   async run(ctx) {
     const workspace = await provisioner.create(ctx.input.workspaceId, {
       idempotencyKey: ctx.run.id,
     });
-    ctx.addContext({ region: workspace.region });
     return { workspaceId: workspace.id };
   },
 });
-
-const conn = await Threadify.connect(engineUrl, apiKey, "provisioning", {
-  steps: [provisionWorkspace],
-});
 ```
 
-```python Python
-from threadify import Threadify, triggered_step
-from provisioning import provisioner
-
-async def handle_provision_workspace(ctx):
-    workspace = await provisioner.create(
-        ctx.input["workspaceId"], idempotency_key=ctx.run.id
-    )
-    ctx.add_context({"region": workspace.region})
-    return {"workspaceId": workspace.id}
-
-provision_workspace = triggered_step(
-    "workspace_provisioned",
-    handle_provision_workspace,
-    timeout="10m",
-)
-
-async def connect_provisioning(engine_url, api_key):
-    return await Threadify.connect(
-        engine_url, api_key, service_name="provisioning", steps=[provision_workspace]
-    )
-```
-
-```go Go
+```go title="Define a provisioning worker"
 provision := threadify.TriggeredStep{
-    Name:    "workspace_provisioned",
-    Timeout: 10 * time.Minute,
+    Name: "workspace_provisioned",
     Run: func(ctx *threadify.TriggeredStepContext) (any, error) {
-        workspaceID, _ := ctx.Input["workspaceId"].(string)
-        if workspaceID == "" {
+        id, _ := ctx.Input["workspaceId"].(string)
+        if id == "" {
             ctx.Failed("Missing workspace ID")
             return nil, nil
         }
-        ws, err := provisioner.Create(ctx.Context(), workspaceID, ctx.Run.ID)
+        workspace, err := provisioner.Create(ctx.Context(), id, ctx.Run.ID)
         if err != nil {
-            return nil, err // retried with backoff
+            return nil, err
         }
-        ctx.AddContext(map[string]any{"region": ws.Region})
-        return map[string]any{"workspaceId": ws.ID}, nil
+        return map[string]any{"workspaceId": workspace.ID}, nil
     },
 }
-conn, err := threadify.Connect(ctx, engineURL, apiKey,
-    threadify.WithServiceName("provisioning"), threadify.WithSteps(provision))
-if err != nil {
-    return err
-}
-defer conn.Close()
-// Keep the service running here.
 ```
+
+```python title="Define a provisioning worker"
+from threadify import triggered_step
+
+async def create_workspace(ctx):
+    workspace = await provisioner.create(
+        ctx.input["workspaceId"], idempotency_key=ctx.run.id
+    )
+    return {"workspaceId": workspace.id}
+
+provision = triggered_step("workspace_provisioned", create_workspace)
+```
+
 </CodeGroup>
+
+Add the worker to your [existing connection](/core-concepts/connection) at startup. Keep the service running while it accepts work.
+
+<Accordion title="Worker registration by SDK" icon="table" defaultOpen>
+
+| SDK | Add to the connection call |
+| --- | --- |
+| JavaScript | `{ steps: [provision] }` as the options argument |
+| Go | `threadify.WithSteps(provision)` |
+| Python | `steps=[provision]` |
+
+</Accordion>
 
 ## Trigger it from a rule
 
-Attach the `customer-onboarding` rulebook to the thread and set its `workspace_id` [reference](/core-concepts/threads#references). If the workspace isn't provisioned 15 minutes after signup, this rule queues the step:
+Add this rule to the [published rulebook](/core-concepts/creating-rulebooks) for your signup thread. Set the `workspace_id` [reference](/core-concepts/threads#references) when creating the thread.
 
-```ts
-import { buildRule, rulebook } from "@threadify/rules";
-
-export default rulebook("customer-onboarding", [
-  buildRule("Retry stuck provisioning", {
-    after: { step: "signup_completed", wait: "15m" },
-    check(ctx) {
-      if (ctx.thread.succeeded("workspace_provisioned")) return;
-      const workspaceId = ctx.thread.refs.workspace_id;
-      if (!workspaceId) return ctx.violate("Missing workspace ID");
-      ctx.triggerStep("workspace_provisioned", { workspaceId });
-    },
-  }),
-]);
+```ts title="Retry provisioning after 15 minutes" icon="code"
+buildRule("Retry stuck provisioning", {
+  after: { step: "signup_completed", wait: "15m" },
+  check(ctx) {
+    if (ctx.thread.succeeded("workspace_provisioned")) return;
+    const workspaceId = ctx.thread.refs.workspace_id;
+    if (!workspaceId) return ctx.violate("Missing workspace ID");
+    ctx.triggerStep("workspace_provisioned", { workspaceId });
+  },
+});
 ```
 
-The Engine queues the run and dispatches it to one connected instance. A successful callback records `workspace_provisioned` on the thread with the context you added, exactly as a regular step would, so other rules judge it the same way. The return value becomes the run output, available as `ctx.job.output` in `$job.workspace_provisioned.completed` (or `$job.completed`) rules.
+## Verify the worker
+
+In a test team, record `signup_completed` and leave provisioning unfinished. After 15 minutes, open **Jobs** and find the `workspace_provisioned` run. A successful run records the step on the original thread. A completion rule can read the returned workspace ID from `ctx.job.output`.
 
 ## Handle retries
 

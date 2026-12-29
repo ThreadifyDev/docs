@@ -1,0 +1,55 @@
+---
+title: "Decide when to run an investigation"
+description: "Skip routine code changes and send risky or uncertain changes to an agent."
+---
+
+Use [`ctx.decide`](/core-concepts/jobs/decisions) to check each push before starting a longer [agent investigation](/core-concepts/jobs/agent). Configure the [decision model](/engine/ai-gateway#decision-model-routing-ctxdecide) and [connect a repository](/connectors).
+
+## Decide which pushes need investigation
+
+Add `on: ["repo.push:acme/payments:main"]` to a [hosted job](/core-concepts/hosted-jobs) and put this code inside `async run(ctx)`. Substitute your repository and branch in both places.
+
+```ts title="Investigate checkout changes" icon="code"
+const repo = ctx.connectors.repo("acme/payments", { branch: "main", load: "diff" });
+const check = await ctx.decide.yesNo("Could this change affect checkout approvals?", {
+  name: "gate_checkout_push",
+  context: [repo],
+  onUnavailable: "uncertain",
+});
+
+if (!check.yes && !check.uncertain) return { summary: "No review needed" };
+
+const audit = await ctx.agent
+  .context(repo)
+  .run("Review the diff for changes to checkout approvals. Cite the affected files.");
+return { summary: audit.summary };
+```
+
+Only a confident “no” skips the investigation. If the model is unavailable or uncertain, the agent still reviews the change.
+
+## Check several questions at once
+
+For a more detailed decision, replace the single call to `ctx.decide.yesNo` and its early return with this batch. Reuse the same `repo` handle and agent call.
+
+```ts title="Check policy impact and severity together" icon="code"
+const check = await ctx.decide({
+  name: "triage_checkout_push",
+  context: [repo],
+  onUnavailable: "uncertain",
+  questions: {
+    approvals: { kind: "yes_no", prompt: "Does this change approval requirements?" },
+    risk: { kind: "choice", prompt: "Rate the risk to checkout", choices: ["none", "review", "urgent"] },
+  },
+});
+
+const { approvals, risk } = check;
+if (!approvals.yes && !approvals.uncertain && risk.value === "none" && !risk.uncertain) {
+  return { summary: "No review needed" };
+}
+```
+
+## Verify both outcomes
+
+For the single question, run `threadify job test` on your file with `--mock-decisions '{"gate_checkout_push":false}'`. Check the planned steps. With `false` you should see only `gate_checkout_push`. Repeat with `true` and look for an additional `agent` step.
+
+With `test_job_draft` or `POST /v1/jobs/test`, supply `mockDecisions` and inspect `decisionCalls` and `resolvedSources` to check which questions ran and what evidence they used.

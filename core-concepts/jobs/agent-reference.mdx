@@ -1,0 +1,47 @@
+---
+title: "Hosted jobs · ctx.agent"
+description: "Set an agent’s skill, source access and limits, then read the checkpointed result."
+---
+
+Use the [agent job guide](/core-concepts/jobs/agent) to enable the assistant and run a first investigation. Build the call inside `run(ctx)`. The Engine checkpoints the result automatically.
+
+`ctx.agent` is an immutable builder—each chained call returns a new copy, so you can reuse a shared base config across multiple `.run(...)` calls:
+
+```ts title="Configure an investigator and run it" icon="code"
+const billingRepo = ctx.connectors.repo("acme/payments", { branch: "main", paths: ["src/checkout"] });
+const opsPolicy = ctx.connectors.doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] });
+const customerProfile = ctx.profile("customers", { range: "30d" });
+
+const investigator = ctx.agent
+  .skill("process-audit")
+  .rulebooks("checkout")
+  .context(billingRepo, opsPolicy, customerProfile)
+  .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 });
+
+const result = await investigator.run(
+  "Check whether recent checkout changes diverge from the refund policy.",
+  { name: "audit_checkout" },
+);
+// result: { kind, summary, outcome?: "no_action" | "action_recommended" | "decision_needed" | "blocked", skill?, actions?, details?, proposalCount?, proposals? }
+```
+
+## Builder methods
+
+- **`.skill(name)`** — Preloads an embedded skill (e.g. `"process-audit"`, `"thread-analysis"`, `"rulebook-design"`, `"job-design"`).
+- **`.rulebooks(...names)`** — Pins target rulebooks for context (strings or arrays).
+- **`.repo(target, opts?)`** — Grants read-only access to an allowlisted repo (`"owner/repo"` or `"gitlab:owner/repo"`, optional `{ provider?, branch?, paths?, load? }`). Repeatable.
+- **`.doc(target, opts?)`** — Grants read-only access to an allowlisted doc space/page (`"notion:space-ops"`, optional `{ provider?, spaceName?, pageId?, pageIds?, load? }`). Repeatable.
+- **`.profile(slug, opts?)`** — Pins a team-scoped [entity profile](/entity-profiles/overview) (`opts`: `{ refValue?, sections?, range? }`; `refValue` auto-resolves from the triggering thread's refs when omitted) into the agent's context briefing. Repeatable. Headless `ctx.agent` jobs also have read-only access to the `entity_profiles` MCP tool directly.
+- **`.context(...items)`** — Attaches one or more `ctx.connectors.repo()`, `ctx.connectors.doc()`, `ctx.rulebook()`, or `ctx.profile()` handles (or arrays of handles) directly to the agent's read-only scope. Repeatable.
+- **`.limits({ maxRuntime?, maxTurns?, maxCostUsd? })`** — Sets execution caps (`maxRuntime`: `"10s"`–`"1h"` or ms, default `"3m"`; `maxTurns`: `1`–`50`, default `12`; `maxCostUsd`: strictly positive `> 0` up to `50`, default `0.50`).
+- **`.run(instructions, { name? })`** — Runs the agent with your [instructions](/core-concepts/jobs/instructions) and checkpoints the returned `AgentRunResult` (default step name `"agent"`, `"agent_2"`, ...). Actionable `threadify-proposal` blocks appear in [Approvals](/approvals).
+
+## Check for stale knowledge
+
+<Accordion title="Knowledge check signature and result" icon="table" defaultOpen>
+
+| Helper | Signature | Details |
+| --- | --- | --- |
+| `ctx.checkKnowledge` | `() => Promise<KnowledgeCheckResult>` | Checks connector revisions for saved team knowledge without calling the AI gateway (`{ kind: "knowledge_check", checked, stale, summary, outcome: "no_action" }`). Used by the system `check-knowledge-revisions` job. |
+
+</Accordion>

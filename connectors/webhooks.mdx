@@ -1,13 +1,15 @@
 ---
-title: "Inbound Event Triggers"
+title: "Trigger a job from an event"
 description: "Subscribe hosted @threadify/jobs directly to inbound provider webhooks, Code/Docs connector events, and internal Engine activity events."
 ---
 
-Inbound webhooks from [Fused](/connectors#fused) and [Nango](/connectors#nango), Code and Docs connector events, and internal Engine activity events all route directly into live **`@threadify/jobs`** files under `threadify/jobs/*.job.ts` declaring `on: [...]`.
+Inbound webhooks from [Fused](/connectors/fused) and [Nango](/connectors/nango), Code and Docs connector events, and internal Engine activity events all route directly into live **`@threadify/jobs`** files under `threadify/jobs/*.job.ts` declaring `on: [...]`.
 
 ## Example: inbound provider event job
 
-```ts
+Save the job as `threadify/jobs/stripe_disputes.job.ts`. This example expects `payload.id` to identify a charge and `payload.metadata.order_id` to identify its order. Match the event name, payload fields and `createIssue` operation to your Fused App. Publish the `order-fulfillment` rulebook before running against live events.
+
+```ts title="Handle a Stripe dispute" icon="code"
 import { job, NonRetryableError } from "@threadify/jobs";
 
 export default job("stripe_disputes", {
@@ -58,7 +60,7 @@ export default job("stripe_disputes", {
 
 Append `:<target>` (using the same target syntax as `@repo:` and `@doc:` mentions) to filter events **before** a job run is enqueued:
 
-```ts
+```ts title="Watch one repository and one document" icon="code"
 import { job } from "@threadify/jobs";
 
 export default job("sync_payments_runbook", {
@@ -75,6 +77,8 @@ export default job("sync_payments_runbook", {
 });
 ```
 
+<Accordion title="Event filters by source" icon="table" defaultOpen>
+
 | Event family | Scoped `<event>:<target>` examples |
 | --- | --- |
 | Code (`repo.push`, `repo.pr_opened`, `repo.pr_merged`) | `repo.push:owner/repo`, `repo.push:owner/repo:branch`, `repo.push:github:owner/repo:branch` |
@@ -82,21 +86,24 @@ export default job("sync_payments_runbook", {
 | Threads & Rules (`rule.violated`, `step.failed`, `thread.timeout`, `thread.completed`) | `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
 | Jobs (`job.completed`, `job.recovery_exhausted`) | `job.completed:weekly-drift-audit`, `job.recovery_exhausted:sync_billing` |
 
+</Accordion>
+
 ### Running an agent audit on connector events
 
-Call `ctx.agent` inside `run(ctx)` to run scoped investigations when code or docs change:
+With [the assistant enabled](/personal-ai-gateway), select a subscribed document and a published rulebook. This job checks the refund policy after a change to that page.
 
-```ts
+```ts title="Audit a changed document" icon="code"
 import { job } from "@threadify/jobs";
 
 export default job("docs_drift_watch", {
   on: ["doc.page_updated:notion:space-ops:runbook-1"],
   async run(ctx) {
-    return await ctx.agent
+    const audit = await ctx.agent
       .skill("process-audit")
       .rulebooks("refunds")
       .doc("notion:space-ops", { pageIds: ["runbook-1"] })
       .run("Compare the updated refund runbook against the refunds rulebook and recent threads.");
+    return { summary: audit.summary, outcome: audit.outcome ?? null };
   },
 });
 ```
@@ -111,14 +118,18 @@ When an internal thread-scoped Engine event (`rule.violated`, `step.failed`, `th
 
 ## Typed autocomplete & CLI workflow
 
-Running `threadify job init` installs `.threadify/jobs.d.ts`, `.threadify/types/fused-operations.d.ts`, and `.threadify/types/job-events.d.ts` (generated from GraphQL `jobEvents`).
+Run `threadify job init` without a name to refresh editor types for jobs, Fused operations and inbound events. Then simulate an event against the file you saved above.
 
-```sh
-threadify job init stripe-disputes --on stripe.charge.disputed --provider fused
-threadify job test threadify/jobs/stripe-disputes.job.ts \
+```sh title="Test a dispute without creating a real issue" icon="terminal"
+threadify job test threadify/jobs/stripe_disputes.job.ts \
   --event stripe.charge.disputed \
   --input '{"service":"stripe","event":"charge.disputed","deliveryId":"evt_1","payload":{"id":"ch_1","metadata":{"order_id":"ord_123"}}}'
-threadify job sync threadify/jobs/stripe-disputes.job.ts --publish
 ```
 
-Manage live event-triggered jobs, version history, and rollbacks on **Jobs** (`/u/jobs?kind=event`).
+Check for `open_dispute_ticket` and a simulated `createIssue` call. Publish only when the job can safely receive live events and open real issues.
+
+```sh title="Publish the reviewed handler" icon="terminal"
+threadify job sync threadify/jobs/stripe_disputes.job.ts --publish
+```
+
+After the next matching event, check **Jobs** for the run and the original order thread for `charge_disputed`. See [more examples for disputes and document changes](/core-concepts/jobs/event-examples).

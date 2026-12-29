@@ -1,0 +1,74 @@
+---
+title: "Connect a server SDK"
+description: "Open a connection, set limits and close it when your service stops."
+---
+
+## Connect to your Engine
+
+Create one connection at service startup. Reuse it across requests and close it during shutdown. To try a complete program first, [record your first thread](/quickstart).
+
+- Set `THREADIFY_ENGINE_URL` to the base URL from **Settings → Engine & AI → Engine URL, MCP & Skills**.
+- Set `THREADIFY_API_KEY` to an [Engine API key](/authentication#create-an-api-key).
+- Choose a service name so you can identify the caller in the thread timeline.
+
+<CodeGroup dropdown>
+
+```javascript title="Connect at service startup"
+import { Threadify } from '@threadify/sdk';
+
+const conn = await Threadify.connect(
+  process.env.THREADIFY_ENGINE_URL,
+  process.env.THREADIFY_API_KEY,
+  'provisioning',
+);
+```
+
+```go title="Connect at service startup"
+// Import "os" and threadify "github.com/ThreadifyDev/go-sdk".
+// Use your service's context inside run(ctx context.Context).
+conn, err := threadify.Connect(ctx, os.Getenv("THREADIFY_ENGINE_URL"),
+    os.Getenv("THREADIFY_API_KEY"), threadify.WithServiceName("provisioning"))
+if err != nil {
+    return err
+}
+defer conn.Close()
+```
+
+```python title="Connect at service startup"
+import os
+from threadify import Threadify
+
+conn = await Threadify.connect(
+    os.environ["THREADIFY_ENGINE_URL"],
+    os.environ["THREADIFY_API_KEY"],
+    service_name="provisioning",
+)
+```
+
+</CodeGroup>
+
+Once connected, [create or resume a thread](/core-concepts/threads#create-or-resume-a-thread) or [report one step by key](/core-concepts/threads#record-one-step-by-key). For a web app, [issue a browser grant](/core-concepts/browser).
+
+## Connection options
+
+Server SDKs use gRPC over HTTP/2. Pass options as a fourth argument in JavaScript, as additional `threadify.With…` arguments in Go or as keyword arguments in Python. Use `time.Duration` for Go timeouts and seconds for Python timeouts.
+
+<Accordion title="SDK connection settings and defaults" icon="table" defaultOpen>
+
+| JavaScript | Go | Python | Default | Purpose |
+| --- | --- | --- | --- | --- |
+| `maxInFlight` | `WithMaxInFlight` | `max_in_flight` | `10` | Max unacknowledged [notifications](/core-concepts/notifications/subscribing) (`1`–`100`) |
+| `debug` | `WithDebug` | `debug` | `false` | Log protocol messages |
+| — | `WithConnectTimeout` | `connect_timeout` | `10s` | Timeout to open the connection (fixed at `10s` in JS) |
+| — | `WithRequestTimeout` | — | `1s` | Default per-call timeout |
+| — | `WithLogger` | `logger` | — | Custom structured logger |
+| `steps` | `WithSteps` | `steps` | None | [Trigger-only steps](/core-concepts/jobs/triggered-steps) to register at startup |
+| `stepConcurrency` | `WithStepConcurrency` | `step_concurrency` | `10` | Concurrent triggered runs per connection (`1`–`100`) |
+
+</Accordion>
+
+## Close on shutdown
+
+Stop accepting new work before you close the connection. In JavaScript, call `await conn.close()`. In Python, call `await conn.close()` in a `finally` block. The Go example defers `conn.Close()` until the service returns.
+
+If the service runs trigger-only steps, [set a drain deadline](/core-concepts/jobs/triggered-steps#graceful-shutdown) so unfinished jobs can move to another worker.

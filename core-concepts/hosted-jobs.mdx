@@ -1,247 +1,74 @@
 ---
-title: Hosted jobs
-description: Run code, scheduled, event-triggered, and ctx.agent jobs inside Threadify with durable checkpoints and retries.
+title: "Run a hosted job"
+description: "Open a Jira incident when a workspace fails to provision."
 ---
 
-A hosted job runs inside Threadify on a cron schedule, on a subscribed event, from a rulebook, or on demand—even when your app is down. Every hosted job uses `@threadify/jobs` (`job(name, { on?, schedule?, tags?, enabled?, timeout?, retries?, run })`), whether it calls external APIs ([Fused, Nango](/connectors), HTTP), runs the headless AI agent via `ctx.agent`, or combines both.
+A hosted job runs inside the Engine, even while your service is offline. This example takes a workspace ID and returns the new issue key.
 
-If the work needs your own code or private database, use a [trigger-only step](/core-concepts/jobs/triggered-steps) instead. [Compare the two](/core-concepts/jobs/overview#how-they-differ).
+## Before you start
 
-## Subscribe directly to an event
-
-A live job can subscribe to an inbound provider event or an internal Engine event
-using `on` (including scoped `<event>:<target>` selectors such as `"repo.push:acme/payments:main"`
-or `"rule.violated:customer-onboarding"` — see [Inbound Event Triggers](/connectors/webhooks)).
-No rulebook or webhook handler is required. The Engine wraps the event
-as `{ service, event, deliveryId, payload }` in `ctx.input` (plus `threadId`, `category`, `type`, `source`, `resource`, `payload.threadId`,
-and a read-only `ctx.thread` snapshot for thread-scoped Engine events such as `rule.violated`,
-`step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, and `job.recovery_exhausted`). Event-triggered
-jobs save `ctx.step` checkpoints on the run without mutating the triggering thread; call
-`ctx.recordStep(...)`, `ctx.startThread(...)`, or `ctx.linkThread(...)` explicitly when you want to write steps onto a thread or link a follow-up thread back to the source thread.
-
-This example assumes the event payload has a dispute ID and the connected Fused App
-exposes `createIssue`. Check both names and the input fields for your App.
-The Agent can discover them with `fused_operations`.
-
-```ts
-import { job, NonRetryableError } from "@threadify/jobs";
-
-export default job("flag_dispute", {
-  on: ["stripe.charge.disputed"],
-  async run(ctx) {
-    const payload = ctx.input.payload;
-    if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
-        typeof payload.id !== "string" || !payload.id) {
-      throw new NonRetryableError("Missing dispute ID");
-    }
-    const disputeId = payload.id;
-    return await ctx.step("open_dispute_issue", async () => {
-      const res = await ctx.fused("createIssue", {
-        project: "OPS", summary: "Review dispute " + disputeId,
-      }, { idempotencyKey: "dispute-" + disputeId });
-      if (!res.ok) throw new Error("createIssue failed (" + res.status + ")");
-      return { opened: true };
-    });
-  },
-});
-```
-
-To test without creating an issue, use `test_job_draft` with `triggerType: "event"`,
-an example event envelope in `input` and `mockFused: { createIssue: { status: 201 } }`.
-
-## How a rule-triggered run works
-
-1. A rule calls `ctx.triggerJob("open_incident", { workspaceId })` (see [Trigger from a rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome)).
-2. The trigger is saved with the ruling, so it can't be lost.
-3. The Engine's job runner runs `threadify/jobs/open_incident.job.ts` in a bounded QuickJS sandbox.
-4. Every side effect runs inside `ctx.step(...)`, which checkpoints its result on the thread ledger with a deterministic `Idempotency-Key`. On retry or Engine restart, finished steps replay from the ledger without calling out again.
-5. When the run finishes for good, the Engine evaluates matching `$job.open_incident.completed` / `$job.open_incident.failed` (and unscoped `$job.completed` / `$job.failed` / `$job.*`) rules on the thread.
+[Sign in with the CLI](/cli#authenticate) for your test team. You can simulate the job before connecting Jira. For a live run, connect a [Fused App](/connectors/fused) and use its issue creation operation and project in the example.
 
 ## Write a hosted job
 
-Create jobs under `threadify/jobs/*.job.ts`, importing `@threadify/jobs`:
+Save this as `threadify/jobs/open_incident.job.ts`. Wrap the external call in `ctx.step` so a retry can reuse its saved result.
 
-```ts
+```ts title="Open one incident" icon="code"
 import { job } from "@threadify/jobs";
 
 export default job("open_incident", {
-  description: "Open a Jira incident for a stuck workspace and tell on-call",
   async run(ctx) {
-    const issue = await ctx.step(
-      "incident_opened",
-      async () => {
-        const res = await ctx.fused("createIssue", {
-          project: "OPS",
-          summary: `Workspace ${String(ctx.input.workspaceId)} failed to provision`,
-        });
-        if (!res.ok) throw new Error(`Fused createIssue failed (${res.status})`);
-        const issueKey = String((res.data as any)?.key ?? "");
-        if (!issueKey) throw new Error("Fused createIssue returned no issue key");
-        return { issueKey };
-      },
-      {
-        refs: (res) => ({ jira_issue: res.issueKey }),
-      },
-    );
-
-    await ctx.step("on_call_alerted", async () => {
-      const res = await ctx.connectors("alert_on_call", {
-        workspaceId: ctx.input.workspaceId,
-        issue: issue.issueKey,
+    return ctx.step("incident_opened", async () => {
+      const issue = await ctx.fused<{ key: string }>("createIssue", {
+        project: "OPS",
+        summary: `Provisioning failed for workspace ${ctx.input.workspaceId}`,
       });
-      if (!res.ok) throw new Error(`On-call alert failed (${res.status})`);
-      return { notified: true };
+      if (!issue.ok) throw new Error(`Jira returned ${issue.status}`);
+      return { issueKey: issue.data.key };
     });
   },
 });
 ```
 
-- **`ctx.step`** checkpoints each call. If the run retries after `incident_opened` succeeded, the issue isn't created twice. Only these checkpoints appear on the thread, not the job itself.
-- **Errors** retry the run. Throw `NonRetryableError` to stop it instead.
-- **Jobs have their own versions,** so you can fix one without changing rulebooks that threads are already using.
-- **`refs`** attaches the Jira issue key to the thread. When Jira later sends an event carrying only that key, an inbound event-triggered job (`on: [...]`) can rejoin the same thread with `ctx.findThread({ ref: "jira_issue", value: ... })`. To link two distinct threads together (for example, an escalation thread pointing to a timed-out parent thread), call `await ctx.linkThread(targetThreadId, { threadId?, relationship? })`.
-- **`ctx.connectors` (`.repo`, `.doc`, `.fused`, `.nango`), `ctx.http`, `ctx.fused`, `ctx.nango`, `ctx.rulebook`, `ctx.profile`, `ctx.decide`, `ctx.agent`, and `ctx.checkKnowledge`** are the hosted-only helpers (`ctx.connectors` auto-routes to Fused or Nango and provides `.repo(...)` / `.doc(...)` handles). Their options are in the [`ctx` reference](/core-concepts/jobs/ctx-reference#hosted-only-helpers); the connectors themselves are set up in [Connectors](/connectors).
-
-## Agent jobs (`ctx.agent`)
-
-Any hosted job can call the headless [AI assistant](/personal-ai-gateway) (requires `--with-agent`) inside `run(ctx)` via `ctx.agent`:
-
-```ts
-import { job } from "@threadify/jobs";
-
-export default job("docs_drift_watch", {
-  description: "Audit updated ops docs against checkout rulebooks and alert on drift",
-  on: ["doc.page_updated:notion:space-ops"],
-  schedule: { cron: "0 9 * * 1", timezone: "America/New_York" },
-  async run(ctx) {
-    const audit = await ctx.agent
-      .skill("process-audit")
-      .rulebooks("checkout", "refunds")
-      .repo("acme/payments", { branch: "main", paths: ["src/billing"] })
-      .doc("notion:space-ops", { spaceName: "Ops Runbooks", pageIds: ["page-refunds"] })
-      .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 })
-      .run(
-        "Compare the updated Ops Runbooks policy against the checkout/refunds rulebooks and billing code. " +
-        "Emit a threadify-proposal block only when an actionable rulebook or doc update is needed.",
-        { name: "audit_drift" },
-      );
-
-    if (audit.outcome === "action_recommended") {
-      await ctx.step("notify_ops", async () => {
-        const res = await ctx.fused("slack_post_message", {
-          channel: "#ops-drift",
-          text: `Docs drift detected: ${audit.summary}`,
-        });
-        if (!res.ok) throw new Error(`slack_post_message failed (${res.status})`);
-        return { notified: true };
-      });
-    }
-
-    return audit;
-  },
-});
-```
-
-- **Builder methods:** Chain `.skill(name)`, `.rulebooks(...names)`, `.repo(target, opts?)`, `.doc(target, opts?)`, `.profile(slug, opts?)`, `.context(...handles)`, and `.limits({ maxRuntime?, maxTurns?, maxCostUsd? })` before `.run(instructions, { name? })`. Pass reusable `ctx.connectors.repo(...)`, `ctx.connectors.doc(...)`, `ctx.rulebook(...)`, and `ctx.profile(...)` handles into `.context(...)` to share the exact same scope between `ctx.decide` and `ctx.agent`. Headless `ctx.agent` runs also have read-only access to the `entity_profiles` MCP tool. See the [`ctx.agent` reference](/core-concepts/jobs/ctx-reference#ctxagent).
-- **Checkpointed replay:** Each `.run(...)` call checkpoints its result (`{ kind, summary, outcome?: "no_action" | "action_recommended" | "decision_needed" | "blocked", skill?, actions?, details?, proposalCount?, proposals? }`). If a later `ctx.step(...)` retries, completed agent calls replay without calling the model again. Agent jobs default to `1` attempt (unless `retries` is explicitly configured) and do not fire `$job.*` or `job.recovery_exhausted` rules.
-- **Declared scope:** Use literal values in `.repo()`, `.doc()`, `.profile()`, `.rulebooks()`, `.skill()`, and `.limits()` (or in `ctx.connectors.repo()`, `ctx.connectors.doc()`, `ctx.rulebook()`, `ctx.profile()` handles passed to `.context()`) so Threadify enforces read-only scope and links the job in process context.
-- **Approvals:** Actionable `threadify-proposal` blocks appear in [Approvals](/approvals) for human review; `no_action` runs stay in run history.
-- **Dry runs:** `threadify job test` and `test_job_draft` simulate `ctx.agent` calls without calling the AI gateway (`POST /v1/jobs/test` also accepts `mockAgent`), reporting them in `agentCalls`.
-
-## Context handles and calibrated decisions (`ctx.decide`)
-
-Create frozen, governed context handles once with `ctx.connectors.repo(...)`, `ctx.connectors.doc(...)`, `ctx.rulebook(...)`, and `ctx.profile(...)` and share them across direct reads (`await profile.read()`, bound repo/doc reads inside `ctx.step(...)`), a fast `ctx.decide` gate (live `ctx.decide` requires `--with-agent` / `THREADIFY_WITH_AGENT=true`), and `ctx.agent.context(...)`:
-
-```ts
-import { job } from "@threadify/jobs";
-
-export default job("refund_policy_watch", {
-  description: "Triage payment code pushes with ctx.decide before escalating to ctx.agent",
-  on: ["repo.push:acme/payments:main"],
-  async run(ctx) {
-    const billingRepo = ctx.connectors.repo("acme/payments", {
-      branch: "main",
-      paths: ["src/billing/refund.ts"],
-      load: "diff",
-    });
-    const policyDoc = ctx.connectors.doc("notion:space-ops", {
-      spaceName: "Ops Runbooks",
-      pageIds: ["page-refunds"],
-      load: "excerpt",
-    });
-    const refundRules = ctx.rulebook("refunds");
-
-    const check = await ctx.decide({
-      name: "triage_refund_push",
-      input: { commit: ctx.input.payload },
-      context: [billingRepo, policyDoc, refundRules],
-      cache: "1h",
-      onUnavailable: "uncertain",
-      questions: {
-        affectsRefunds: {
-          kind: "yes_no",
-          prompt: "Does this push change refund limits, approvals, or eligibility?",
-          threshold: 0.7,
-          uncertainBand: [0.35, 0.65],
-        },
-        severity: {
-          kind: "choice",
-          prompt: "Classify drift risk",
-          choices: [
-            { key: "none", description: "No policy impact" },
-            { key: "review", description: "Needs rulebook or doc review" },
-            { key: "urgent", description: "Breaks live approval or cap rules" },
-          ],
-          minConfidence: 0.6,
-          minMargin: 0.15,
-        },
-      },
-    });
-
-    if (check.affectsRefunds.yes || check.affectsRefunds.uncertain || check.severity.value !== "none") {
-      return await ctx.agent
-        .skill("process-audit")
-        .context(billingRepo, policyDoc, refundRules)
-        .limits({ maxRuntime: "3m", maxTurns: 12, maxCostUsd: 0.5 })
-        .run(
-          "Audit the refund code diff against the refunds rulebook and Ops Runbooks policy. " +
-          "Emit a threadify-proposal block only if a rulebook or doc update is needed.",
-          { name: "audit_refund_drift" },
-        );
-    }
-
-    return { skipped: true, decision: check };
-  },
-});
-```
-
-- **Shared handles:** `ctx.connectors.repo(target, { provider?, branch?, paths?, load? })` (`load`: `"auto" | "diff" | "excerpt" | "summary"`), `ctx.connectors.doc(target, { provider?, spaceName?, pageId?, pageIds?, load? })` (`load`: `"auto" | "excerpt" | "summary"`), `ctx.rulebook(name)`, and `ctx.profile(slug, { refValue?, sections?, range? })` enforce team scope once and can be passed directly into `ctx.decide({ context })` and `ctx.agent.context(...)`. Repo and doc handles expose bound read helpers (`.readFile()`, `.diff()`, `.read()`, `.search()`, etc.) for use inside `ctx.step(...)`, and `ctx.profile(...)` exposes `await profile.read(opts?)` for reading evaluated profile sections directly inside `run(ctx)` or `ctx.step(...)`.
-- **Batch or shorthands:** Call `await ctx.decide({ questions, ... })` to ask 1–64 keyed questions (`yes_no`, `choice`, `score`) in one gateway request, or use `ctx.decide.yesNo(...)`, `ctx.decide.choose(...)`, and `ctx.decide.score(...)` for single questions. Every response includes `$meta` (`model`, `cached`, `unavailable`, `questionHash`, `inputHash`, `durationMs`). See the [`ctx.decide` reference](/core-concepts/jobs/ctx-reference#ctxdecide).
-- **Checkpointing, caching, and resilience:** Every `ctx.decide` call is automatically checkpointed in `job_run_steps` (so job retries replay without calling the gateway again). Pass a TTL duration such as `cache: "1h"` (up to 24 hours; `false` disables) to reuse identical `(model, questions, input, context)` answers across runs. Set `onUnavailable` to `"retry"` (default), `"fail"`, or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true` so your job can escalate or fall back cleanly).
-- **Dry runs:** In `test_job_draft` and `POST /v1/jobs/test`, pass `mockDecisions` (keyed by call `name`, step name, `"decide"`, or question key) to test every branch deterministically without calling the AI gateway, and inspect `decisionCalls` and `resolvedSources` in the response.
-
-## Schedules, pausing, and system jobs
-
-Any hosted job supports:
-
-- **`schedule`:** Standard numeric 5-field cron (`minute hour day-of-month month day-of-week`, supporting `*`, `*/n`, ranges, lists, and `0`/`7` for Sunday; named days/months, `@daily` macros, and 6-field seconds are not supported) in UTC (`"0 9 * * 1"`) or `{ cron: "0 9 * * 1", timezone: "America/New_York" }`. Scheduled runs receive `ctx.input = { scheduledAt, cron, timezone }`. Combinable with `on`, manual runs, and `ctx.triggerJob`.
-- **`enabled`:** Defaults to `true`. Pause (`threadify job pause <name>`) to skip scheduled and event triggers without deleting the job; resume anytime with `threadify job resume <name>`.
-- **`tags`:** Optional labels (up to 64 chars each). Each team starts with three editable, pausable `["system"]` jobs: `investigate-inconsistent-steps`, `investigate-failed-recovery`, and `check-knowledge-revisions` (which calls `await ctx.checkKnowledge()` every 15 minutes without calling the AI gateway; non-default teams suffix these names with `-<teamSlug>`). See [System jobs](/approvals#system-jobs).
+Threadify supplies an idempotency key for the operation. Check that your provider [honors it](/core-concepts/jobs/durability#writing-safe-steps) in case a worker stops before saving the result.
 
 ## Test and ship with the CLI
 
-| Command | Purpose |
-| --- | --- |
-| `threadify job init [name]` | Scaffolds `threadify/jobs/<name>.job.ts` (`--agent`, `--skill`, `--schedule`, `--instructions`, `--on`, `--provider fused\|nango`) and installs job/connector types. Omit `<name>` to refresh types only. |
-| `threadify job list` | Lists hosted jobs in the team (`--search`, `--team`, `--limit`, `--offset`, `--json`). |
-| `threadify job test <file>` | Dry-runs against synthetic or `--thread-id` context, simulating outbound, `ctx.decide`, and `ctx.agent` calls (`--event`, `--mock-http`, `--mock-fused`, `--mock-decisions`, `--live-http`, `--live-fused`). |
-| `threadify job diff [file \| a@1 a@2]` | Diffs local source against remote versions. |
-| `threadify job sync [file \| folder]` | Compiles locally and uploads a `draft` version (`--publish` promotes to `live`; `--team <slug>` scopes for admins). |
-| `threadify job publish <name> --version N` | Promotes a draft version to `live`. |
-| `threadify job run <name>` | Runs a live job immediately (`--input JSON`, `--json`). |
-| `threadify job pause <name>` / `resume <name>` | Pauses or resumes scheduled and event triggers. |
-| `threadify job delete <name>` | Deletes a job (or `--version N`) with `--yes`. |
-| `threadify job runs [name]` | Shows run history (`--thread-id`, `--status`, `--limit`). |
-| `threadify job graph` | Shows rulebook → job → step wiring and flags unreferenced or mismatched triggers. |
+Simulate a successful response. Look for `incident_opened` and the issue key `OPS-42`. If you renamed the operation, use the same name in the mock.
 
-Dry runs simulate Nango, `ctx.decide`, and `ctx.agent` calls too. Through the API, `POST /v1/jobs/test` accepts `mockNango`, `liveNango: true`, `mockAgent`, and `mockDecisions` (returning `decisionCalls` and `resolvedSources`; see [Connectors](/connectors#job-actions)).
+```sh title="Simulate issue creation" icon="terminal"
+threadify job test threadify/jobs/open_incident.job.ts \
+  --input '{"workspaceId":"acme"}' \
+  --mock-fused '{"createIssue":{"status":201,"data":{"key":"OPS-42"}}}'
+```
+
+Once you have configured a test project, publish the job. Running the live job creates a real issue.
+
+```sh title="Publish and run the job" icon="terminal"
+threadify job sync threadify/jobs/open_incident.job.ts --publish
+threadify job run open_incident --input '{"workspaceId":"acme"}'
+```
+
+Open **Jobs → open_incident**. Verify that the run completed and its issue key matches the new Jira issue.
+
+## How a rule-triggered run works
+
+A [rule](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome) can call `ctx.triggerJob("open_incident", { workspaceId })` to start the same job. The Engine saves the trigger with the verdict. After the run finishes, rules on the original thread can handle `$job.open_incident.completed` or `$job.open_incident.failed`.
+
+If the run is missing, [check the job name and registration](/core-concepts/jobs/troubleshooting).
+
+## Subscribe directly to an event
+
+To start a job from a provider webhook or an Engine event, set [`on` in the job definition](/connectors/webhooks). No rulebook is required.
+
+## Schedules, pausing, and system jobs
+
+Set `schedule` to a five-field cron expression in UTC or use `{ cron: "0 9 * * 1", timezone: "America/New_York" }`. The job receives `scheduledAt`, `cron` and `timezone` in `ctx.input`. You can combine a schedule with events, manual runs and `ctx.triggerJob`.
+
+- Use numeric minutes, hours, day of month, month and weekday. Wildcards, steps, ranges and lists work. Sunday is `0` or `7`. Omit seconds, named days or months and macros.
+- Jobs default to `enabled: true`. Use [pause and resume](/cli/jobs) to control scheduled and event triggers.
+- Tags can contain up to 64 characters each. The `system` tag identifies [built-in jobs](/core-concepts/jobs/agent#system-jobs).
+
+## Agent jobs (`ctx.agent`)
+
+[Run an agent job](/core-concepts/jobs/agent) for an investigation. [Make a structured decision](/core-concepts/jobs/decisions) when you only need a classification or score.

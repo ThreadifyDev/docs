@@ -1,36 +1,31 @@
 ---
-title: Introduction
-description: Threadify checks every step of a process against your rules, as it happens.
+title: "What is Threadify?"
+description: "Follow a process across services and check that each step happens when it should."
 ---
 
-Threadify checks every step of a process against your rules, as it happens. It can stop the wrong step, spot the one that never happened, and start the fix.
+Imagine a customer signs up. Your provisioning service creates a workspace, an identity provider sets up login, and another service sends a welcome email. How do you keep the email from going out too early?
 
-Your services, AI agents and people keep doing the work. You send Threadify each step and write the rules in TypeScript.
+Threadify keeps a record of one signup on a **thread**. Each service records a **step** using the same thread key. A **rulebook** holds the checks you want to apply to that run.
 
-## What a rule looks like
+## Decide when to check
 
-This one stops a welcome email going out before the customer can log in:
+<Accordion title="Which check to use for each goal" icon="table" defaultOpen>
 
-```ts
-buildRule("Login before the welcome email", {
-  before: "welcome_sent",
-  check({ thread, deny }) {
-    if (!thread.succeeded("sso_configured"))
-      deny("Set up login first");
-  },
-});
-```
+| Goal | What to use |
+| --- | --- |
+| Prevent an early email | [Ask before sending](/core-concepts/execution-waits) with `can("welcome_sent")`. A `before` rule can deny it. |
+| Flag a workspace created in the wrong region | Check the recorded step with an [`on` rule](/core-concepts/rulebook-rules#triggers). |
+| Catch a signup that stalls | Start an [`after` timer](/core-concepts/rulebook-rules#triggers) and check whether setup finished. |
+| Retry provisioning after a delay | Have the rule [trigger work](/core-concepts/jobs/overview) in your service or inside Threadify. |
 
-Threadify doesn't run your process, so your code [asks before it acts](/core-concepts/execution-waits). If the answer is no, it gets the reason.
+</Accordion>
 
-## How it works
-
-1. **Capture:** [record each step](/core-concepts/tracking-workflows) from your code, OpenTelemetry, webhooks or the browser. All the steps in one run share a [thread](/core-concepts/threads).
-2. **Rules:** [write a rulebook](/core-concepts/creating-rulebooks) that checks each step as it lands.
-3. **Act:** [run a fix](/core-concepts/jobs/overview) when a rule finds a problem.
-4. **Patterns:** use [entity profiles](/entity-profiles/overview) to see which customers, vendors or agents keep having trouble.
+Your application runs the business action. To block it, your code must ask first and stop if the check fails.
 
 ## Get started
 
-1. [Run the Engine](/self-hosting) with PostgreSQL, or use Threadify Cloud.
-2. Follow the [Quick start](/quickstart) to record your first step.
+1. [Record one signup](/quickstart) with JavaScript, Go or Python.
+2. [Publish a rule](/core-concepts/creating-rulebooks) and simulate a welcome email after login succeeds. Run it again without login and verify the email is blocked.
+3. [Read the thread](/core-concepts/data-retrieval/getting-threads) to inspect the steps and verdicts.
+
+Already collecting traces? [Send selected OpenTelemetry spans](/opentelemetry). To compare many runs for one customer or service, use [entity profiles](/entity-profiles/overview).

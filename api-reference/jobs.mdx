@@ -1,0 +1,29 @@
+---
+title: "Jobs API"
+description: "Query job definitions and runs, publish versions and control a job through the API."
+---
+
+Use [GraphQL](/api-reference/overview) to read job definitions and run history. Use the team’s REST endpoints for changes. To review an agent’s suggestions, use the [proposals API](/approvals#api-summary).
+
+## Query and manage jobs
+
+<Accordion title="Job endpoints and queries" icon="table" defaultOpen>
+
+| Operation | Endpoint or query |
+| --- | --- |
+| List jobs | GraphQL `jobs(search, kind, mode, tag, enabled, team, sort, sortBy, sortOrder, limit, offset)` |
+| Get job & source | GraphQL `job(name, version, status)` |
+| List job runs | GraphQL `jobRuns` / `jobRunsPage(job, jobId, kind, threadId, status, search, limit, offset)` (`kind` accepts `"hosted"`, `"app"`, `"agent"`, or `"code"` for hosted + app; limit default 50, max 200) |
+| Live job & proposal SSE | `GET /v1/jobs/events` (JWT-authenticated `text/event-stream` emitting `ready` and `job_update` invalidation events; 15 s keepalive, 5 m max session) |
+| Prompt clarity check | `POST /v1/jobs/check-prompt` (`{ name, skill, prompt, targetRulebooks, codeSources }`; returns `{ available, status, summary, issues, suggestedPrompt }`) |
+| Test a job | `POST /v1/jobs/test` accepts compiled job code, input and optional mocks. Use `mockAgent` to simulate an agent response. Keep `liveHttp` and `liveFused` off for a dry run. |
+| Retry a run | `POST /v1/jobs/runs/:id/retry` |
+| Sync / draft / publish job | `POST /v1/jobs/sync` · `POST /v1/jobs/:name/versions/:version/status` |
+| Run / pause / resume job | `POST /v1/jobs/:name/run` · `POST /v1/jobs/:name/pause` · `POST /v1/jobs/:name/resume` |
+| Delete job / version | `DELETE /v1/jobs/:name` · `DELETE /v1/jobs/:name/versions/:version` |
+
+</Accordion>
+
+## Check the result
+
+After a manual run, query `jobRunsPage` with the job name. Inspect the latest status and the failed step, if any. For a skipped trigger or a queued worker, see [Troubleshooting jobs](/core-concepts/jobs/troubleshooting).

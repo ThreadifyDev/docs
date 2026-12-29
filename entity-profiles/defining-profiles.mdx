@@ -3,91 +3,52 @@ title: Define a profile
 description: Author versioned TypeScript entity profiles with @threadify/profiles, backtest on historical threads, and publish with the CLI.
 ---
 
-Store profile types as TypeScript files under `threadify/profiles/<slug>.profile.ts` using `@threadify/profiles`. The [CLI](/cli) compiles files locally with an embedded bundler (no Node.js required) and auto-installs `.threadify/profiles.d.ts` and `threadify/profiles/tsconfig.json` when connected.
+Count successful deployments and failed health checks for each agent over a selected time range. This example uses the `agent_id` [reference](/core-concepts/threads#references) to group activity.
 
 ## Scaffold & sign in
 
-```sh
-threadify profile init agents
-threadify login --url https://threadify.example.com
-```
+[Sign in to the CLI](/cli#authenticate) for the team that owns the threads. Run this once for a new profile. Existing files are preserved.
 
-`profile init` works offline and never overwrites an existing file. Run `threadify profile setup` only to refresh editor types manually.
+```sh title="Create the profile file" icon="terminal"
+threadify profile init agents
+```
 
 ## Example `.profile.ts`
 
-```ts
-import { profile, section, query, agg, col, and, view } from "@threadify/profiles";
+Use this definition in `threadify/profiles/agents.profile.ts`. It extends the [basic agents profile](/entity-profiles/overview). If you already have custom fields, add these two to your existing definition.
 
-const totalProductionDeploys = query
-  .steps("prod:deploy")
-  .where(and(col.status.eq("success"), col.context("environment").eq("production")))
+```ts title="Count successful deployments per agent" icon="code"
+import { profile, section, query, agg, col } from "@threadify/profiles";
+
+const deploys = query.steps("prod:deploy")
+  .where(col.status.eq("success"))
   .select({ value: agg.count() });
-
-const dailyProductionDeploys = query
-  .steps("prod:deploy")
-  .where(and(col.status.eq("success"), col.context("environment").eq("production")))
-  .select({
-    period: col.thread.createdAt.bucket("day"),
-    value: agg.count(),
-  })
-  .groupBy("period")
-  .orderBy("period", "asc");
-
-const topBrokenRules = query
-  .violations()
-  .select({ label: col.rule, value: agg.count() })
-  .groupBy("label")
-  .orderBy("value", "desc")
-  .limit(5);
 
 export default profile("agents", {
   name: "AI agents",
-  description: "How often each agent ships to production, and which rules it trips",
   refs: ["agent_id"],
   sections: {
     deployments: section({
       label: "Deployments",
       fields: {
-        total_production_deploys: {
-          label: "Total production deploys",
-          query: totalProductionDeploys,
-        },
-        daily_production_deploys: {
-          label: "Production deploys per day",
-          query: dailyProductionDeploys,
-        },
-      },
-    }),
-    compliance: section({
-      label: "Compliance",
-      fields: {
-        top_broken_rules: {
-          label: "Rules it breaks most",
-          query: topBrokenRules,
+        total_production_deploys: { label: "Successful deploys", query: deploys },
+        failed_health_checks: {
+          label: "Failed health checks",
+          query: query.steps("health_check_failed").select({ value: agg.count() }),
         },
       },
     }),
   },
-  overview: view({
-    title: "Agent overview",
-    range: "30d",
-    columns: 2,
-    blocks: [
-      { field: "total_production_deploys", display: "stat" },
-      { field: "daily_production_deploys", display: "line" },
-      { field: "top_broken_rules", display: "ranking" },
-      { source: "details", title: "Profile details" },
-    ],
-  }),
 });
 ```
 
 ### Top-level fields
 
+<Accordion title="Profile fields and validation rules" icon="table" defaultOpen>
+
 | Field | Required | Rules |
 | --- | --- | --- |
-| `slug` (1st arg) | Yes | Lowercase identifier (`[a-z0-9_-]+`, max 100 chars), e.g. `"agents"` |
+| `slug` (1st arg) | Yes | Use 1–100 lowercase letters, digits, dashes or underscores. Start and end with a letter or digit. |
 | `name` | Yes | Display name shown in the dashboard (1–255 chars) |
 | `description` | No | Summary of the entity (max 500 chars) |
 | `refs` | Yes | 1–5 unique thread reference keys (prefer durable IDs over mutable values like emails) |
@@ -95,41 +56,26 @@ export default profile("agents", {
 | `metrics` | No | Flat map of metric keys to [metric queries](/entity-profiles/metrics-and-views) (legacy / shorthand alternative to `sections`) |
 | `overview` | No | Dashboard layout built with [`view(...)`](/entity-profiles/metrics-and-views#overview-layouts) |
 
+</Accordion>
+
 <Note>
   Only `@threadify/profiles` may be imported inside `.profile.ts`. Compilation runs in a deterministic sandbox—imports like `@threadify/sdk` or `@threadify/rules`, `Date.now()`, `Math.random()`, and queries referencing `privateKeys` or tokenized private step context fields are rejected.
 </Note>
 
 ## CLI workflow
 
-| Command | Key flags | What it does |
-| --- | --- | --- |
-| `threadify profile init <slug>` | `--dir`, `--json` | Scaffolds `<slug>.profile.ts` locally (offline). |
-| `threadify profile setup` | `--dir`, `--json` | Refreshes `.threadify/profiles.d.ts` and `tsconfig.json`. |
-| `threadify profile test <file>` | `--ref VAL`, `--range 7d\|30d\|90d`, `--limit 5`, `--show-sql`, `--json` | Read-only backtest: validates SQL with `EXPLAIN`, counts matched/net-new profiles, and compares live vs. candidate metric values (up to 100 entities). |
-| `threadify profile diff [file \| slug@1 slug@2]` | `--against N`, `--json` | Diffs a local file against live/version `N`, or compares two remote versions. |
-| `threadify profile sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--json` | Compiles and uploads changed `.profile.ts` file(s) as `draft` (or `live` with `--publish`). |
-| `threadify profile publish <slug>` | `--version N`, `--json` | Atomically promotes a draft version to `live`. |
-| `threadify profile delete <slug>` | `--version N`, `--yes`, `--json` | Deletes a profile definition or a specific version. |
-| `threadify profile pull [slug]` | `--version N`, `--dir`, `--force`, `--json` | Downloads definitions into `threadify/profiles/` and updates `.threadify/profiles.lock.json`. |
+Test a known agent against the last 30 days. Replace `release-bot` with an `agent_id` from your team. The test checks the generated queries and compares results with the live definition without changing it.
 
-```sh
-# Backtest against historical threads (read-only)
-threadify profile test threadify/profiles/agents.profile.ts --ref release-bot --range 30d --show-sql
-
-# Compare local edits or stored versions
-threadify profile diff threadify/profiles/agents.profile.ts
-threadify profile diff agents@1 agents@2
-
-# Upload a draft, then promote to live (or pass --publish)
-threadify profile sync threadify/profiles/agents.profile.ts
-threadify profile publish agents --version 1
-
-# Sync an entire folder in CI, or pull remote definitions
-threadify profile sync threadify/profiles --yes
-threadify profile pull agents
+```sh title="Check the deployment count" icon="terminal"
+threadify profile test threadify/profiles/agents.profile.ts --ref release-bot --range 30d
 ```
 
-- **Atomic promotion:** Publishing a version updates the profile type's `refs`, `metrics`, and `overview` in one transaction.
-- **Conflict protection:** `profile sync` checks `.threadify/profiles.lock.json` and stops if the Engine changed since your last sync—run `profile pull` to merge, or pass `--force`.
-- **Team ownership** follows your assigned team when you create a profile. If you can access all teams and have no assigned team, the Engine uses the default team. Use `--team <slug>` to select a team you can manage.
-- **Pulling a profile** downloads the source of a synced version. To start a new profile, run `threadify profile init <slug>`.
+Compare the counts with successful `prod:deploy` steps and recorded `health_check_failed` steps for the same agent. If the counts match, publish the file.
+
+```sh title="Publish the tested profile" icon="terminal"
+threadify profile sync threadify/profiles/agents.profile.ts --publish
+```
+
+[Query the deployments section](/entity-profiles/queries#one-profile) to verify both counts. A [hosted job](/core-concepts/jobs/passing-context#give-an-agent-a-profile) can read the whole section. A [deployment rule](/rulebooks/profiles) can check `failed_health_checks` directly.
+
+For a draft, omit `--publish`. If the Engine version changed since your last sync, review the [diff and pull commands](/cli/profiles) before merging changes.

@@ -7,8 +7,11 @@ A thread can span teams and organizations. The team that owns it mints a signed 
 
 ## Invite a party
 
-<CodeGroup>
-```javascript JavaScript
+Use your [active thread](/core-concepts/threads) to create the token. Share the token privately with the intended recipient.
+
+<CodeGroup dropdown>
+
+```javascript title="Issue an invitation"
 const invitation = await thread.inviteParty({
   role: 'implementation_partner',
   accessLevel: Threadify.FOR_EXTERNAL,
@@ -16,7 +19,8 @@ const invitation = await thread.inviteParty({
 });
 // Share invitation.token with the invited party.
 ```
-```go Go
+
+```go title="Issue an invitation"
 invitation, err := thread.InviteParty(ctx, threadify.InviteOptions{
     Role:        "implementation_partner",
     AccessLevel: threadify.ForExternal,
@@ -27,7 +31,8 @@ if err != nil {
 }
 // Share invitation.Token with the invited party.
 ```
-```python Python
+
+```python title="Issue an invitation"
 from threadify import Threadify, InviteOptions
 
 invitation = await thread.invite_party(
@@ -35,7 +40,10 @@ invitation = await thread.invite_party(
 )
 # Share invitation.token with the invited party.
 ```
+
 </CodeGroup>
+
+<Accordion title="Invitation options and defaults" icon="table" defaultOpen>
 
 | Option | JavaScript | Go (`InviteOptions`) | Python (`InviteOptions`) | Default | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -44,11 +52,17 @@ invitation = await thread.invite_party(
 | Access level | `accessLevel` | `AccessLevel` | `access_level` | `external` | Runtime permissions ([access levels](/things-to-know/access-levels#thread-access-levels)) |
 | Expiry | `expiresIn` | `ExpiresIn` | `expires_in` | `24h` | Token lifetime, up to `7d` |
 
+</Accordion>
+
+<Accordion title="Access levels by language" icon="table" defaultOpen>
+
 | Access level | JavaScript | Go | Python |
 | --- | --- | --- | --- |
 | External | `Threadify.FOR_EXTERNAL` | `threadify.ForExternal` | `Threadify.FOR_EXTERNAL` |
 | Participant | `Threadify.FOR_PARTICIPANT` | `threadify.ForParticipant` | `Threadify.FOR_PARTICIPANT` |
 | Observer | `Threadify.FOR_OBSERVER` | `threadify.ForObserver` | `Threadify.FOR_OBSERVER` |
+
+</Accordion>
 
 The call returns `token`, `threadId`, `role`, `accessLevel` and `expiresAt` (PascalCase in Go, snake_case in Python). You can also mint a token from **Invite a team / party** on the thread in the dashboard.
 
@@ -58,21 +72,27 @@ Treat the token like a secret: anyone holding it can join the thread.
 
 ## Join a thread
 
+<Accordion title="Ways to join and permissions granted" icon="table" defaultOpen>
+
 | Join mode | Access granted | JavaScript | Go | Python |
 | --- | --- | --- | --- | --- |
 | Invitation token (cross-team or external) | Role and access level from the token; adds your team to the thread | `await conn.join(token)` | `conn.Join(ctx, threadify.WithJoinToken(token))` | `await conn.join(token=token)` |
 | Thread ID (same team only) | `participant` with the given role | `await conn.join(threadId, role)` | `conn.Join(ctx, threadify.WithJoinThreadID(id), threadify.WithJoinRole(role))` | `await conn.join(thread_id=id, role=role)` |
 
-<CodeGroup>
-```javascript JavaScript
+</Accordion>
+
+<CodeGroup dropdown>
+
+```javascript title="Join with a token or thread ID"
 // Cross-team or external: redeem an invitation token
-const sharedThread = await connection.join(invitationToken);
+const sharedThread = await conn.join(invitationToken);
 await sharedThread.step('data_migrated', ctx => ctx.addContext({ records: 18240 }));
 
 // Same team only: join by threadId + role
-const teamThread = await connection.join(threadId, 'implementation_partner');
+const teamThread = await conn.join(threadId, 'implementation_partner');
 ```
-```go Go
+
+```go title="Join with a token or thread ID"
 // Cross-team or external: redeem an invitation token
 sharedThread, err := conn.Join(ctx, threadify.WithJoinToken(invitationToken))
 if err != nil {
@@ -82,22 +102,30 @@ err = sharedThread.Step("data_migrated").Run(ctx, func(step *threadify.StepConte
     step.AddContext(map[string]any{"records": 18240})
     return nil
 })
+if err != nil {
+    return err
+}
 
 // Same team only: join by threadId + role
 teamThread, err := conn.Join(ctx,
     threadify.WithJoinThreadID(threadID),
     threadify.WithJoinRole("implementation_partner"),
 )
+if err != nil {
+    return err
+}
 ```
-```python Python
+
+```python title="Join with a token or thread ID"
 # Cross-team or external: redeem an invitation token
-shared_thread = await connection.join(token=invitation_token)
+shared_thread = await conn.join(token=invitation_token)
 async with shared_thread.step("data_migrated") as ctx:
     ctx.add_context({"records": 18240})
 
 # Same team only: join by thread_id + role
-team_thread = await connection.join(thread_id=thread_id, role="implementation_partner")
+team_thread = await conn.join(thread_id=thread_id, role="implementation_partner")
 ```
+
 </CodeGroup>
 
 Once joined, record steps as usual. Your access level decides what you can do on the thread and which notifications you get ([Roles and access](/things-to-know/access-levels#thread-access-levels)). The role is a label.
@@ -105,5 +133,5 @@ Once joined, record steps as usual. Your access level decides what you can do on
 ## Team isolation and OpenTelemetry
 
 - **Cross-team protection:** Calling `join` by `threadId` from a team that isn't on the thread fails with `code: "invite_required"`.
-- **Same-team shorthand:** Within one team, [`connection.thread(key, { role })`](/core-concepts/threads#create-or-resume-a-thread) is usually simpler than passing a thread ID.
+- **Same-team shorthand:** Within one team, [`conn.thread(key, { role })`](/core-concepts/threads#create-or-resume-a-thread) is usually simpler than passing a thread ID.
 - **Per-team keys and traces:** Thread keys (`threadify.thread_key`) and OpenTelemetry trace IDs are scoped per team and never merge across teams silently. To put another team's spans on your thread, set `threadify.thread_token` to an invitation token ([OpenTelemetry](/opentelemetry#thread-identity-and-completion)).

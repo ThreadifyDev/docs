@@ -1,0 +1,31 @@
+---
+title: "Write agent instructions"
+description: "Tell an agent what to investigate, which evidence to check and what to return."
+---
+
+Instructions are the text you pass to `ctx.agent.run()` inside a hosted job. Use them to define the question and the answer you need. [Pass context](/core-concepts/jobs/passing-context) to give the agent the rulebook, repository or document it should use.
+
+## Ask one question
+
+Suppose you want to know which checkout rules failed repeatedly. In the [checkout agent job](/core-concepts/jobs/agent), replace the body of `run(ctx)` with this example.
+
+```ts title="Find repeated checkout violations" icon="code"
+const audit = await ctx.agent
+  .rulebooks("checkout")
+  .run(`Review checkout threads from the last seven days.
+List rules violated on at least two different threads.
+Cite two thread IDs per rule. If none qualify, say so.`);
+
+return { summary: audit.summary };
+```
+
+`.rulebooks("checkout")` selects the rulebook. The instructions define the time window, what counts as a repeat and what evidence a reviewer can verify. Two retries on the same thread count only once.
+
+## Check the result
+
+Run `threadify job test threadify/jobs/audit_checkout.job.ts` to check that the job reaches the agent step. The test simulates the agent’s response.
+
+For a live check, [publish and run the job](/core-concepts/jobs/agent#publish-and-check-a-run). Open **Jobs → audit_checkout** and select the run.
+
+1. Open **Context → Agent context & tool activity → Agent prompt / instructions**, when available, to see the instructions used for that run.
+2. Read `summary` in the run output. For each rule listed, check that two distinct threads recorded the violation within the requested seven days.

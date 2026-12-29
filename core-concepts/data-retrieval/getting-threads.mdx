@@ -3,72 +3,71 @@ title: Read threads
 description: Look up recorded threads by ID or reference, then read their steps, attempts, sub-steps and verdicts.
 ---
 
-These calls return read-only copies of a thread's stored history (new activity takes a few seconds to appear). To add steps, [report by key or ID](/core-concepts/threads#record-one-step-by-key) or [join the thread](/core-concepts/thread-collaboration/inviting-parties#join-a-thread).
+Use your [SDK connection](/core-concepts/connection) to read stored history. New activity can take a few seconds to appear. To write to a thread, [use its key](/core-concepts/threads#record-one-step-by-key) or [join it](/core-concepts/thread-collaboration/inviting-parties#join-a-thread).
 
 ## Find a thread
 
 ### By ID
 
-Pass the thread ID (`thread.id` in JS, `thread.ThreadID` in Go, `thread.thread_id` in Python):
+Pass the thread ID (`thread.threadId` in JS, `thread.ThreadID` in Go, `thread.thread_id` in Python):
 
-<CodeGroup>
-```javascript JavaScript
-const archived = await connection.getThread(threadId);
+<CodeGroup dropdown>
+
+```javascript title="Load a thread by ID"
+const archived = await conn.getThread(threadId);
 console.log(archived.status, archived.rulebookName);
 ```
-```go Go
+
+```go title="Load a thread by ID"
 archived, err := conn.GetThread(ctx, threadID)
 if err != nil {
     return err
 }
 fmt.Println(archived.Status, archived.RulebookName)
 ```
-```python Python
-archived = await connection.get_thread(thread_id)
+
+```python title="Load a thread by ID"
+archived = await conn.get_thread(thread_id)
 print(archived.status, archived.rulebook_name)
 ```
+
 </CodeGroup>
 
 ### By reference
 
-Pass a single key/value reference pair. Because multiple threads can share a reference, `getThreadsByRef` returns a list (empty if nothing matches):
+Use one key and value to find matching runs. This example returns up to ten completed threads. An empty list means no match.
 
-<CodeGroup>
-```javascript JavaScript
-const threads = await connection.getThreadsByRef({ crm_account_id: '0015g00000XyZ' });
+<CodeGroup dropdown>
 
-const completed = await connection.getThreadsByRef(
+```javascript title="Find completed runs by account"
+const completed = await conn.getThreadsByRef(
   { crm_account_id: '0015g00000XyZ' },
-  { status: 'completed', limit: 10, offset: 0 },
+  { status: 'completed', limit: 10 },
 );
-
-// First match, or null
-const first = await connection.getThreadByRef({ crm_account_id: '0015g00000XyZ' });
 ```
-```go Go
-threads, err := conn.GetThreadsByRef(ctx, map[string]string{"crm_account_id": "0015g00000XyZ"})
 
+```go title="Find completed runs by account"
 completed, err := conn.GetThreadsByRef(ctx,
     map[string]string{"crm_account_id": "0015g00000XyZ"},
     threadify.RefQuery{Status: "completed", Limit: 10},
 )
-
-// First match, or nil
-first, err := conn.GetThreadByRef(ctx, map[string]string{"crm_account_id": "0015g00000XyZ"})
+if err != nil {
+    return err
+}
+fmt.Println(len(completed))
 ```
-```python Python
-threads = await connection.get_threads_by_ref({"crm_account_id": "0015g00000XyZ"})
 
-completed = await connection.get_threads_by_ref(
+```python title="Find completed runs by account"
+completed = await conn.get_threads_by_ref(
     {"crm_account_id": "0015g00000XyZ"}, status="completed", limit=10,
 )
-
-# First match, or None
-first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 ```
+
 </CodeGroup>
 
 ### Filters
+
+<Accordion title="Thread lookups and filters" icon="table" defaultOpen>
 
 | Operation / Filter | JavaScript | Go | Python | Meaning |
 | --- | --- | --- | --- | --- |
@@ -79,7 +78,11 @@ first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 | Time range | `startedAfter`, `startedBefore` | `StartedAfter`, `StartedBefore` | `started_after`, `started_before` | ISO 8601 timestamps |
 | Pagination | `limit`, `offset` | `Limit`, `Offset` | `limit`, `offset` | Page size (default 50, max 100) and offset |
 
+</Accordion>
+
 ### Returned fields
+
+<Accordion title="Archived thread fields" icon="table" defaultOpen>
 
 | JavaScript | Go (`ArchivedThread`) | Python (`ArchivedThread`) | Meaning |
 | --- | --- | --- | --- |
@@ -91,39 +94,37 @@ first = await connection.get_thread_by_ref({"crm_account_id": "0015g00000XyZ"})
 | `ownerId` | `OwnerID` | `owner_id` | Creating user or service account |
 | `error` | `Error` | `error` | Error message, if the thread failed |
 
+</Accordion>
+
 From an archived thread, read its [steps](#steps) and [verdicts](#verdicts).
 
 ## Steps
 
-Query steps from an archived thread. Filter by `stepName`, `idempotencyKey`, or `status` (`success`, `failed`, or `error`). Private or tokenized fields remain sealed as `$tok:v1:` tokens in step context (`StepStateInfo.latestContext` in GraphQL); only `admin` callers holding `thread.read.raw` can decrypt them via GraphQL `StepStateInfo.rawContext` (blocked on MCP and OAuth tokens, and audit-logged on every read).
+Use `archived` from [the lookup by ID](#by-id). Filter by step name, idempotency key or status. Omit the filters to return all steps.
 
-<CodeGroup>
-```javascript JavaScript
-const archived = await connection.getThread(threadId);
+<CodeGroup dropdown>
 
-const steps = await archived.steps();
+```javascript title="Read provisioning steps"
 const provisioning = await archived.steps('workspace_provisioned');
-const failed = await archived.steps('workspace_provisioned', { status: 'failed' });
 ```
-```go Go
-archived, err := conn.GetThread(ctx, threadID)
+
+```go title="Read provisioning steps"
+// Empty strings match any idempotency key and status.
+provisioning, err := archived.Steps(ctx, "workspace_provisioned", "", "")
 if err != nil {
     return err
 }
-
-// Steps(ctx, stepName, idempotencyKey, status); "" matches any
-steps, err := archived.Steps(ctx, "", "", "")
-provisioning, err := archived.Steps(ctx, "workspace_provisioned", "", "")
-failed, err := archived.Steps(ctx, "workspace_provisioned", "", "failed")
 ```
-```python Python
-archived = await connection.get_thread(thread_id)
 
-steps = await archived.steps()
+```python title="Read provisioning steps"
 provisioning = await archived.steps(step_name="workspace_provisioned")
-failed = await archived.steps(step_name="workspace_provisioned", status="failed")
 ```
+
 </CodeGroup>
+
+[Private fields](/core-concepts/tracking-workflows#private-context-fields) stay sealed as `$tok:v1:` tokens in `latestContext`. Only admins with `thread.read.raw` can request `StepStateInfo.rawContext` through GraphQL. Every read is audited. MCP and OAuth tokens cannot request it.
+
+<Accordion title="Archived step fields" icon="table" defaultOpen>
 
 | JavaScript | Go (`ArchivedStep`) | Python (`ArchivedStep`) | Meaning |
 | --- | --- | --- | --- |
@@ -135,44 +136,74 @@ failed = await archived.steps(step_name="workspace_provisioned", status="failed"
 | `previousStep` | `PreviousStep` | `previous_step` | Previous step recorded on the thread |
 | `verified` | `Verified` | `verified` | [Hash-chain integrity](/things-to-know/hash-chain) check result |
 
+</Accordion>
+
 ### Attempt history
 
-Read every report for a step—including retries—with optional `limit` (default 100, max 1000), `offset`, `startAt`, `endAt`, `activityType`, and `actor` filters:
+Use the first result in `provisioning` from [Steps](#steps). History includes retries. You can filter by `limit` (default 100, maximum 1,000), `offset`, `startAt`, `endAt`, `activityType` or `actor`.
 
-<CodeGroup>
-```javascript JavaScript
-const [step] = await archived.steps('workspace_provisioned');
+<CodeGroup dropdown>
+
+```javascript title="Inspect previous attempts"
+const [step] = provisioning;
+if (!step) throw new Error('No provisioning step recorded');
 const history = await step.history({ limit: 100 });
 ```
-```go Go
-history, err := steps[0].History(ctx, &threadify.HistoryQueryOptions{Limit: 100})
+
+```go title="Inspect previous attempts"
+if len(provisioning) == 0 {
+    return fmt.Errorf("no provisioning step recorded")
+}
+step := provisioning[0]
+history, err := step.History(ctx, &threadify.HistoryQueryOptions{Limit: 100})
+if err != nil {
+    return err
+}
+fmt.Println(len(history))
 ```
-```python Python
+
+```python title="Inspect previous attempts"
 from threadify import HistoryQueryOptions
 
-history = await steps[0].history(HistoryQueryOptions(limit=100))
+if not provisioning:
+    raise LookupError("No provisioning step recorded")
+step = provisioning[0]
+history = await step.history(HistoryQueryOptions(limit=100))
 ```
+
 </CodeGroup>
 
 Each attempt returns `attempt`, `status`, `timestamp`, `duration` (ms), `context` (JSON string), and `error`. Direct [GraphQL](/api-reference/overview) `StepHistory` queries also expose `actor`, `actorService`, `startedAt`, `finishedAt`, `hash`, and `prevHash`.
 
 ### Sub-steps
 
-<CodeGroup>
-```javascript JavaScript
+Use the same `step` you selected in [Attempt history](#attempt-history).
+
+<CodeGroup dropdown>
+
+```javascript title="Read child operations"
 const subSteps = await step.subSteps();
 ```
-```go Go
-subSteps, err := steps[0].SubSteps(ctx)
+
+```go title="Read child operations"
+subSteps, err := step.SubSteps(ctx)
+if err != nil {
+    return err
+}
+fmt.Println(len(subSteps))
 ```
-```python Python
-sub_steps = await steps[0].sub_steps()
+
+```python title="Read child operations"
+sub_steps = await step.sub_steps()
 ```
+
 </CodeGroup>
 
 Each sub-step returns `id`, `threadId`, `stepId`, `name`, `status`, `payload`, and `recordedAt`.
 
 ### Step methods
+
+<Accordion title="Step history methods by language" icon="table" defaultOpen>
 
 | Operation | JavaScript | Go | Python |
 | --- | --- | --- | --- |
@@ -180,35 +211,37 @@ Each sub-step returns `id`, `threadId`, `stepId`, `name`, `status`, `payload`, a
 | Read attempts | `await step.history(opts?)` | `step.History(ctx, &threadify.HistoryQueryOptions{...})` | `await step.history(HistoryQueryOptions(...))` |
 | Read sub-steps | `await step.subSteps()` | `step.SubSteps(ctx)` | `await step.sub_steps()` |
 
+</Accordion>
+
 ## Verdicts
 
-Every step on a thread with a rulebook records a verdict: whether each rule on it passed. Fetch them from an archived thread (max limit `100`):
+Use `archived` from [the lookup by ID](#by-id) to read rule results. Request up to 100 verdicts at a time.
 
-<CodeGroup>
-```javascript JavaScript
-const archived = await connection.getThread(threadId);
+<CodeGroup dropdown>
+
+```javascript title="Inspect rule verdicts"
 const results = await archived.validationResults({ limit: 10 });
-
-for (const result of results) {
-  if (result.hasCriticalViolation) {
-    console.log(result.stepName, result.validations);
-  }
-}
 ```
-```go Go
-archived, err := conn.GetThread(ctx, threadID)
+
+```go title="Inspect rule verdicts"
+results, err := archived.ValidationResults(ctx, 10)
 if err != nil {
     return err
 }
-results, err := archived.ValidationResults(ctx, 10)
+fmt.Println(results)
 ```
-```python Python
-archived = await connection.get_thread(thread_id)
+
+```python title="Inspect rule verdicts"
 results = await archived.validation_results(limit=10)
 ```
+
 </CodeGroup>
 
+Check `hasCriticalViolation` on each result and inspect `validations` for the affected rules.
+
 ### Verdict fields
+
+<Accordion title="Validation result fields" icon="table" defaultOpen>
 
 | Field | Meaning |
 | --- | --- |
@@ -218,9 +251,13 @@ results = await archived.validation_results(limit=10)
 | `hasCriticalViolation` | `true` if any finding is critical |
 | `criticalCount`, `warningCount`, `infoCount` | Severity counts (`minorCount` and `totalValidations` are also on GraphQL `ValidationResultInfo`) |
 
+</Accordion>
+
 ### Finding types
 
 Severities are `critical`, `major`, `minor`, `warning`, and `info`, as set on the rule.
+
+<Accordion title="Rule findings and their meanings" icon="table" defaultOpen>
 
 | Type | Meaning |
 | --- | --- |
@@ -228,6 +265,8 @@ Severities are `critical`, `major`, `minor`, `warning`, and `info`, as set on th
 | `rule_error` | A rule couldn't run (it threw, or hit the sandbox's time or memory limit). |
 | `max_duration_exceeded` | The thread stayed active longer than the rulebook's `maxDuration` and was closed. |
 | `thread_already_terminal` | A step arrived after the thread had ended. |
+
+</Accordion>
 
 <Note>
   `before` rules that call `deny(...)` stop a step before it's recorded (via [`can`](/core-concepts/execution-waits)), so denials appear on the thread's `denials` (GraphQL `Thread.denials`), not here. `on` and thread-event checks calling `violate(...)` appear here and emit `rule.violated` notifications—see [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when) and [Subscribe to events](/core-concepts/notifications/subscribing).

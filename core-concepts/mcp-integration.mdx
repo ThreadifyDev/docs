@@ -1,11 +1,15 @@
 ---
-title: MCP
-description: Connect an AI assistant to your Engine's built-in MCP server to investigate threads, violations, and entity profiles, and load the canonical Threadify Agent Skills for repository work.
+title: "Connect an assistant over MCP"
+description: "Configure a client for the Engine’s MCP endpoint and check access to your team’s threads."
 ---
 
-Every Threadify Engine exposes a built-in stateless Streamable HTTP MCP server at `POST /mcp`. Connect Claude Code, Cursor, Codex, or any MCP client to inspect threads, rulebook violations, and entity health on the Engine, and load the canonical Threadify Agent Skills to instrument code, audit processes, and author rulebooks, entity profiles, and hosted jobs with the `threadify` CLI.
+Connect your assistant to your Engine’s `/mcp` endpoint to inspect threads and rule violations. To instrument a repository, see [Set up with a coding agent](/agent-setup).
 
 ## Endpoint & authentication
+
+Use OAuth for browser sign-in or a [service account key](/authentication#create-an-api-key) for unattended use. Replace `https://threadify.example.com` with your Engine URL.
+
+<Accordion title="MCP server settings" icon="table" defaultOpen>
 
 | Setting | Value |
 | --- | --- |
@@ -16,16 +20,25 @@ Every Threadify Engine exposes a built-in stateless Streamable HTTP MCP server a
 | OAuth 2.1 (recommended) | Automatic discovery via `/.well-known/oauth-protected-resource/mcp` + RFC 7591 Dynamic Client Registration (`POST /oauth/register`) with PKCE `S256` |
 | API key auth | `X-API-Key: YOUR_ENGINE_API_KEY` (for headless, CI, or shared service-account agents) |
 
-With OAuth, MCP clients register dynamically and open your browser to approve read-only MCP access (`query.execution.read`) — no static key needed. Every MCP call runs with the caller's live RBAC permissions and team scope, and tokens can be revoked anytime from connected apps. For headless or shared assistants, use a read-only [service account API key](/authentication#create-an-api-key).
+</Accordion>
+
+With OAuth, approve access in the browser. The Engine checks your current role and team on every call. Revoke access from connected apps.
 
 ## Client configuration (OAuth — zero keys)
 
-<CodeGroup>
-```sh Claude Code
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="Claude Code" icon="terminal">
+
+```sh
 claude mcp add --transport http threadify https://threadify.example.com/mcp
 ```
 
-```json Cursor (.cursor/mcp.json)
+</Tab>
+
+<Tab title="Cursor (.cursor/mcp.json)" icon="file-code">
+
+```json
 {
   "mcpServers": {
     "threadify": {
@@ -35,12 +48,20 @@ claude mcp add --transport http threadify https://threadify.example.com/mcp
 }
 ```
 
-```toml Codex (~/.codex/config.toml)
+</Tab>
+
+<Tab title="Codex (~/.codex/config.toml)" icon="gear">
+
+```toml
 [mcp_servers.threadify]
 url = "https://threadify.example.com/mcp"
 ```
 
-```json Generic MCP JSON
+</Tab>
+
+<Tab title="Generic MCP JSON" icon="file-code">
+
+```json
 {
   "mcpServers": {
     "threadify": {
@@ -50,13 +71,16 @@ url = "https://threadify.example.com/mcp"
   }
 }
 ```
-</CodeGroup>
+
+</Tab>
+
+</Tabs>
 
 ## API key configuration (headless / service accounts)
 
 For non-interactive environments, pass `X-API-Key`:
 
-```json
+```json title="Configure a service account" icon="code"
 {
   "mcpServers": {
     "threadify": {
@@ -69,6 +93,12 @@ For non-interactive environments, pass `X-API-Key`:
   }
 }
 ```
+
+## Tools
+
+Ask your assistant to list the most recent threads for your team. Check that the account can see the same threads in the dashboard. If the client connects but returns no data, verify its role, team and query filters.
+
+See [MCP tools and permissions](/api-reference/mcp-tools) for parameters and results.
 
 ## Embedded Threadify Agent Skills
 
@@ -87,6 +117,8 @@ If you use the `threadify` CLI without connecting MCP, `threadify skills install
 
 Clients on older protocol versions connect through the legacy `initialize` handshake. Clients without the skills extension fall back to `skill_overview` and `search_skill`.
 
+<Accordion title="Protocol and skills compatibility" icon="table" defaultOpen>
+
 | Client | Protocol `2026-07-28` | Skills extension (`io.modelcontextprotocol/skills`) | Skill access |
 | --- | --- | --- | --- |
 | Claude Code | Yes | Public beta (v2.1.331+; off by default on Team and Enterprise) | Native skill or `skill_overview` / `search_skill` |
@@ -95,36 +127,11 @@ Clients on older protocol versions connect through the legacy `initialize` hands
 | Cursor | Unconfirmed | No | `skill_overview` / `search_skill` |
 | Codex | Off by default (`mcp_2026_07_28` flag) | No | `skill_overview` / `search_skill` |
 
-## Tools
-
-19 tools are read-only (`readOnlyHint: true`) and 3 are write tools (`set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft`, which only saves unpublished drafts and rejects autonomous job callers):
-
-| Tool | Parameters | Returns | Required permissions |
-| --- | --- | --- | --- |
-| `threads` | `id` (optional UUID) to inspect one thread; or omit `id` to search with `rulebookName` (matches both primary and mid-flight attached rulebooks), `rulebookVersion`, `status` (`ACTIVE` \| `COMPLETED` \| `FAILED`), `actor`, `tags`, `refs`, `hasViolations`, `startedAfter`, `startedBefore`, `completedAfter`, `completedBefore`, `order` (`newest` \| `oldest`), `limit` (default `50` newest / `1` oldest, max `100`), `offset` | One thread's metadata, attached `rulebooks` with stage attribution (`stage`, `attachedAtStep`, `attachedAtStepIndex`, `attachedBy`, `reason`), `refs`, `steps` (with up to 20 `history` entries, `actor`, `actorService`, `latestContext`), and `notifications`; or matching thread summaries (including `rulebooks`) and `totalCount` | Thread read access (team-scoped) |
-| `get_rulebook_violations` | `rulebookName`, `refKey`, `refValue`, `severity` (`critical` \| `warning` \| `info`), `startedAfter`, `startedBefore`, `limit` (default `50`, max `100`) | Violation records (`threadId`, `stepName`, `source`, `notificationType`, `severity`, `message`, `details`, `timestamp`) | Thread read access (team-scoped) |
-| `rulebooks` | `id` (optional UUID) and optional `version` (positive int) to read one rulebook; or omit `id` to list/search with `search`, `limit` (default `20`, max `100`), `offset` | Rulebook metadata, full TypeScript `source`, parsed `rules`, `imports`, `processSummary`, and `reach`; or list and `totalCount` | `rulebook.read.*` |
-| `set_rulebook_summary` | `name` (required), `summary`, `sourceLabel`, `translations`, `assumptions`, `exceptions` | Saved lightweight process summary without bumping the rulebook version (`readOnlyHint: false`, `idempotentHint: true`) | `rulebook.update.*` |
-| `get_rulebook_results` | `name` (required), `version` (optional), `days` (optional) | Thread outcome counts, live per-rule evaluation coverage (`INACTIVE_RULEBOOK`, `UNEXERCISED`, `EVALUATED_OK`, `DENIED`, `VIOLATED`, `ERROR`, `PENDING_ONLY`, `INCOMPLETE`), top broken rules, and recent violations | `rulebook.read.*` |
-| `compare_thread_cohorts` | `rulebook`, `version`, `groupByRef`, `refs`, `since`, `until`, `compareSince`, `compareUntil`, `compareVersion`, `overdueAfterHours`, `maxGroups`, `examplesPerGroup` (default `5`, max `10`) | Full-population SQL cohort aggregation, finished-cohort step shares, overdue active counts, bounded evidence thread IDs, period/version deltas, and uncertainty notes | `rulebook.read.*` |
-| `get_rulebook_paths` | `selectors` (required), `thresholds` (optional) | Distinct execution paths across finished threads with step frequencies, live-rulebook breaks, warnings, and example thread IDs | `rulebook.read.*` |
-| `backtest_rulebook_draft` | `source` or `compiled`, `selectors`, `comparisonSelectors`, `overrides`, `againstVersion`, `privateKeys`, `mockDecisions`, `redecide` | Stateless chronological replay returning matched/evaluated/incomplete/errored counts, new/resolved violations, and bounded thread examples. Replays recorded `thread_rule_decisions` at 0ms when `(questionHash, inputHash)` matches (including automatic threshold recalibration), accepts `mockDecisions` overrides, or runs bounded live `redecide: true` (capped at 25 calls per backtest; unrecorded unmocked calls report `missingEvidence: ["rule_decision"]`) | `rulebook.read.*` |
-| `get_process_context` | `rulebook`, or `targetType` + `targetId`; optional `relationship`, `includeDrafts`, `includeDismissed` | Linked docs, repo paths, profiles, jobs, Fused services, webhooks, reverse impact (`impactedRulebooks`, `impactedJobs`), and team knowledge summaries (`data.knowledge.items`) | `rulebook.read.*` |
-| `remember_process_knowledge` | `kind` (`documentation` \| `repository` \| `discovery`), `question`, `sources` (up to 4) | Derives and saves a refreshable team knowledge summary (`readOnlyHint: false`, `idempotentHint: true`) | `rulebook.read.*` + `rulebook.update.*` |
-| `repo` | `action` (`list` \| `branches` \| `tree` \| `read_file` \| `search` \| `commits` \| `diff`), `provider`, `repo`, `branch`, `ref`, `path`, `startLine`, `endLine`, `maxLines`, `query`, `base`, `head`, `limit` | Read-only connected Git repo inspection respecting allowlists and job `.repo(...)` scopes (capped at 200 lines) | `rulebook.read.*` or `fused_connector.read` |
-| `docs` | `action` (`list` \| `spaces` \| `pages` \| `read_page` \| `search` \| `revisions`), `provider`, `spaceId`, `pageId`, `query`, `search`, `startLine`, `endLine`, `maxLines`, `limit` | Read-only connected docs inspection (Notion, Confluence, Google Docs) respecting allowlists and job `.doc(...)` scopes | `rulebook.read.*` or `fused_connector.read` |
-| `fused_operations` | Optional `search`, `limit`, `offset` | Cached Fused operation names/input fields for `ctx.fused` and inbound event keys for `on` | `fused_connector.read` |
-| `jobs` | `name` (optional), `version`, `status` (`live` \| `latest`); or omit `name` to list (`kind`, `search`, `limit`, `offset`) | Hosted `@threadify/jobs` TypeScript source, triggers, steps, and git commit; or list of hosted and app jobs | `rulebook.read.*` |
-| `create_job_draft` | `source` (`@threadify/jobs` TypeScript), optional `team`, `baseVersion` | Compiles and saves a job strictly as an unpublished draft (`readOnlyHint: false`; blocked for autonomous job callers) | `rulebook.update.*` |
-| `list_job_runs` | `job`, `threadId`, `status`, `search`, `limit` (max `50`), `offset` | Recent job runs and checkpointed step outcomes | `rulebook.read.*` |
-| `get_flow_graph` | `rulebook` (optional), `includeDrafts` (optional) | End-to-end workflow graph (events, steps, rules, jobs) with missing/unpublished/cycle warnings | `rulebook.read.*` |
-| `test_job_draft` | `source` or `compiled`, `input`, `threadId`, `rulebook`, `rule`, `triggerType`, `stepName`, `mockHttp`, `mockFused`, `mockNango`, `mockDecisions` | In-memory QuickJS dry-run simulating outbound, `ctx.decide`, and `ctx.agent` calls (no live requests or writes), returning declared steps, recorded step results, `decisionCalls`, `resolvedSources`, `agentCalls`, and planned connector/HTTP calls | `rulebook.read.*` |
-| `entity_profiles` | Omit `type`/`slug` to list profile types; pass `type` (or `slug`) alone to list/search entities (`search`, `limit`, `offset`); pass `type`/`slug` + `refKey` (optional `sections`, `range`: `7d` \| `30d` \| `90d` \| `all`, default `30d`) to read one entity. Also enabled read-only for headless `ctx.agent` jobs | Profile types, entity list and `totalCount`, or evaluated sectioned entity profile data | `entity_profile_type.read` |
-| `query` | `query` (required), `variables` | Raw JSON result of any read-only [GraphQL](/api-reference/overview) query (rejects mutations and `rawContext` so `$tok:v1:` tokens stay sealed on MCP egress) | Enforced per GraphQL resolver |
-| `skill_overview` | `topic` (optional skill name: `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, `repo-inspection`) | Table of contents for the Threadify Agent Skills catalog with one-sentence summaries and section IDs with sizes | Authenticated MCP session (unmetered) |
-| `search_skill` | `query`, `topic`, `regex`, or `section` | Complete skill sections matching keywords or regex (up to 3 sections and 8,000 characters, listing remaining match IDs), or one section by ID | Authenticated MCP session (unmetered) |
+</Accordion>
 
 ## Resources & prompts
+
+<Accordion title="MCP resource and prompt identifiers" icon="table" defaultOpen>
 
 | Kind | Identifier | Purpose |
 | --- | --- | --- |
@@ -134,6 +141,8 @@ Clients on older protocol versions connect through the legacy `initialize` hands
 | Prompt | `analyse_entity_delivery` | Calls `entity_profiles` (with `type` and `refKey`) and summarizes delivery health, top errors, and trends |
 | Prompt | `identify_delivery_failures` | Calls `threads` for `FAILED` threads to surface recurring failure patterns |
 | Prompt | `summarize_rulebook` | Uses `rulebooks` to inspect rules/imports and saves a concise process summary via `set_rulebook_summary` |
+
+</Accordion>
 
 <Note>
 Only `set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft` (unpublished drafts only, blocked for autonomous job callers) can write—all require `rulebook.update.*`. Private tokenized values (`$tok:v1:`) are never decrypted on MCP egress, and `query` rejects `rawContext`. To gate an agent's tool call against a rulebook before it runs, call [`can`](/core-concepts/execution-waits) inside the tool.

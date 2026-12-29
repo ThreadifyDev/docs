@@ -1,0 +1,67 @@
+---
+title: "Policy decisions in rules"
+description: "Use cached sources and synchronous ctx.decide checks inside @threadify/rules."
+---
+
+Use ordinary comparisons for amounts, ordering and other exact conditions. For a policy described in prose, read a cached document and pass the relevant text to `ctx.decide`. Live decisions require the [AI assistant](/engine/ai-gateway#decision-model-routing-ctxdecide). A `before` check adds its decision time to the caller’s wait.
+
+## Engine-cached repo and doc handles
+
+Declare `connectors.repo(...)` or `connectors.doc(...)` using a source on the [team allowlist](/connectors). The Engine saves snapshots at sync or publish time and refreshes them on `repo.push` or `doc.page_updated`. Rules read the cached snapshot synchronously. Live `ctx.decide` calls require `--with-agent` or `THREADIFY_WITH_AGENT=true`.
+
+A handle covers up to three paths or pages. Each file is limited to 200 lines or 16 KiB. Check sync warnings for unavailable connectors or truncated selections.
+
+<Accordion title="Repository and document methods" icon="table" defaultOpen>
+
+| Handle | Options | Synchronous methods |
+| --- | --- | --- |
+| `RuleRepoHandle` (`connectors.repo(target, opts?)`) | `{ provider?, branch?, paths?, ref?, load? }` (`load`: `"auto" \| "diff" \| "excerpt" \| "summary"`; `ref` pre-warms and reads an isolated pinned-ref snapshot unaffected by `repo.push`) | `.commitSha()`, `.summary()`, `.available()`, `.file(path?)` (`{ path, commitSha, contentHash, text, truncated, unavailable, error }`), `.text(path?)`, `.json<T>(path?)` (omitting `path` requires `paths` to have 1 entry; `.json()` throws if unavailable or invalid JSON) |
+| `RuleDocHandle` (`connectors.doc(target, opts?)`) | `{ provider?, spaceName?, pageId?, pageIds?, revision?, load? }` (`load`: `"auto" \| "excerpt" \| "summary"`; `revision` records an advisory `pinnedRevision` to compare against cached `.revision()`, since upstream docs connectors only read the latest page revision) | `.pinnedRevision`, `.revision()`, `.title()`, `.content()`, `.summary()`, `.text()` (falls back from `content` to `summary`), `.available()`, `.json<T>()` |
+
+</Accordion>
+
+## Calibrated decisions (`ctx.decide`)
+
+To flag refund reasons that conflict with a policy, check the recorded step against an approved document. Replace the source with a page your team can read.
+
+```ts title="Check a refund reason against the policy" icon="code"
+import { rulebook, buildRule } from "@threadify/rules";
+
+export default rulebook("refunds", [
+  buildRule("Check the refund reason", {
+    on: "issue_refund",
+    check({ step, connectors, decide, violate }) {
+      const policy = connectors.doc("notion:space-ops:refund-policy");
+      if (!policy.available()) return violate("Review manually. Policy unavailable.");
+
+      const result = decide.yesNo("Does the reason meet our refund policy?", {
+        input: { reason: String(step?.context.reason ?? "") },
+        context: [policy],
+        onUnavailable: "uncertain",
+      });
+      if (result.uncertain) violate("Review this refund manually");
+      else if (!result.yes) violate("Refund reason falls outside policy");
+    },
+  }),
+]);
+```
+
+This `on` rule records a finding after the refund. To prevent a refund, use a [`before` rule and `can`](/core-concepts/execution-waits).
+
+### Decision options and limits
+
+Use `decide({...})` for a batch or `.yesNo`, `.choose` and `.score` for one question. [Hosted decisions](/core-concepts/jobs/decisions) share the same options and answer shapes. A rule receives its answer synchronously.
+
+<Accordion title="Decision settings and budgets" icon="table" defaultOpen>
+
+| Setting | Behavior in rules |
+| --- | --- |
+| Triggers | `before`, `on` and `after` support decisions. `hooks.beforeStore` rejects them. |
+| Budget | Up to four calls per evaluation and 64 questions per batch. Timeout defaults to 3 seconds with a 10-second maximum. The 50 ms JavaScript budget pauses during the call. |
+| Context | Supply a list of sources or an object with `step`, `thread`, `parent`, `rulebooks`, `repos`, `docs` or `knowledge`. `parent: true` loads the parent within the shared 24 KiB budget. Private step keys are stripped from context. |
+| Cache | `cache: true` reuses results for five minutes. A duration string can extend that to 24 hours. |
+| Failure | `onUnavailable: "error"` records an error by default and makes `can` unavailable. `"uncertain"` returns an uncertain answer with `$meta.unavailable` set to `true`. |
+
+</Accordion>
+
+The Engine saves question and input hashes, source revisions and probabilities. [Replay recorded decisions](/rulebooks/testing#backtesting-rules-that-use-ctxdecide) to test different thresholds without a new model call.

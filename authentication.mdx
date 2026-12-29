@@ -5,11 +5,15 @@ description: Sign in to the dashboard, invite your team, create API keys, and au
 
 Three credentials control access, each with one job:
 
+<Accordion title="Credentials and their uses" icon="table" defaultOpen>
+
 | Credential | Purpose |
 | --- | --- |
 | Threadify account | Sign up and manage your license |
-| License key | Start your Engine (`config.yaml` only — never sent to APIs) |
+| License key | Start your Engine using `THREADIFY_LICENSE_KEY` or [`config.yaml`](/engine/configuration#domain-and-url-configuration) |
 | Engine API key | Authenticate SDKs, OpenTelemetry, MCP, CLI, and scripts (`X-API-Key`) |
+
+</Accordion>
 
 Users and API keys are local to your Engine; a Threadify account never grants access to another company's Engine.
 
@@ -23,12 +27,12 @@ Open your Engine URL in a browser and choose **Continue with email or SSO** or *
 
 ## Create an API key
 
-Open **Settings → Developer → API Keys** to create keys, or manage them from the terminal with [`threadify api-keys`](/cli#api-keys-threadify-api-keys) (`list`, `roles`, `create`, `revoke`). For integrations, create a service account under **Settings → Developer → Service Accounts** with the minimum required [role](/things-to-know/access-levels) and assign it to one team (which scopes the threads, rulebooks, and profiles its keys can access).
+Open **Settings → Developer → API Keys** to create keys, or manage them from the terminal with [`threadify api-keys`](/cli/workspace) (`list`, `roles`, `create`, `revoke`). For integrations, create a service account under **Settings → Developer → Service Accounts** with the minimum required [role](/things-to-know/access-levels) and assign it to one team (which scopes the threads, rulebooks, and profiles its keys can access).
 
-Send the key in the `X-API-Key` HTTP header (or pass it when [connecting an SDK](/core-concepts/threads#connect-to-your-engine)):
+Set [the Engine URL and API key](/quickstart#connect-to-your-engine) before testing. For HTTP requests, send the key in `X-API-Key`. For an [SDK connection](/core-concepts/connection#connect-to-your-engine), pass it to `connect`. The following query requires `thread.read`.
 
-```bash
-curl https://threadify.example.com/graphql \
+```bash title="Test your API key with GraphQL" icon="terminal"
+curl "$THREADIFY_ENGINE_URL/graphql" \
   -H "X-API-Key: $THREADIFY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"{ threads(limit: 5) { totalCount } }"}'
@@ -36,29 +40,16 @@ curl https://threadify.example.com/graphql \
 
 ## CLI login
 
-Authenticate the CLI interactively via your browser, or non-interactively in CI using `--api-key-stdin`:
-
-<CodeGroup>
-```sh Interactive (browser)
-threadify login --url https://threadify.example.com
-threadify whoami
-```
-```sh CI / headless (API key)
-printf '%s' "$THREADIFY_API_KEY" | threadify login --url https://threadify.example.com --api-key-stdin
-threadify whoami
-```
-</CodeGroup>
-
-See the [CLI guide](/cli) for environment variables and session management.
+[Sign in to the CLI](/cli#authenticate) with your browser or use `--api-key-stdin` in CI. Run `threadify whoami` to confirm the Engine and team. If the CLI uses a different key than expected, check [credential precedence](/cli#global-flags-environment).
 
 ## Reverse proxy setup
 
 Set `server.browser_origin` to the exact browser URL and `server.public_url` to the SDK endpoint (usually identical):
 
-```yaml
+```yaml title="Set the public URL and browser origin" icon="gear"
 server:
   public_url: "https://threadify.example.com"
   browser_origin: "https://threadify.example.com"
 ```
 
-See [Domain and URL configuration](/self-hosting#domain-and-url-configuration).
+See [Domain and URL configuration](/engine/configuration#domain-and-url-configuration).

@@ -1,0 +1,31 @@
+---
+title: "threadify job"
+description: "Develop a hosted job, publish a version and inspect individual runs."
+---
+
+Manage all hosted `@threadify/jobs` files—code, scheduled, event-triggered, and `ctx.agent`—with `threadify job`. Compiles TypeScript locally via embedded `esbuild` and installs `.threadify/jobs.d.ts`, `fused-operations.d.ts`, `job-events.d.ts`, and `rulebook-jobs.d.ts`.
+
+For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), register the callback with the SDK and call `ctx.triggerStep(name, input)` from a rule; call `ctx.triggerJob(name, input)` for hosted jobs.
+
+<Accordion title="Job command flags" icon="table" defaultOpen>
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify job init [name]` | `--agent`, `--skill SKILL`, `--schedule CRON`, `--instructions TEXT`, `--on EVENT[:TARGET],...`, `--provider nango\|fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` and installs job, Fused operation, and event types. Omit `<name>` to refresh types only. |
+| `threadify job list` | `--search TEXT`, `--team <slug>`, `--limit 50`, `--offset 0`, `--json` | Lists hosted jobs in the team. |
+| `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `fused-operations.d.ts`, `job-events.d.ts`, `rulebook-jobs.d.ts`, and `tsconfig.json`. |
+| `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |
+| `threadify job diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against a remote version, or two remote versions. |
+| `threadify job test <file>` | `--event NAME`, `--input JSON`, `--thread-id`, `--rulebook`, `--rule`, `--step`, `--mock-http JSON`, `--live-http`, `--mock-fused FILE\|JSON`, `--live-fused`, `--mock-decisions FILE\|JSON`, `--json` | Simulates outbound calls, decisions and agent steps in QuickJS. `--live-http` and `--live-fused` send real requests to their respective services. Agent calls stay simulated. |
+| `threadify job sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed `.job.ts` file(s) (`draft` unless `--publish`). |
+| `threadify job publish <name>` | `--version N`, `--json` | Promotes a draft or prior version to `live`. |
+| `threadify job run <name>` | `--input JSON`, `--json` | Runs a live job immediately. |
+| `threadify job pause <name>` | `--json` | Pauses scheduled and event triggers. |
+| `threadify job resume <name>` | `--json` | Resumes a paused job. |
+| `threadify job delete <name>` | `--version N`, `--yes`, `--json` | Deletes a job or specific version. |
+| `threadify job runs [name]` | `--thread-id`, `--status`, `--limit 50`, `--json` | Lists job runs and checkpointed step outcomes. |
+| `threadify job graph` | `--rulebook <name>`, `--include-drafts`, `--json` | Shows rulebook → job → step wiring and warnings (including `wrong_trigger_kind`). |
+
+</Accordion>
+
+[CLI login and global flags](/cli#authenticate)

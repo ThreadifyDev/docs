@@ -7,43 +7,50 @@ Read materialized entity profiles, computed metrics, and `@threadify/profiles` d
 
 ## One profile
 
-Look up a profile by `id`, or by `type` (profile type name) and `refKey` (the entity's reference value), and evaluate its sectioned fields via `data(sections, range)`. `range` accepts `"7d"`, `"30d"` (default), `"90d"`, or `"all"`.
+Look up `entityProfile` by `id` or by `type` and `refKey`. The type can be a slug (`agents`) or display name (`AI agents`). The reference value is `release-bot`. For `profileData` and REST, use the slug.
 
-<CodeGroup>
-```graphql EntityProfile.data
+[Publish the deployments section](/entity-profiles/defining-profiles) first. A profile with only `refs` has no deployment counts yet.
+
+Choose a range of `7d`, `30d` (default), `90d` or `all`.
+
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="EntityProfile.data" icon="diagram-project">
+
+```graphql
 query {
-  entityProfile(type: "AI agents", refKey: "release-bot") {
+  entityProfile(type: "agents", refKey: "release-bot") {
     id
     name
     refKey
-    lastActiveAt
     data(range: "30d") {
-      slug
-      version
-      range
-      evaluatedAt
-      sections {
-        key
-        label
-        fields { key label unit value }
-      }
-      data
+      sections { key label data }
     }
   }
 }
 ```
-```graphql Top-level profileData
+
+</Tab>
+
+<Tab title="Top-level profileData" icon="diagram-project">
+
+```graphql
 query {
   profileData(slug: "agents", refValue: "release-bot", sections: ["deployments"], range: "30d") {
     slug
     version
     range
-    sections { key label fields { key value } }
+    sections { key label data }
     data
   }
 }
 ```
-```bash REST Profile Data API
+
+</Tab>
+
+<Tab title="REST Profile Data API" icon="terminal">
+
+```bash
 # List entities for a profile slug, read one entity, or read a single section
 curl -H "X-API-Key: $THREADIFY_API_KEY" \
   "https://threadify.example.com/v1/profiles/agents/entities?limit=25"
@@ -54,18 +61,42 @@ curl -H "X-API-Key: $THREADIFY_API_KEY" \
 curl -H "X-API-Key: $THREADIFY_API_KEY" \
   "https://threadify.example.com/v1/profiles/agents/entities/release-bot/sections/deployments?range=30d"
 ```
-</CodeGroup>
 
-To evaluate the same rulebook-readable scalar aggregations and latest-row lookups that `before`, `on`, and `after` rules read (returning `version`, `asOf`, and typed `values`), call the GraphQL `profileValues` query.
+</Tab>
+
+</Tabs>
+
+## Check a rule metric
+
+Use `profileValues` to check the [deployment rule’s seven-day failure count](/rulebooks/profiles). Supply the metric key directly, even when the field belongs to a section.
+
+```graphql title="Read the latest seven-day failure count" icon="diagram-project"
+query {
+  profileValues(input: {
+    slug: "agents"
+    refValue: "release-bot"
+    metrics: [{ metric: "failed_health_checks", window: "7d" }]
+  }) {
+    version
+    asOf
+    values { metric value }
+  }
+}
+```
+
+The query defaults to the live profile version and current time. To compare with an earlier decision, supply its `version` and `asOf` in `input`.
 
 ## List profiles & thread history
 
 Filter profiles of one type (`search` matches `name` or `refKey`, case-insensitive) and page through a profile's threads (`entityProfileHistory` also accepts `startedAfter`, `startedBefore`, and `offset`):
 
-<CodeGroup>
-```graphql List by type
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="List by type" icon="diagram-project">
+
+```graphql
 query {
-  entityProfilesByType(type: "AI agents", search: "release", limit: 25) {
+  entityProfilesByType(type: "agents", search: "release", limit: 25) {
     totalCount
     items {
       id
@@ -75,7 +106,12 @@ query {
   }
 }
 ```
-```graphql Thread history
+
+</Tab>
+
+<Tab title="Thread history" icon="diagram-project">
+
+```graphql
 query {
   entityProfileHistory(profileID: "PROFILE_ID", status: "completed", limit: 50) {
     totalCount
@@ -88,14 +124,20 @@ query {
   }
 }
 ```
-</CodeGroup>
+
+</Tab>
+
+</Tabs>
 
 ## Profile types & code definitions
 
 Read active profile types (`type` is the list of reference keys) or inspect versioned `@threadify/profiles` definitions:
 
-<CodeGroup>
-```graphql Active profile types
+<Tabs className="example-variants" sync={false}>
+
+<Tab title="Active profile types" icon="diagram-project">
+
+```graphql
 query {
   entityProfileTypes {
     id
@@ -105,7 +147,12 @@ query {
   }
 }
 ```
-```graphql List code definitions
+
+</Tab>
+
+<Tab title="List code definitions" icon="diagram-project">
+
+```graphql
 query {
   profileDefinitions(limit: 25) {
     totalCount
@@ -122,7 +169,12 @@ query {
   }
 }
 ```
-```graphql One code definition
+
+</Tab>
+
+<Tab title="One code definition" icon="diagram-project">
+
+```graphql
 query {
   profileDefinition(slug: "agents") {
     profile { slug name liveVersion latestVersion }
@@ -138,15 +190,24 @@ query {
   }
 }
 ```
-</CodeGroup>
+
+</Tab>
+
+</Tabs>
 
 Use `profileVersions(slug: "agents")` for full version history, or `profileTest(input: ProfileTestInput!)` to run the same read-only backtest as `threadify profile test`.
 
 ## CLI commands
 
+Use `profiles get` for the entity ID, name, reference and timestamps. Read computed metrics with [GraphQL or REST](#one-profile).
+
+<Accordion title="Commands to find and manage profiles" icon="table" defaultOpen>
+
 | Command | Example |
 | --- | --- |
-| List profiles | `threadify profiles list --type "AI agents" --search release --limit 25` |
-| Get one profile | `threadify profiles get --type "AI agents" --ref-value release-bot` (or `--id PROFILE_ID`) |
+| List profiles | `threadify profiles list --type agents --search release --limit 25` |
+| Get one profile | `threadify profiles get --type agents --ref-value release-bot` (or `--id PROFILE_ID`) |
 | Profile threads | `threadify profiles history --id PROFILE_ID --limit 50` |
 | Create or rename | `threadify profiles create --type-id TYPE_ID --ref-value release-bot --name 'Release bot'` |
+
+</Accordion>

@@ -3,67 +3,41 @@ title: Subscribe to events
 description: React in your code when steps succeed or fail, rules are broken, or threads finish; acknowledge each delivery and unsubscribe when done.
 ---
 
-Subscribe on a connection to receive real-time events for threads your service participates in. Every delivery must be [acknowledged](#acknowledge). Subscriptions are for reacting in your own code; for durable fixes that must finish, let a rule trigger a [job](/core-concepts/jobs/overview) instead.
+Use an open [SDK connection](/core-concepts/connection) to receive events for threads your service participates in. [Acknowledge](#acknowledge) each delivery after processing it. If work must survive a service restart, [trigger a job](/core-concepts/jobs/overview).
 
-<CodeGroup>
-```javascript JavaScript
-// Thread events: event and handler
-connection.subscribe('thread.completed', (notification) => {
-  console.log('Thread completed', notification.threadId);
-  notification.ack();
-});
+<CodeGroup dropdown>
 
-// Step events: event, step name, and handler
-connection.subscribe('step.failed', 'workspace_provisioned', (notification) => {
-  console.error('Provisioning failed:', notification.message);
-  notification.ack();
-});
-
-// Scoped to one rulebook: rulebook@step
-connection.subscribe('rule.violated', 'production-changes@prod:deploy', (notification) => {
-  console.error('Rule broken:', notification.message);
-  notification.ack();
+```javascript title="Subscribe to completed threads"
+conn.subscribe('thread.completed', event => {
+  console.log(event.threadId);
+  event.ack();
 });
 ```
-```go Go
-// Thread events: pass "" as the step name
-err := conn.Subscribe(ctx, "thread.completed", "", func(n *threadify.Notification) {
-    fmt.Println("Thread completed", n.ThreadID)
-    n.Ack()
-})
 
-// Step events
-err = conn.Subscribe(ctx, "step.failed", "workspace_provisioned", func(n *threadify.Notification) {
-    fmt.Println("Provisioning failed:", n.Message)
-    n.Ack()
-})
-
-// Scoped to one rulebook: rulebook@step
-err = conn.Subscribe(ctx, "rule.violated", "production-changes@prod:deploy", func(n *threadify.Notification) {
-    fmt.Println("Rule broken:", n.Message)
-    n.Ack()
-})
+```go title="Subscribe to completed threads"
+if err := conn.Subscribe(ctx, "thread.completed", "", func(event *threadify.Notification) {
+    fmt.Println(event.ThreadID)
+    event.Ack()
+}); err != nil {
+    return err
+}
 ```
-```python Python
-def on_completed(notification):
-    print("Thread completed", notification.thread_id)
-    notification.ack()
 
-def on_provisioning_failed(notification):
-    print("Provisioning failed:", notification.message)
-    notification.ack()
+```python title="Subscribe to completed threads"
+def on_completed(event):
+    print(event.thread_id)
+    event.ack()
 
-def on_rule_broken(notification):
-    print("Rule broken:", notification.message)
-    notification.ack()
-
-connection.subscribe("thread.completed", on_completed)
-connection.subscribe("step.failed", "workspace_provisioned", on_provisioning_failed)
-connection.subscribe("rule.violated", "production-changes@prod:deploy", on_rule_broken)
+conn.subscribe("thread.completed", on_completed)
 ```
+
 </CodeGroup>
 
+Complete a thread your service participates in. The handler should print its ID. For step and rule events, also pass the step name, such as `workspace_provisioned`. To scope it to a rulebook, use `production-changes@prod:deploy`.
+
 ## Events
+
+<Accordion title="Notification names and triggers" icon="table" defaultOpen>
 
 | Event | Fires when |
 | --- | --- |
@@ -74,16 +48,20 @@ connection.subscribe("rule.violated", "production-changes@prod:deploy", on_rule_
 | `rule.passed` / `rule.violated` | A step passed or broke its rulebook |
 | `step.*`, `rule.*` | Any step event, or any rule verdict |
 
+</Accordion>
+
 - Rulebook event aliases (`$thread.completed`, `$thread.cancelled`, `$thread.closed`, `$thread.*`) also work in `subscribe()` and `unsubscribe()` (see [thread events](/core-concepts/rulebook-rules#thread-events)).
 - Delivery is filtered by your [thread access level](/things-to-know/access-levels#thread-access-levels).
 
 ## SDK methods & notification fields
 
+<Accordion title="Subscription methods and event fields" icon="table" defaultOpen>
+
 | Operation / Field | JavaScript | Go | Python | Meaning |
 | --- | --- | --- | --- | --- |
-| Subscribe (thread) | `connection.subscribe(event, fn)` | `conn.Subscribe(ctx, event, "", fn)` | `connection.subscribe(event, fn)` | Subscribe to thread-level events |
-| Subscribe (step / rule) | `connection.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `connection.subscribe(event, step, fn)` | Subscribe to `step` or `rulebook@step` |
-| Unsubscribe | `connection.unsubscribe(event, step?)` | `conn.Unsubscribe(ctx, event, step)` | `connection.unsubscribe(event, step?)` | Remove handlers for an event |
+| Subscribe (thread) | `conn.subscribe(event, fn)` | `conn.Subscribe(ctx, event, "", fn)` | `conn.subscribe(event, fn)` | Subscribe to thread-level events |
+| Subscribe (step / rule) | `conn.subscribe(event, step, fn)` | `conn.Subscribe(ctx, event, step, fn)` | `conn.subscribe(event, step, fn)` | Subscribe to `step` or `rulebook@step` |
+| Unsubscribe | `conn.unsubscribe(event, step?)` | `conn.Unsubscribe(ctx, event, step)` | `conn.unsubscribe(event, step?)` | Remove handlers for an event |
 | Acknowledge | `notification.ack()` | `n.Ack()` | `notification.ack()` | Confirm delivery so it is not resent |
 | Notification ID | `notificationId` | `NotificationID` | `notification_id` | Unique ID for deduplication |
 | Thread & step | `threadId`, `stepName` | `ThreadID`, `StepName` | `thread_id`, `step_name` | Event location |
@@ -92,17 +70,20 @@ connection.subscribe("rule.violated", "production-changes@prod:deploy", on_rule_
 | Severity | `severity` | `Severity` | `severity` | `critical`, `major`, `minor`, `warning`, or `info` |
 | Message & time | `message`, `timestamp` | `Message`, `Timestamp` | `message`, `timestamp` | Description and ISO 8601 timestamp |
 
+</Accordion>
+
 ## Backpressure (`maxInFlight`)
 
-By default, up to `10` unacknowledged notifications can be in flight before the Engine pauses delivery. Increase up to `100` via `maxInFlight` in your [connection options](/core-concepts/threads#connection-options).
+By default, up to `10` unacknowledged notifications can be in flight before the Engine pauses delivery. Increase up to `100` via `maxInFlight` in your [connection options](/core-concepts/connection#connection-options).
 
 ## Acknowledge
 
 Call `ack()` only after your handler finishes; unacknowledged notifications are redelivered.
 
-<CodeGroup>
-```javascript JavaScript
-connection.subscribe('rule.violated', 'workspace_provisioned', async (notification) => {
+<CodeGroup dropdown>
+
+```javascript title="Acknowledge processed events"
+conn.subscribe('rule.violated', 'workspace_provisioned', async (notification) => {
   try {
     await pauseWelcomeEmails(notification.threadId);
     notification.ack();
@@ -111,15 +92,19 @@ connection.subscribe('rule.violated', 'workspace_provisioned', async (notificati
   }
 });
 ```
-```go Go
-err := conn.Subscribe(ctx, "rule.violated", "workspace_provisioned", func(n *threadify.Notification) {
+
+```go title="Acknowledge processed events"
+if err := conn.Subscribe(ctx, "rule.violated", "workspace_provisioned", func(n *threadify.Notification) {
     if err := pauseWelcomeEmails(n.ThreadID); err != nil {
         return // Omit Ack to trigger redelivery.
     }
     n.Ack()
-})
+}); err != nil {
+    return err
+}
 ```
-```python Python
+
+```python title="Acknowledge processed events"
 def on_violation(notification):
     try:
         pause_welcome_emails(notification.thread_id)
@@ -127,8 +112,9 @@ def on_violation(notification):
     except Exception:
         pass  # Omit ack to trigger redelivery.
 
-connection.subscribe("rule.violated", "workspace_provisioned", on_violation)
+conn.subscribe("rule.violated", "workspace_provisioned", on_violation)
 ```
+
 </CodeGroup>
 
 - **Retry window:** Unacknowledged notifications retry after `30s`, up to **3 total deliveries**, then drop. Log handler failures that give up.
@@ -139,19 +125,22 @@ connection.subscribe("rule.violated", "workspace_provisioned", on_violation)
 
 Remove handlers for an event (and optional step) so the Engine stops delivering it:
 
-<CodeGroup>
-```javascript JavaScript
-connection.unsubscribe('step.success', 'welcome_sent');
-connection.unsubscribe('thread.completed');
+<CodeGroup dropdown>
+
+```javascript title="Remove a subscription"
+conn.unsubscribe('thread.completed');
 ```
-```go Go
-err := conn.Unsubscribe(ctx, "step.success", "welcome_sent")
-err = conn.Unsubscribe(ctx, "thread.completed", "")
+
+```go title="Remove a subscription"
+if err := conn.Unsubscribe(ctx, "thread.completed", ""); err != nil {
+    return err
+}
 ```
-```python Python
-connection.unsubscribe("step.success", "welcome_sent")
-connection.unsubscribe("thread.completed")
+
+```python title="Remove a subscription"
+conn.unsubscribe("thread.completed")
 ```
+
 </CodeGroup>
 
 - Calling `unsubscribe` repeatedly, or for an inactive subscription, is a safe no-op.

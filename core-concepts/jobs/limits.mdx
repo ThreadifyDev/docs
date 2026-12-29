@@ -27,7 +27,7 @@ If any payload exceeds the cap, the step or run fails with a clear error asking 
 
 Self-hosted deployments can adjust the cap and default run timeout in `config.yaml`:
 
-```yaml
+```yaml title="Set job limits in config.yaml" icon="gear"
 jobs:
   max_payload_bytes: 524288       # 512 KB (default: 262144)
   default_timeout_seconds: 900    # 15 minutes (default: 900)
@@ -37,7 +37,7 @@ jobs:
 
 When a job processes large files, PDFs, or bulk exports, store the blob in object storage (S3, GCS, etc.) and pass only its key or URL through `ctx.input` and `ctx.step`:
 
-```ts
+```ts title="Pass a storage reference instead of a report" icon="code"
 const exportRef = await ctx.step("upload_report", async () => {
   const key = `reports/${ctx.input.workspaceId}.csv`;
   await s3.putObject(bucket, key, csvBytes);
@@ -53,15 +53,21 @@ To prevent accidental infinite loops (`job A → step → rule → job B → ...
 
 Each `ctx.agent...run(...)` call enforces runtime, turn, and cost caps (override per call via `.limits({ maxRuntime, maxTurns, maxCostUsd })`):
 
+<Accordion title="Agent runtime and cost limits" icon="table" defaultOpen>
+
 | Limit | Default | Allowed range |
 | --- | --- | --- |
 | `maxRuntime` | `3m` | `10s` – `1h` |
 | `maxTurns` | `12` | `1` – `50` |
 | `maxCostUsd` | `0.50` USD | `> 0` – `50` USD |
 
+</Accordion>
+
 Teams can run up to **2** concurrent headless agent calls so background jobs don't starve interactive chat. Text limits: `instructions` ≤ `20,000` chars; `skill` and `tags` entries ≤ `64` chars each.
 
 ## Decision & sandbox bounds (`ctx.decide`, QuickJS, HTTP, Fused)
+
+<Accordion title="Sandbox and connector limits" icon="table" defaultOpen>
 
 | Surface | Bounds |
 | --- | --- |
@@ -70,11 +76,13 @@ Teams can run up to **2** concurrent headless agent calls so background jobs don
 | **`ctx.http`** | `10 s` default timeout, `30 s` max timeout, `1 MiB` max response body, up to `10` redirects. |
 | **`ctx.fused` / `ctx.nango`** | `20 s` default timeout, `60 s` max timeout, `17 MiB` max Fused response body, redirects refused. |
 
+</Accordion>
+
 ## Hosted job HTTP egress
 
 Hosted jobs make authenticated external calls through [Fused or Nango connectors](/connectors) (`ctx.connectors`, `ctx.fused`, `ctx.nango`) and direct outbound HTTP calls via `ctx.http(url, options?)`. Configure the HTTP egress policy under `jobs.http` in `config.yaml`:
 
-```yaml
+```yaml title="Restrict outgoing HTTP requests" icon="gear"
 jobs:
   http:
     allowed_hosts:                   # default: [] (any public host; private ranges blocked)

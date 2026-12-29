@@ -9,12 +9,16 @@ Threadify combines **runtime enforcement** with a **cryptographically verifiable
 
 ## What Threadify proves
 
+<Accordion title="Audit questions and available evidence" icon="table" defaultOpen>
+
 | Question | How Threadify answers it |
 | --- | --- |
 | **Was the rule actually enforced, not just documented?** | Each thread records the exact rulebook version active for the run, every step that passed, and every invalid step that was blocked (`step_denied`) or steered before executing. |
 | **Did we verify rule changes before shipping them?** | Rulebooks are deterministic enough to replay against real historical threads before going live, giving engineering and operations concrete sign-off evidence. |
 | **Has the audit trail been altered after the fact?** | Every surviving thread is protected by a **SHA3-256 hash chain** and sealed with hybrid post-quantum **Ed25519 + ML-DSA-65** signatures that anyone can verify offline. |
 | **What happened when something went wrong?** | One causal timeline captures every service, webhook, human approval, AI agent tool call, violation, and durable remediation job — no stitching logs across disconnected tools. |
+
+</Accordion>
 
 <Note>
 Threadify proves that the events, denials, and verdicts recorded on a thread match what the Engine received and evaluated — and have not been altered since. It does not observe unreported side effects in systems that bypass Threadify.
@@ -35,7 +39,7 @@ See [Creating rulebooks](/core-concepts/creating-rulebooks) and [Rulebook rules]
 
 Before publishing a new rulebook or changing a threshold, test it against real production threads. Operations, risk, and engineering teams can review exactly which past threads would have passed, been blocked, or fired a violation — before enforcing a single rule live.
 
-See [Write and use a rulebook](/core-concepts/creating-rulebooks#write-test-and-publish).
+See [Write and use a rulebook](/core-concepts/creating-rulebooks#write-and-publish-the-rule).
 
 ## 3. Tamper-evident cryptographic proof
 
@@ -46,7 +50,7 @@ Every surviving thread uses a two-layer integrity design:
 
 Verify any thread from the CLI, GraphQL API, or completely offline against `GET /.well-known/threadify-keys.json`:
 
-```sh
+```sh title="Verify a recorded thread" icon="terminal"
 threadify threads verify --id THREAD_ID
 ```
 
@@ -64,6 +68,6 @@ When a deploy goes wrong, an agent loops, or a customer disputes an action, the 
 ## 5. Access control, privacy, and deployment
 
 - **Least-privilege RBAC and team isolation:** Users and service accounts are scoped to teams and roles (`viewer`, `member`, `admin`, `reader`, `ci_deployer`, `thread_operator`, `thread_cleaner`, `thread_manager`). Cross-team thread access requires an explicit invitation token. See [Roles and access](/things-to-know/access-levels).
-- **Private fields & scrubbing:** Mark sensitive context keys private directly from any SDK (`ctx.addContext(data, true)` in JavaScript, `step.AddContext(data, true)` / `step.AddPrivateContext(data)` in Go, `ctx.add_context(data, private=True)` in Python), or via `ctx.step(..., { privateKeys })` in triggered/hosted jobs (supporting `*`/`?` globs). Rulebook [`hooks.beforeStore`](/core-concepts/rulebook-rules#lifecycle-hooks) can deterministically `drop(...)` keys before persistence and ledger hashing, or `tokenize(...)` them. Dropped keys never enter the database or ledger; `privateKeys` and `tokenize(...)` keys are sealed as stateless post-quantum SIV `$tok:v1:` tokens (using `THREADIFY_DATA_ENCRYPTION_KEY` when set, or a derived Engine fallback key), detokenized in-memory only for rules whose AST reads them, scrubbed to `"[private]"` in verdict/trigger outputs and stripped from `ctx.decide`, never decrypted over MCP egress, and decryptable only by `admin` callers via audit-logged GraphQL `StepStateInfo.rawContext` (`thread.read.raw`).
+- **Private fields & scrubbing:** Mark sensitive context keys private directly from any SDK (`ctx.addContext(data, true)` in JavaScript, `step.AddContext(data, true)` / `step.AddPrivateContext(data)` in Go, `ctx.add_context(data, private=True)` in Python), or via `ctx.step(..., { privateKeys })` in triggered/hosted jobs (supporting `*`/`?` globs). Rulebook [`hooks.beforeStore`](/rulebooks/before-store) can deterministically `drop(...)` keys before persistence and ledger hashing, or `tokenize(...)` them. Dropped keys never enter the database or ledger; `privateKeys` and `tokenize(...)` keys are sealed as stateless post-quantum SIV `$tok:v1:` tokens (using `THREADIFY_DATA_ENCRYPTION_KEY` when set, or a derived Engine fallback key), detokenized in-memory only for rules whose AST reads them, scrubbed to `"[private]"` in verdict/trigger outputs and stripped from `ctx.decide`, never decrypted over MCP egress, and decryptable only by `admin` callers via audit-logged GraphQL `StepStateInfo.rawContext` (`thread.read.raw`).
 - **Retention vs. immutability:** Authorized roles and retention policies can delete entire threads when required (for example, right-to-erasure workflows), while editing or removing individual events inside a surviving thread immediately breaks verification.
 - **Self-host in your own infrastructure:** Run the Threadify Engine inside your own VPC and PostgreSQL cluster so sensitive process data never leaves your network. See [Self-hosting](/self-hosting).

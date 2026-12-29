@@ -1,213 +1,173 @@
 ---
-title: Quick start
-description: Set Threadify up with our agent, your own coding agent, or by hand.
+title: "Record your first thread"
+description: "Record two onboarding steps, close the thread and find the result in the dashboard."
 ---
 
-An agent can do the setup for you: it reads your repo, adds the steps and drafts your first rulebook. Use ours, bring your own, or [do it by hand](#set-up-by-hand).
+Each run simulates one signup. It creates a fresh thread, records two steps and prints the thread ID.
 
-You need **an Engine**. Its address is in **Settings → Engine & AI → Engine URL, MCP & Skills**. No Engine yet? [Run one](/self-hosting).
+Prefer to start in your own repository? [Set up with a coding agent](/agent-setup).
 
-## Set up with the Threadify agent
+## Before you start
 
-Your Engine needs [the agent turned on](/personal-ai-gateway). It uses prepaid [AI credits](/plans-and-limits), or your own AI gateway.
+- Use an existing Engine or [run one locally](/self-hosting).
+- Create an [Engine API key](/authentication#create-an-api-key) that can write threads. Keep it in your backend environment.
+- Choose Node.js 16+ with ES modules, Go 1.25+ or Python 3.10+. Start in an empty directory.
 
-### 1. Install the CLI and sign in
+## Connect to your Engine
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/ThreadifyDev/cli/main/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
-threadify login --url https://threadify.example.com
+Set both variables in the shell that will run the example. Replace the local address if your Engine runs elsewhere.
+
+```sh title="Set your Engine URL and key" icon="terminal"
+export THREADIFY_ENGINE_URL=http://localhost:8081
+export THREADIFY_API_KEY='your-engine-api-key'
 ```
 
-### 2. Point it at your repo
+## Install the SDK
 
-```sh
-cd your-repo
-threadify agent "Help me instrument my first workflow"
-```
-
-It shows each change as a diff and asks before it writes anything or runs a command. Read each diff before you press `y`.
-
-### 3. Ask for a rule
-
-In the same session, say what can go wrong, in plain words:
-
-```text
-A workspace can be ready while the customer still can't log in. Draft a rulebook that catches it.
-```
-
-The rulebook is saved in your repo. To upload it as a draft, run `threadify rule sync`. [Publish it](/core-concepts/creating-rulebooks) when you're happy with it. Then [see your first run](#see-your-first-run).
-
-## Bring your own agent
-
-Already use Claude Code, Codex, Copilot or Cursor? Teach it Threadify with the CLI. You don't need Threadify AI credits.
-
-### 1. Install the skills
-
-[Install the CLI and sign in](#1-install-the-cli-and-sign-in), then run:
-
-```sh
-threadify skills install --agent all
-```
-
-To install them for one agent, replace `all` with `claude`, `codex`, `copilot` or `cursor`.
-
-### 2. Ask it to set Threadify up
-
-Open your agent in your repo and ask:
-
-```text
-Use the Threadify skills to record one workflow in this repo, then draft a rulebook for it.
-```
-
-Your agent uses the CLI to test and upload rulebooks, with your sign-in and permissions.
-
-<Note>
-Only need an assistant that answers questions about your runs? Connect it over [MCP](/core-concepts/mcp-integration). 19 investigation tools are read-only; only `set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft` (unpublished drafts only) can write, all gated by `rulebook.update.*`.
-</Note>
-
-## See your first run
-
-Publish the rulebook first. If your code names a rulebook that isn't published, its steps are refused and your code gets an error.
-
-```sh
-threadify rule sync --publish
-```
-
-The code your agent added reads your Engine's address and an API key from the environment. Create a key in **Settings → Developer → API Keys**, then run your app and go through the workflow once:
-
-```sh
-export THREADIFY_ENGINE_URL=https://threadify.example.com
-export THREADIFY_API_KEY=...
-```
-
-Open **Threads** in the dashboard to see each step. They can take a few seconds to appear.
-
-## Set up by hand
-
-Record one customer onboarding with an SDK. You need your Engine's address, and an API key from **Settings → Developer → API Keys**.
-
-### Install
+Choose your language here. The file and run command below follow your selection.
 
 <CodeGroup>
-```bash JavaScript
+
+```bash javascript icon="js"
 npm install @threadify/sdk
 ```
-```bash Go
+
+```bash go icon="golang"
+go mod init example.com/onboarding
 go get github.com/ThreadifyDev/go-sdk
 ```
-```bash Python
-pip install threadify-sdk
+
+```bash python icon="python"
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install threadify-sdk
 ```
+
 </CodeGroup>
 
-Go needs version 1.25 or later, and Python needs 3.10 or later.
+## Record two steps
 
-### Connect
+Save the file under the name shown above the code. Both steps use the same thread. The second step records the workspace region.
 
-<CodeGroup>
-```javascript JavaScript
+<CodeGroup dropdown>
+
+```javascript welcome.mjs
+import { randomUUID } from 'node:crypto';
 import { Threadify } from '@threadify/sdk';
 
-const connection = await Threadify.connect(
-  'https://threadify.example.com', // your Engine URL
+const conn = await Threadify.connect(
+  process.env.THREADIFY_ENGINE_URL,
   process.env.THREADIFY_API_KEY,
   'provisioning',
 );
-```
-```go Go
-conn, err := threadify.Connect(ctx, "https://threadify.example.com", os.Getenv("THREADIFY_API_KEY"),
-    threadify.WithServiceName("provisioning"),
-)
-if err != nil {
-    log.Fatal(err)
+try {
+  const thread = await conn.thread(`signup:${randomUUID()}`);
+  await thread.step('signup_completed', ctx => ctx.addContext({ plan: 'team' }));
+  await thread.step('workspace_provisioned', ctx => ctx.addContext({ region: 'eu' }));
+  await thread.complete('Onboarding finished');
+  console.log(thread.threadId);
+} finally {
+  await conn.close();
 }
-defer conn.Close()
 ```
-```python Python
+
+```go main.go
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+    "time"
+
+    threadify "github.com/ThreadifyDev/go-sdk"
+)
+
+func main() {
+    ctx := context.Background()
+    conn, err := threadify.Connect(ctx, os.Getenv("THREADIFY_ENGINE_URL"),
+        os.Getenv("THREADIFY_API_KEY"), threadify.WithServiceName("provisioning"))
+    check(err)
+    defer conn.Close()
+
+    key := fmt.Sprintf("signup:%d", time.Now().UnixNano())
+    thread, err := conn.Thread(ctx, key)
+    check(err)
+
+    check(thread.Step("signup_completed").Run(ctx, func(step *threadify.StepContext) error {
+        step.AddContext(map[string]any{"plan": "team"})
+        return nil
+    }))
+    check(thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+        step.AddContext(map[string]any{"region": "eu"})
+        return nil
+    }))
+
+    _, err = thread.Complete(ctx, "Onboarding finished")
+    check(err)
+    fmt.Println(thread.ThreadID)
+}
+
+func check(err error) {
+    if err != nil {
+        panic(err)
+    }
+}
+```
+
+```python welcome.py
+import asyncio
 import os
+from uuid import uuid4
+
 from threadify import Threadify
 
-connection = await Threadify.connect(
-    "https://threadify.example.com",  # your Engine URL
-    os.environ["THREADIFY_API_KEY"],
-    service_name="provisioning",
-)
+
+async def main():
+    conn = await Threadify.connect(
+        os.environ["THREADIFY_ENGINE_URL"],
+        os.environ["THREADIFY_API_KEY"],
+        service_name="provisioning",
+    )
+    try:
+        thread = await conn.thread(f"signup:{uuid4()}")
+        async with thread.step("signup_completed") as step:
+            step.add_context({"plan": "team"})
+        async with thread.step("workspace_provisioned") as step:
+            step.add_context({"region": "eu"})
+        await thread.complete("Onboarding finished")
+        print(thread.thread_id)
+    finally:
+        await conn.close()
+
+
+asyncio.run(main())
 ```
+
 </CodeGroup>
 
-### Record two steps
+## Run and verify
 
-Use an ID you already have as the **key**. Every step with the same key joins the same [thread](/core-concepts/threads), even from another service.
+Run the file from the directory where you installed the SDK.
 
 <CodeGroup>
-```javascript JavaScript
-await connection.step('workspace:acme', 'signup_completed', ctx => {
-  ctx.addContext({ plan: 'team' });
-});
 
-await connection.step('workspace:acme', 'workspace_provisioned', ctx => {
-  // create the workspace here
-  ctx.addContext({ region: 'eu', seats: 40 });
-});
+```sh javascript icon="js"
+node welcome.mjs
 ```
-```go Go
-if err := conn.Step("workspace:acme", "signup_completed").Run(ctx, func(step *threadify.StepContext) error {
-    step.AddContext(map[string]any{"plan": "team"})
-    return nil
-}); err != nil {
-    log.Fatal(err)
-}
 
-if err := conn.Step("workspace:acme", "workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
-    // create the workspace here
-    step.AddContext(map[string]any{"region": "eu", "seats": 40})
-    return nil
-}); err != nil {
-    log.Fatal(err)
-}
+```sh go icon="golang"
+go run .
 ```
-```python Python
-async with connection.step("workspace:acme", "signup_completed") as ctx:
-    ctx.add_context({"plan": "team"})
 
-async with connection.step("workspace:acme", "workspace_provisioned") as ctx:
-    # create the workspace here
-    ctx.add_context({"region": "eu", "seats": 40})
+```sh python icon="python"
+python3 welcome.py
 ```
+
 </CodeGroup>
 
-If your code throws, the step is recorded as an error and the exception still reaches you.
+Find the printed ID in **Threads**. Expect a completed thread with `signup_completed` followed by `workspace_provisioned`. Open the second step to see `region` set to `eu`.
 
-### Finish
+Allow a few seconds for the dashboard to update. If the thread is missing, [check your connection and filters](/troubleshooting#common-errors).
 
-<CodeGroup>
-```javascript JavaScript
-const thread = await connection.thread('workspace:acme');
-await thread.complete('Onboarding finished');
-await connection.close();
-```
-```go Go
-thread, err := conn.Thread(ctx, "workspace:acme")
-if err != nil {
-    log.Fatal(err)
-}
-if _, err := thread.Complete(ctx, "Onboarding finished"); err != nil {
-    log.Fatal(err)
-}
-```
-```python Python
-thread = await connection.thread("workspace:acme")
-await thread.complete("Onboarding finished")
-await connection.close()
-```
-</CodeGroup>
-
-Open **Threads** in the dashboard to see both steps. They can take a few seconds to appear.
-
-## Next
-
-- **[Write your first rule](/core-concepts/creating-rulebooks)** so Threadify checks each run.
-- **[Check before acting](/core-concepts/execution-waits)** to stop a step before it happens.
-- **[Record steps](/core-concepts/tracking-workflows)** covers failures, retries and sub-steps.
-- Already have traces or a web app? Use [OpenTelemetry](/opentelemetry) or the [browser SDK](/core-concepts/browser).
+For use in a long-running service, [reuse the SDK connection](/core-concepts/connection). To check the order of steps, [add a rule that blocks an early welcome email](/core-concepts/creating-rulebooks).

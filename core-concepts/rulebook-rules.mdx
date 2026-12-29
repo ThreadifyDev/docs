@@ -1,138 +1,71 @@
 ---
-title: Rule reference
-description: Complete reference for TypeScript code rulebooks using @threadify/rules.
+title: "Rulebook options and triggers"
+description: "Configure rulebook() and buildRule() in @threadify/rules. Choose when each check runs."
 ---
 
-Rulebooks are TypeScript files importing `@threadify/rules`, compiled locally by the CLI and executed synchronously inside the Engine's sandbox.
+Use `rulebook()` to define the checks for a process. Use `buildRule()` to say when one check runs and what it should do. The CLI compiles the TypeScript file locally. The Engine runs each check synchronously.
 
 ## Rulebook & rule definitions
 
-Export a default `rulebook(name, rules, options?)` containing one or more rules from `buildRule(name, options)`, an `imports` entry, `maxDuration`, a `steps` scope, or a `hooks` definition (hook-only rulebooks with `rules: []` are allowed for shared privacy baselines).
+Export `rulebook(name, rules, options?)` as the default export. You can pass an empty rules array when the file only provides shared hooks, imports, a time limit or a step scope.
+
+<Accordion title="Rulebook and rule options" icon="table" defaultOpen>
 
 | Function / Option | Type | Description |
 | --- | --- | --- |
 | `rulebook(name, rules, options?)` | `Rulebook` | Declares a rulebook with unique rule names. |
 | `options.imports` | `(string \| { name, version? })[]` | Up to 16 rulebooks (`"name"` tracks latest `live`; `"name@3"` or `{ name, version }` pins a version). Publish imported rulebooks `live` first. Cross-team imports require the imported rulebook to be shared with the importing rulebook's owning team (`teams` or `engine`). |
 | `options.maxDuration` | `Duration` (`100ms`–`7d`) | Max active thread lifetime (e.g. `"30m"`, `"24h"`, `"7d"`). When exceeded, the Engine records a timeout violation and auto-closes the thread with status `"closed"`. |
-| `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](#step-scope-and-enums). |
-| `options.hooks` | `RulebookHooks` | Optional lifecycle hook (`beforeStore`) inherited monotonically across `imports`. See [Lifecycle hooks](#lifecycle-hooks). |
+| `options.steps` | `StepScopeOptions` | Controls which steps may enter the thread (`allow`, `ignore`, `onUnknown`) using `threadify.*` enums and glob patterns (`*`, `?`). See [Step scope & enums](/core-concepts/rulebook-rules#step-scope-and-enums). |
+| `options.hooks` | `RulebookHooks` | Optional lifecycle hook (`beforeStore`) inherited monotonically across `imports`. See [Lifecycle hooks](/rulebooks/before-store). |
 | `options.summary` | `string \| RulebookProcessSummary` | Optional lightweight process summary describing requirements, rule translations, assumptions, and approved exceptions. |
 | `buildRule(name, options)` | `Rule` | Defines a single check with at least one trigger (`on`, `before`, or `after`). |
 | `options.description` | `string` | Plain-English summary shown in the dashboard and violation details. |
 | `options.severity` | `"critical" \| "major" \| "minor" \| "warning" \| "info"` | Default violation severity (defaults to `"major"`). |
 | `options.check(ctx)` | `(ctx: CheckContext) => void` | Synchronous evaluation function. |
 
-```ts
-import { rulebook, buildRule, threadify } from "@threadify/rules";
+</Accordion>
 
-const SYSTEMS = ["crm", "support", "analytics", "email", "backups"];
-
-export default rulebook(
-  "data_deletion",
-  [
-    buildRule("Verify identity first", {
-      on: "$thread.started",
-      check({ next }) {
-        next("identity_verified", {
-          mode: threadify.STRICT,
-          reason: "Verify the requester's identity first",
-        });
-      },
-    }),
-    buildRule("Identity verified by an accepted method", {
-      on: "identity_verified",
-      severity: "critical",
-      check({ step, violate }) {
-        if (step && !["id_document", "account_login"].includes(String(step.context.method ?? ""))) {
-          violate("Unaccepted verification method", { evidence: { method: step.context.method } });
-        }
-      },
-    }),
-    buildRule("No deletion before identity is verified", {
-      before: "deleted_from_*",
-      check({ thread, deny, next }) {
-        if (!thread.succeeded("identity_verified")) {
-          deny("identity_verified must succeed first");
-          next("identity_verified", { reason: "Verify identity before deleting" });
-        }
-      },
-    }),
-    buildRule("Each system reports what it removed", {
-      on: "deleted_from_*",
-      check({ step, violate }) {
-        if (step && !Number.isInteger(Number(step.context.records))) {
-          violate("records must be a whole number", { evidence: { records: step.context.records } });
-        }
-      },
-    }),
-    buildRule("Deleted everywhere within 7 days", {
-      after: { step: "deletion_requested", wait: "7d" },
-      severity: "critical",
-      check({ thread, violate, triggerJob }) {
-        const left = SYSTEMS.filter((s) => !thread.succeeded(`deleted_from_${s}`));
-        if (left.length > 0) {
-          violate(`Not deleted from ${left.join(", ")} after 7 days`);
-          triggerJob("escalate_deletion", { systems: left.join(",") });
-        }
-      },
-    }),
-    buildRule("Close once confirmed", {
-      on: "deletion_confirmed",
-      check({ closeThread }) {
-        closeThread("Deleted everywhere", { status: "completed" });
-      },
-    }),
-    buildRule("Circuit breaker after 3 denials", {
-      before: "*",
-      check({ thread, deny }) {
-        if (thread.denialCount() >= 3) {
-          deny("Blocked after 3 denied attempts on this thread");
-        }
-      },
-    }),
-  ],
-  {
-    imports: ["privacy-baseline@3"],
-    maxDuration: "7d",
-    steps: {
-      allow: threadify.DECLARED,
-      ignore: ["llm.*", "debug.*"],
-      onUnknown: threadify.DENY,
-    },
-  }
-);
-```
-
-With `allow: threadify.DECLARED`, the steps this thread accepts come from the triggers above (`deletion_requested`, `identity_verified`, `deleted_from_*`, `deletion_confirmed`) and the imported rulebook. A step that only appears inside a `check`, such as in `thread.succeeded("...")`, isn't declared by that alone.
+[Write a first rule](/core-concepts/creating-rulebooks) or see a [full production approval example](/rulebooks/deployment). For the properties and methods available inside `check(ctx)`, see [Rule context](/rulebooks/context).
 
 ## Triggers
 
-All step triggers (`on` for non-`$` step names, `before`, and `after.step`) support exact names as well as `*` (zero or more characters) and `?` (one character) glob patterns such as `"mcp:github:*"` or `"*"`. For how triggers relate to `can` and `waitFor`, see [Which rules run when](/core-concepts/creating-rulebooks#which-rules-run-when).
+Choose the trigger by [when you need the answer](/core-concepts/creating-rulebooks#which-rules-run-when). Step names in `on`, `before` and `after.step` accept exact names and glob patterns. In `mcp:github:*`, `*` matches zero or more characters. Use `?` for a single character.
+
+<Accordion title="When each trigger runs" icon="table" defaultOpen>
 
 | Option | Type | When it runs |
 | --- | --- | --- |
-| `on` | `OnTrigger \| OnTrigger[]` | When a matching step lands (exact name or glob), on a [thread event](#thread-events), or on a [job event](#job-events). |
+| `on` | `OnTrigger \| OnTrigger[]` | When a matching step lands (exact name or glob), on a [thread event](/core-concepts/rulebook-rules#thread-events), or on a [job event](/core-concepts/rulebook-rules#job-events). |
 | `before` | `string \| string[]` | Before a matching step executes, when your code calls `can`. Step names or glob patterns only (no `$` events). |
 | `after` | `Duration \| { step?, status?, wait }` | After `wait` (`100ms`–`7d` using `ms`, `s`, `m`, `h`, `d`) from thread start (or from `attachedAt` when attached mid-flight), or after a matching `step` (name, array, or glob) lands with `status` (default `"success"`, `"*"` for any) while the thread is still active. |
+
+</Accordion>
 
 ### Thread events
 
 Use `$`-prefixed thread events in `on` to react to thread lifecycle transitions:
 
+<Accordion title="Thread lifecycle event names" icon="table" defaultOpen>
+
 | Event | When it runs |
 | --- | --- |
-| `"$thread.started"` | The thread was just created (`trigger === "thread_start"`), or the rulebook was just [attached mid-flight](/core-concepts/threads#attach-a-rulebook-mid-flight) to an active thread. Ideal for inspecting `thread.refs` / `thread.tags` and setting initial `ctx.next(...)` steps or chaining `attachRulebook(...)`. |
+| `"$thread.started"` | The thread was just created (`trigger === "thread_start"`), or the rulebook was just [attached mid-flight](/core-concepts/attach-rulebooks#attach-a-rulebook-mid-flight) to an active thread. Ideal for inspecting `thread.refs` / `thread.tags` and setting initial `ctx.next(...)` steps or chaining `attachRulebook(...)`. |
 | `"$thread.completed"` | The thread was completed (`trigger === "thread_end"`). |
 | `"$thread.cancelled"` | The thread was cancelled (`trigger === "thread_end"`). |
 | `"$thread.closed"` | The thread was auto-closed (`maxDuration`) or closed by `closeThread()` (`trigger === "thread_end"`). |
 | `"$thread.*"` | The thread ended in any terminal status (`trigger === "thread_end"`, inspect `thread.status`). Does **not** fire on start. |
 
+</Accordion>
+
 - Any `$`-prefixed name in `on` is parsed as an event; unknown events fail on sync. Steps and events can be combined: `on: ["welcome_sent", "$thread.completed"]`.
-- Rules evaluate synchronously without network I/O. To run async external side effects, call `ctx.triggerJob(...)` for a [hosted job](/core-concepts/hosted-jobs) or `ctx.triggerStep(...)` for a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
+- Rules run synchronously. They cannot make arbitrary network requests. To run async external side effects, call `ctx.triggerJob(...)` for a [hosted job](/core-concepts/hosted-jobs) or `ctx.triggerStep(...)` for a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), or [subscribe](/core-concepts/notifications/subscribing) to `rule.violated` / `$thread.*` from the SDK.
 
 ### Job events
 
 A rule can queue a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerJob(name, input)` or a [trigger-only step in your service](/core-concepts/jobs/triggered-steps) with `ctx.triggerStep(name, input)`. Use `on` with a `$job.*` or scoped `$job.<name>.*` event to inspect the final outcome in `ctx.job`.
+
+<Accordion title="Job completion and failure events" icon="table" defaultOpen>
 
 | Event | When it runs |
 | --- | --- |
@@ -140,269 +73,17 @@ A rule can queue a [hosted job](/core-concepts/hosted-jobs) with `ctx.triggerJob
 | `"$job.failed"` / `"$job.<name>.failed"` | The run timed out, exhausted its retries, or ended with a non-retryable failure. |
 | `"$job.*"` / `"$job.<name>.*"` | Either terminal outcome (check `ctx.job.status`). |
 
+</Accordion>
+
 ## Step scope and enums
 
-Import the frozen `threadify` enum namespace from `"@threadify/rules"` for rulebook step scoping and `ctx.next(...)` modes. Raw strings (such as `"declared"`, `"deny"`, or `"strict"`) are rejected at compile/evaluation time to prevent typos.
+Use [step scope and ordering](/rulebooks/step-scope) to restrict which steps enter the thread or which step can happen next.
 
-| Enum constant | Used in | Meaning |
-| --- | --- | --- |
-| `threadify.ALL` | `steps.allow` | Allow any step name on the thread (default when `steps.allow` is omitted). |
-| `threadify.DECLARED` | `steps.allow` | Auto-derive allowed patterns from all `on`, `before`, and `after.step` triggers across this rulebook and its `imports` (bare `"*"` catch-all triggers are excluded so a `before: "*"` guard does not widen the allowlist). |
-| `threadify.DENY` | `steps.onUnknown` | Reject steps outside `steps.allow` (default when `allow` is restricted): `can()` denies with rule `"$steps.allow"`, direct step recording returns `code: "step_not_allowed"`, and both record a coalesced denial. |
-| `threadify.IGNORE` | `steps.onUnknown` | Drop steps outside `steps.allow` at ingest (returns `code: "step_omitted"`) and increment the thread's capped `omittedSteps` counter map instead of writing step rows. |
-| `threadify.GUIDED` | `ctx.next(..., { mode })` | Advisory next-step guidance (default): surfaces on `thread.nextSteps`, `can()` responses, and GraphQL without blocking other steps. |
-| `threadify.STRICT` | `ctx.next(..., { mode })` | Enforced next step: the very next non-ignored step in the thread **must** match one of the declared `next(...)` patterns (`can()` denies with `"$next.strict"`, direct recording returns `code: "unexpected_next_step"`, and both record a coalesced denial). |
+## Related options
 
-- **`steps.ignore`** (`readonly string[]`): Evaluated first. Matching steps are always dropped at ingest and counted in `omittedSteps` (capped at 32 distinct step names, with overflow rolled into `"_other"`), avoiding ledger bloat from noisy agent or OpenTelemetry spans.
-- **Denied attempts (`thread.denials`):** Every denied `can()` call (and rejected disallowed/out-of-order step) is stored separately from `thread.steps` with consecutive identical `(step, rule, actor)` attempts coalesced (`count`, `firstAt`, `lastAt`), and exposed in GraphQL via `Thread.denials`, `Thread.omittedSteps`, and `Thread.nextSteps`.
-
-## CheckContext
-
-| Member | Type / Signature | Details |
-| --- | --- | --- |
-| `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
-| `require.has(name)` | `(string) => boolean` | Returns `true` if any step with `name` was recorded (like `thread.has(name)`) and tracks the evaluated dependency. **`before` and `on` (step) rules only**; combine with `deny()` or `violate()` to enforce. |
-| `require.succeeded(name)` | `(string) => boolean` | Returns `true` when the latest report for `name` succeeded (like `thread.succeeded(name)`) and tracks the evaluated dependency. **`before` and `on` (step) rules only**; combine with `deny()` or `violate()` to enforce. |
-| `profiles` | `KnownProfiles` | Published [entity profile](/entity-profiles/overview) metrics for the entities this thread references: `profiles.<slug>.<metric>.within("7d")` or `.allTime()`. Available in **`before`, `on`, and `after` rules** (loaded only when a matching rule statically reads `profiles`). See [Read entity profiles](#read-entity-profiles). |
-| `connectors` | `RuleConnectors` | Cached connector handle factories: `connectors.repo(target, opts?)` and `connectors.doc(target, opts?)` return frozen handles backed strictly by team-scoped Engine snapshots (`rulebook_source_snapshots`; zero live HTTP during evaluation). See [Cached sources and `ctx.decide`](#cached-sources-and-ctxdecide). |
-| `decide` | `RuleDecide` | Synchronous calibrated decision client (`decide(spec)` batch plus `.yesNo()`, `.choose()`, `.score()`). Allowed in `before` (`can()`), `on` (step, `$thread.*`, `$job.*`), and `after` rules; **disallowed in hooks**. Capped at 4 calls per rule (`MaxRuleDecisions = 4`) and persisted to `thread_rule_decisions` for 0ms deterministic backtest replay. |
-| `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
-| `trigger` | `"step" \| "before" \| "thread_start" \| "thread_end" \| "after" \| "job"` | Trigger kind (`"thread_start"` for `$thread.started`, `"thread_end"` for terminal `$thread.*`, `"job"` for `$job.*`). |
-| `job` | `JobOutcome \| null` | Finished run details (`name`, `kind`, `runId`, `version`, `workerVersion`, `status`, `error`, `attempts`, `rule`, `rulebook`, `input`, `output`) for `$job.*` rules; `null` otherwise. |
-| `deadlineAt` | `string \| null` | ISO 8601 timer expiry for `after` rules; `null` otherwise. |
-| `violate(msg, opts?)` | `(string, { severity?, evidence? }) => void` | Records a violation. **Only the first `violate()` per `check` is recorded**—aggregate multiple issues or split rules. |
-| `deny(msg)` | `(string) => void` | Blocks execution (`can` rejects) and records a coalesced denial on the thread. **`before` rules only.** |
-| `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Declares what the next step should be (`mode`: `threadify.GUIDED` default or `threadify.STRICT`). Cleared automatically when a matching step succeeds; re-running the same rule replaces its prior expectation. Allowed in `on` (step, `$thread.started`, `$job.*`), `after`, and `before` rules; disallowed in terminal `$thread.*` rules. |
-| `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | Ends the thread with `status`: `"closed"` (default), `"completed"`, or `"cancelled"`. **`on` (step), `after`, and `$job.*` rules only** (invalid in `before` and `$thread.*`). Combinable with `violate()`. Closing as `"closed"` or `"completed"` defers sealing until any already in-flight rulebook-triggered jobs finish. |
-| `attachRulebook(name, opts?)` | `(string, { reason? }) => void` | Attaches a published rulebook (`"name"`, `"name:version"`, or `"name@version"`) to the active thread mid-flight (up to 16 calls per rule evaluation). Allowed in `on` (step, `$thread.started`, `$job.*`) and `after` rules; disallowed in `before` and terminal `$thread.*` rules. Idempotent when already attached at a compatible version. |
-| `triggerJob(name, input?)` | `<W extends KnownJobName>(W, JobInputFor<W>?) => void` | Queues a Threadify-[hosted job](/core-concepts/hosted-jobs) (`@threadify/jobs`) strictly (no fallback to app steps) on both passing and violating paths. Allowed in `on` (step), `after`, terminal `$thread.*`, and `$job.*` rules; disallowed in `before` rules (and not dispatched from `$thread.started`). A shared rule's `triggerJob` call for the owning team's job is skipped on an importer's thread. `threadify rule setup` generates `ThreadifyJobs` in `.threadify/types/rulebook-jobs.d.ts` for autocomplete. |
-| `triggerStep(name, input?)` | `<S extends KnownAppStepName>(S, AppStepInputFor<S>?) => void` | Queues a [trigger-only step](/core-concepts/jobs/triggered-steps) registered in your application service strictly (no fallback to hosted jobs) on both passing and violating paths. Allowed in `on` (step), `after`, terminal `$thread.*`, and `$job.*` rules; disallowed in `before` rules (and not dispatched from `$thread.started`). `threadify rule setup` generates `ThreadifyAppSteps` in `.threadify/types/rulebook-jobs.d.ts` for autocomplete. |
-
-## Thread and step API
-
-| `Thread` member | Returns | Description |
-| --- | --- | --- |
-| `id`, `rulebook`, `status`, `startedAt` | `string` | Thread identity, rulebook name, status, and ISO 8601 start time. |
-| `parentId` | `string \| null` | Linked parent thread ID from `linkedThread:parent`, or `null`. |
-| `refs`, `tags`, `steps` | `Record`, `string[]`, `Step[]` | External refs, tags, and recorded steps (oldest first). |
-| `denials` | `readonly StepDenial[]` | Coalesced denied `can` / disallowed step attempts (`step`, `rule`, `message`, `actor`, `count`, `firstAt`, `lastAt`), oldest first. |
-| `omittedSteps` | `Readonly<Record<string, number>>` | Capped counter map of ignored/omitted steps (max 32 keys + `"_other"`). |
-| `nextSteps` | `readonly ExpectedNextStep[]` | Active `ctx.next(...)` expectations (`steps`, `mode`, `reason`, `rule`, `rulebook`, `setAt`). |
-| `step(name)` | `Step \| null` | Latest step with `name`, or `null`. |
-| `stepsNamed(name)` | `readonly Step[]` | All steps with `name`, oldest first. |
-| `stepsMatching(pattern)` | `readonly Step[]` | All steps matching a `*`/`?` glob pattern, oldest first. |
-| `denialCount(stepPattern?)` | `number` | Sum of coalesced denial counts across the thread, optionally filtered by exact step name or glob pattern. |
-| `has(name)` | `boolean` | `true` if any step with `name` was recorded. |
-| `succeeded(name)` | `boolean` | `true` if the latest step with `name` has status `"success"`. |
-| `parent()` | `Thread \| null` | Lazily loads and caches the linked [parent thread](/core-concepts/data-retrieval/thread-chains). |
-| `children(rulebook?)` | `readonly Thread[]` | Lazily loads direct child threads (oldest first), optionally filtered by rulebook name. |
-| `child(rulebook?)` | `Thread \| null` | Latest direct child thread (optionally filtered by rulebook name), or `null`. |
-
-| `Step` field | Type | Notes |
-| --- | --- | --- |
-| `name`, `status` | `string` | Step name and status (e.g. `"success"`, `"failed"`, `"in_progress"`). |
-| `context` | `Record<string, Json>` | Flat context payload recorded on the step. |
-| `actor` | `string` | Authenticated API-key / principal ID (**not** the SDK service name or end-user ID). |
-| `service` | `string` | SDK `serviceName` that recorded the step. |
-| `at` | `string` | ISO 8601 completion timestamp. Use this instead of the system clock. |
-| `retries` | `number` | Retry count for the step. |
-
-<Warning>
-  **`succeeded(name)` is not the same as "judged correct".** It only checks that the latest `name` step was reported with status `"success"`. It doesn't tell you whether that step passed its rules, and rules can't read verdicts on other steps. So a `before: "prod:deploy"` rule using `thread.succeeded("change_approved")` allows the deploy even if `change_approved` landed with a violation. When that matters, have the service call [`waitFor("change_approved")`](/core-concepts/execution-waits#wait-for-what-happened-waitfor), which only returns for a step that succeeded **and** passed every rule, before it calls `can("prod:deploy")`.
-</Warning>
-
-<Tip>
-  For separation-of-duties checks across users sharing an API key, store human or business actor IDs in `step.context` rather than comparing `step.actor`.
-</Tip>
-
-## Read entity profiles
-
-`before`, `on`, and `after` rules can ask about history across many threads—such as how many of an agent's deploys failed their health check this week, a customer's 30-day refund total, or the latest risk tier recorded by an enrichment job—by reading a published [entity profile](/entity-profiles/overview) metric. Profiles are loaded **only** when a matching rule statically reads `ctx.profiles.*` (zero overhead for rules that don't use them).
-
-First, define the metric in a profile. Rulebook-readable fields support single-value aggregations (`agg.count()`, `agg.countDistinct(...)`, `agg.sum(...)`, `agg.avg(...)`, `agg.min(...)`, `agg.max(...)`) or latest single-row lookups (`orderBy(..., "desc").limit(1)`) over `query.steps(...)`, including non-private `col.context(...)` / `col.contextNumber(...)` / `col.contextBool(...)` and `col.service` (returning `number | string | boolean | null`):
-
-```ts
-import { profile, query, agg, col } from "@threadify/profiles";
-
-export default profile("agents", {
-  name: "AI agents",
-  refs: ["agent_id"],
-  metrics: {
-    failed_health_checks: {
-      label: "Deploys that failed their health check",
-      query: query.steps("health_check_failed").select({ count: agg.count() }),
-    },
-    latest_risk_tier: {
-      label: "Latest risk tier from enrichment job",
-      query: query
-        .steps("risk_enriched")
-        .select({ tier: col.context("risk_tier") })
-        .orderBy("finishedAt", "desc")
-        .limit(1),
-    },
-  },
-});
-```
-
-Then read it in a `before`, `on`, or `after` rule:
-
-```ts
-import { buildRule } from "@threadify/rules";
-
-export const reviewFailingAgents = buildRule("Agents with failing deploys need a human", {
-  before: "prod:deploy",
-  check({ profiles, thread, deny }) {
-    const failures = Number(profiles.agents.failed_health_checks.within("7d") ?? 0);
-    const tier = profiles.agents.latest_risk_tier.within("30d");
-    if ((failures >= 3 || tier === "high") && !thread.succeeded("human_review")) {
-      deny(`Requires human review (${failures} failed health checks in 7d, risk tier: ${tier ?? "unknown"}).`);
-    }
-  },
-});
-```
-
-- **Which entity:** the Engine matches the thread's [references](/core-concepts/threads#references) to the profile's `refs`, so a thread that should be judged by `agents` needs an `agent_id` reference. Steps written by rulebook-triggered jobs—including post-close continuation jobs—roll up automatically under the parent thread.
-- **Windows:** `.within("24h")` or `.within("7d")` takes positive whole hours or days, up to 3,650 days; `.allTime()` covers all retained history. The window ends at decision time, includes both ends, and uses each step's last update time (`last_updated_at`).
-- **What counts:** committed steps only. A step still being judged isn't counted until its verdict is saved. Latest-row (`limit(1)`) lookups return `null` when no matching step exists in the window; `agg.count()` returns `0`.
-- **Literal reads only:** write `profiles.<slug>.<metric>.within("<window>")` with literal names and a literal window. Publishing the rulebook extracts every read, checks it against the profile and the profile's team, and pins the profile version. Dynamic access, such as `profiles[slug]` or passing `profiles` to a function, is rejected.
-- **Recorded for replay:** for `before` (`can()`) decisions, the values a rule saw are saved with the decision and exposed as `Thread.profileDecisions` in GraphQL, so audits and replays use the same inputs. Your own code can read the same metrics through the GraphQL `profileValues` query.
-- **Observe first (`before` rules):** profile-backed `before` decisions run in observation mode by default (`RULES_PROFILE_DECISIONS=observe`). Would-be denials are recorded as `observed_denied`, but the step is allowed. Review them, then set `RULES_PROFILE_DECISIONS=enforce`. Ordinary rules enforce in both modes.
-- **When a read can't finish:** in enforce mode, if a profile read can't complete within its budget (250 ms by default), `can` returns `unavailable`, so don't act. A real zero or `null` (0 rows for `limit(1)`) is a valid value, not an error.
-- **Concurrency:** each evaluation reads a consistent snapshot of committed activity. Two threads checking the same entity at the same moment can both see the same value, so a limit such as "at most 3" can be exceeded by simultaneous requests.
-
-## Process summary (`options.summary`)
-
-Attach a lightweight `summary` to a rulebook (either a plain string or a structured `RulebookProcessSummary` object, up to `16 KiB` JSON) so engineers, auditors, and AI assistants can see why each rule exists and which exceptions were approved:
-
-```ts
-summary: {
-  summary: "Refunds over $500 require manager approval and a stated policy reason.",
-  sourceLabel: "Notion: Ops Refund Policy",
-  translations: [
-    { requirement: "Auto-approve refunds up to configured cap", implementation: "Enforce cap before issue_refund", rules: ["Enforce configured refund cap"] },
-  ],
-  assumptions: ["USD amounts are normalized before issue_refund."],
-  exceptions: [{ scope: "Enforce configured refund cap", reason: "VIP enterprise pilots waived in Q4" }],
-}
-```
-
-- **Field limits:** `summary` ≤ 4,000 chars; `sourceLabel` ≤ 200 chars; up to 30 `translations` (each `requirement`/`implementation` ≤ 500 chars, up to 10 `rules` × 200 chars); up to 20 `assumptions` (≤ 500 chars each); up to 30 `exceptions` (`scope`/`reason` ≤ 500 chars, plus optional `approvedBy`/`approvedAt`).
-- **Sync & approval preservation:** Syncing a rulebook without `options.summary` preserves any existing rulebook-level `processSummary` set via `threadify rule summary`, MCP `set_rulebook_summary`, or `PUT /v1/rulebooks/:name/summary`. Declaring `options.summary` without `exceptions` preserves existing approved exceptions (including exceptions added when declining a proposal with `recordException: true`). Clear a stored summary with `threadify rule summary <name> --remove` or `DELETE /v1/rulebooks/:name/summary`.
-
-## Lifecycle hooks
-
-Declare `hooks.beforeStore` on a rulebook to normalize, enrich, drop, or tokenize incoming step context before rule evaluation, ledger hashing, and database persistence. `beforeStore` is synchronous and inherited monotonically across `imports` (imported rulebooks' `beforeStore` hooks run before the root rulebook). Compile-time validation rejects network or AI calls (`ctx.decide`, `ctx.http`, `ctx.fused`, `ctx.nango`, `fetch`) inside `hooks.beforeStore`.
-
-```ts
-export default rulebook("refunds", rules, {
-  hooks: {
-    beforeStore({ step, connectors, set, drop, tokenize }) {
-      const scrub = connectors.repo("acme/payments", {
-        branch: "main",
-        paths: ["config/scrub-fields.json"],
-      });
-      if (typeof step.context.currency === "string") {
-        set("currency", step.context.currency.toUpperCase());
-      }
-      drop("card_cvv", "*_secret");
-      if (scrub.available()) {
-        const cfg = scrub.json<{ tokenize?: string[] }>();
-        if (Array.isArray(cfg.tokenize)) tokenize(...cfg.tokenize);
-      }
-      tokenize("customer_email", "ssn");
-    },
-  },
-});
-```
-
-### `hooks.beforeStore` helpers
-
-| Helper | Behavior |
-| --- | --- |
-| `step` | Incoming step or `can()` attempt (`name`, `status`, mutable `context`, `actor`, `service`, `at`, `retries`). |
-| `connectors` | Cached connector handle factories: `connectors.repo(target, opts?)` and `connectors.doc(target, opts?)` return frozen handles backed by Engine-cached snapshots (never makes live network calls). |
-| `set(key, value)` / `set(fields)` | Sets or merges normalized/enriched top-level context fields. Passing `set(key, undefined)` deletes the key. |
-| `drop(...keys)` | Strips matching top-level keys (or `*`/`?` globs) before rule evaluation, ledger hashing, and storage (incoming dropped key names are recorded in `redacted_keys`). Always overrides `tokenize`. |
-| `tokenize(...keys)` | Vaults matching top-level keys (or `*`/`?` globs) as stateless PQ SIV `$tok:v1:` tokens before storage (uses `THREADIFY_DATA_ENCRYPTION_KEY` when set, or derives a fallback key from Engine secrets), detokenized in-memory only for rules whose AST reads them. Never decrypted over MCP egress. |
-
-- **Static conflict checks & warnings:** Sync and publish fail with HTTP `400` if any rule's AST statically reads a key unconditionally dropped by `hooks.beforeStore` across the bundle. Dynamic `step.context` reads (such as `Object.keys(step.context)`, spread, `for..in`, or computed keys) emit a sync warning and detokenize all tokenized keys on that step.
-- **Output redaction:** Detokenized and private step values are scrubbed to `"[private]"` in violation `message`, `evidence`, `closeThread.reason`, `attachRulebooks[].reason`, and `triggerJob` / `triggerStep` inputs, and are stripped from step context before calling `ctx.decide`.
-
-## Cached sources and `ctx.decide`
-
-Rulebooks can read team-scoped repository files and documentation pages synchronously from Engine-cached snapshots (`rulebook_source_snapshots`) via `ctx.connectors.repo(...)` and `ctx.connectors.doc(...)`, and invoke calibrated probabilistic judgments via `ctx.decide` in `before`, `on`, and `after` rules (live `ctx.decide` requires the Engine to run with `--with-agent` / `THREADIFY_WITH_AGENT=true`).
-
-### Engine-cached repo and doc handles
-
-Statically declared `connectors.repo(...)` and `connectors.doc(...)` sources are pre-warmed into `rulebook_source_snapshots` on rulebook sync/publish under the team's [Code & Docs allowlist](/connectors) (up to 3 paths or pages per handle, 200 lines / 16 KiB per file; sync/publish surfaces non-fatal warnings if >3 paths/pages are clamped or a connector is unavailable) and refreshed automatically whenever `repo.push` or `doc.page_updated` events arrive. Because checks read only local snapshots, `before` rules remain sub-millisecond with zero live HTTP calls.
-
-| Handle | Options | Synchronous methods |
-| --- | --- | --- |
-| `RuleRepoHandle` (`connectors.repo(target, opts?)`) | `{ provider?, branch?, paths?, ref?, load? }` (`load`: `"auto" \| "diff" \| "excerpt" \| "summary"`; `ref` pre-warms and reads an isolated pinned-ref snapshot unaffected by `repo.push`) | `.commitSha()`, `.summary()`, `.available()`, `.file(path?)` (`{ path, commitSha, contentHash, text, truncated, unavailable, error }`), `.text(path?)`, `.json<T>(path?)` (omitting `path` requires `paths` to have 1 entry; `.json()` throws if unavailable or invalid JSON) |
-| `RuleDocHandle` (`connectors.doc(target, opts?)`) | `{ provider?, spaceName?, pageId?, pageIds?, revision?, load? }` (`load`: `"auto" \| "excerpt" \| "summary"`; `revision` records an advisory `pinnedRevision` to compare against cached `.revision()`, since upstream docs connectors only read the latest page revision) | `.pinnedRevision`, `.revision()`, `.title()`, `.content()`, `.summary()`, `.text()` (falls back from `content` to `summary`), `.available()`, `.json<T>()` |
-
-### Calibrated decisions (`ctx.decide`)
-
-`ctx.decide` shares the same batch (`decide({ name?, input?, context?, questions, model?, cache?, timeout?, onUnavailable? })`) and shorthand (`.yesNo`, `.choose`, `.score`) API and answer shapes as [hosted jobs](/core-concepts/jobs/ctx-reference#ctxdecide), with rulebook-specific guardrails:
-
-- **Allowed triggers:** `before` (`can()`), `on` (step, `$thread.*`, `$job.*`), and `after` rules. Disallowed in `hooks.beforeStore`. Note that calling `ctx.decide` inside a `before` rule adds decision-model latency to `can()` calls; short-circuit trivial cases with deterministic guards, use `cache`, and pick `onUnavailable` (`"error"` fails closed as `unavailable`; `"uncertain"` lets your rule decide) accordingly.
-- **Per-rule budget:** At most 4 `decide` calls per rule evaluation (`MaxRuleDecisions = 4`, up to 64 keyed questions per batch). Per-call timeout defaults to `3s` and is capped at `10s`; the Engine pauses the 50 ms per-rule JS evaluation timer while a host `ctx.decide` call is in flight.
-- **Context input:** Pass `[connectors.doc(...), step, thread]` or `{ step?, thread?, parent?, rulebooks?, repos?, docs?, knowledge? }` (`parent: true` lazily resolves the linked parent thread with private keys scrubbed, within the shared 24 KiB budget). Private step keys are automatically stripped before sending step context to the decision model. Pass `cache: true` (`5m` default) or a duration string up to `24h` to cache across evaluations.
-- **Unavailability policy:** `onUnavailable` accepts `"error"` (default, records a rule evaluation error) or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true` so your rule can handle degradation explicitly).
-- **Immutable audit & 0ms backtest replay:** Every live rule decision is stored in `thread_rule_decisions` with its `questionHash`, `inputHash`, source revisions, and calibrated probabilities. Replaying historical threads with `backtest_rulebook_draft` or `threadify rule test` replays matching decisions at **0ms** with zero model calls—and automatically recalibrates answers if you adjust only thresholds or margins (such as changing `threshold: 0.85` to `0.70`). For new or rewritten prompts with no recorded evidence, pass `mockDecisions` or `redecide: true` (capped at 25 live calls per backtest); otherwise unrecorded calls report `missingEvidence: ["rule_decision"]`.
-
-```ts
-import { rulebook, buildRule } from "@threadify/rules";
-
-export default rulebook("refunds", [
-  // Fast deterministic `before` check reading cached JSON limits (zero live HTTP)
-  buildRule("Enforce configured refund cap", {
-    before: "issue_refund",
-    severity: "critical",
-    check({ step, connectors, deny }) {
-      const limits = connectors.repo("acme/payments", {
-        branch: "main",
-        paths: ["config/refund-limits.json"],
-      });
-      if (!step || !limits.available()) return;
-      const { maxAutoRefundUsd } = limits.json<{ maxAutoRefundUsd: number }>();
-      const amount = Number(step.context.amount ?? 0);
-      if (amount > maxAutoRefundUsd) {
-        deny(`Refund of $${amount} exceeds auto-approval cap ($${maxAutoRefundUsd})`);
-      }
-    },
-  }),
-
-  // Calibrated `on` check evaluating unstructured refund justification against a cached Notion policy doc
-  buildRule("Refund justification matches policy", {
-    on: "issue_refund",
-    severity: "major",
-    check({ step, thread, connectors, decide, violate, triggerJob }) {
-      if (!step) return;
-      const policy = connectors.doc("notion:space-ops:refund-policy");
-      const verdict = decide.yesNo(
-        "Does the stated refund reason satisfy the eligibility rules in the Ops Refund Policy?",
-        {
-          name: "refund_policy_check",
-          input: { amount: step.context.amount, reason: step.context.reason },
-          context: [policy, thread],
-          threshold: 0.75,
-          uncertainBand: [0.4, 0.65],
-          cache: "1h",
-          onUnavailable: "uncertain",
-        },
-      );
-      if (verdict.uncertain) {
-        triggerJob("review_refund_exception", { threadId: thread.id, reason: String(step.context.reason ?? "") });
-      } else if (!verdict.yes) {
-        violate("Refund reason does not satisfy the refund policy", {
-          evidence: { p: verdict.p, model: verdict.$meta.model, reason: step.context.reason },
-        });
-      }
-    },
-  }),
-]);
-```
+- [Describe the process](/rulebooks/versions#process-summary-optionssummary) with `options.summary`.
+- [Scrub sensitive fields](/rulebooks/before-store) with `hooks.beforeStore`.
+- [Read entity metrics](/rulebooks/profiles) or [check a policy document](/rulebooks/decisions) from a rule.
 
 ## Sandbox constraints
 

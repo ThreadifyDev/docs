@@ -5,12 +5,16 @@ description: What your plan limits, and what happens when you reach a limit.
 
 Your license includes a plan enforced across all traffic your Engine receives.
 
+<Accordion title="How usage is counted" icon="table" defaultOpen>
+
 | Limit | What counts |
 | --- | --- |
 | Input bandwidth | Bytes sent to the Engine per UTC calendar month |
 | Output bandwidth | Bytes returned by the Engine per UTC calendar month |
 | Requests per second | Incoming HTTP and gRPC requests |
 | Entity profiles | Total [entity profiles](/entity-profiles/overview) allowed |
+
+</Accordion>
 
 Plans never charge per thread or token and do not cap thread count. Threads are kept until you delete them, unless an admin sets **Thread retention** under **Settings → Engine & AI**. That setting deletes ended threads older than the number of days you choose (`0` keeps them), starting with threads already past the limit. Active threads are never deleted by it.
 

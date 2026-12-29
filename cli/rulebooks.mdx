@@ -1,0 +1,37 @@
+---
+title: "threadify rule"
+description: "Create, test, share and publish rulebooks from the CLI."
+---
+
+Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild` (no Node.js required) and auto-installs `.threadify/rules.d.ts`.
+
+<Accordion title="Rulebook command flags" icon="table" defaultOpen>
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify rule init <name>` | `--dir threadify/rulebooks`, `--json` | Scaffolds `<name>.rulebook.ts` locally (offline; never overwrites). |
+| `threadify rule setup` | `--dir .`, `--json` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, `.threadify/types/rulebook-profiles.d.ts`, and `tsconfig.json`. |
+| `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
+| `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
+| `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--until ISO`, `--against N`, `--limit 100`, `--min-threads N`, `--strict`, `--mock-decisions FILE\|JSON`, `--redecide`, `--fail-on` (repeatable: `new-violations>0`, `incomplete>0`, `errored>0`, `deprecated-imports`), `--json` | Backtests rulebook against historical threads (optionally against version `N`) with chronological replay, 0ms replay of recorded `ctx.decide` decisions (or simulated/live redecide), minimum-thread and `--strict` checks (`minThreads >= 1`, fails on `errored > 0`, `incomplete > 0`, or unsupported triggers), and deprecated-import warnings. |
+| `threadify rule sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes` (`--y`), `--force`, `--fail-on deprecated-imports`, `--json` | Uploads changed `.rulebook.ts` file(s) in dependency order (`draft` unless `--publish`) and automatically captures Git `provenance.code` (`provider`, `repo`, `path`, `commitSha`) when run inside a Git repo. |
+| `threadify rule summary <name>` | `--summary TEXT`, `--source TEXT`, `--file PATH`, `--stdin`, `--remove`, `--version N`, `--json` | Views, sets, or clears the rulebook's lightweight `processSummary` without bumping the rulebook version. |
+| `threadify rule share <name>` | `--private`, `--teams <slug,...>`, `--engine` (admin-only), `--yes`, `--json` | Sets rulebook sharing for imports and cross-team mid-flight attachment; previews active importers before narrowing/unsharing. |
+| `threadify rule deprecate <name>` | `--message TEXT`, `--date YYYY-MM-DD`, `--remove`, `--json` | Marks or clears a notice-only deprecation on a rulebook. |
+| `threadify rule delete <name>` | `--version N`, `--yes`, `--json` | Deletes a rulebook or version; refused with active importers list while imported. |
+
+</Accordion>
+
+```sh title="Test and publish one rulebook in CI" icon="terminal"
+set -e
+# Typical CI pipeline (needs a key that can update rulebooks, such as a `ci_deployer` service account)
+printf '%s' "$THREADIFY_API_KEY" | threadify login --url "$THREADIFY_API_URL" --api-key-stdin
+threadify rule test ./threadify/rulebooks/production-changes.rulebook.ts --since 7d --fail-on 'new-violations>0'
+threadify rule sync ./threadify/rulebooks/production-changes.rulebook.ts --publish --yes
+```
+
+<Note>
+  For read/delete operations on stored rulebooks by ID, use `threadify rulebooks list [--search] [--limit] [--offset]`, `rulebooks get --id ID [--version N]`, `rulebooks versions --id ID`, and `rulebooks delete --id ID --yes`.
+</Note>
+
+[CLI login and global flags](/cli#authenticate)

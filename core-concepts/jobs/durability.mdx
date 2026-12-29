@@ -5,7 +5,7 @@ description: Exact guarantees, retries, timeouts and responsibilities for trigge
 
 The Engine manages retries and timeouts for [trigger-only SDK steps](/core-concepts/jobs/triggered-steps) and [hosted jobs](/core-concepts/hosted-jobs). A successful SDK callback automatically saves its own checkpoint. In a hosted job, use `ctx.step` for each side effect.
 
-Regular steps aren't covered: your code runs them and reports them once, so retrying is up to your code (with an [idempotency key](/core-concepts/tracking-workflows#idempotency) per attempt). See [how the three kinds differ](/core-concepts/jobs/overview#how-they-differ).
+Regular steps aren't covered: your code runs them and reports them once, so retrying is up to your code (with an [idempotency key](/core-concepts/retries#idempotency) per attempt). See [how the three kinds differ](/core-concepts/jobs/overview#how-they-differ).
 
 ## Guaranteed by Threadify
 
@@ -23,7 +23,7 @@ Regular steps aren't covered: your code runs them and reports them once, so retr
 
 ## Timeouts, retries, and non-retryable errors
 
-```ts
+```ts title="Stop retries after a permanent failure" icon="code"
 import { triggeredStep } from "@threadify/sdk";
 
 export const rollbackDeploy = triggeredStep<{ release: string }>("rollback_deploy", {
@@ -54,7 +54,7 @@ If a worker disconnects after a side effect finishes but before Threadify saves 
 
 Use an upsert or unique constraint keyed on the business entity, so a repeated write returns the existing row instead of creating a duplicate:
 
-```ts
+```ts title="Make a database write safe to retry" icon="code"
 const workspace = await ctx.step("workspace_provisioned", async () => {
   return db.queryOne(
     `INSERT INTO workspaces (workspace_id, region, status)
@@ -70,7 +70,7 @@ const workspace = await ctx.step("workspace_provisioned", async () => {
 
 Pass a deterministic `Idempotency-Key` header derived from the run or business ID:
 
-```ts
+```ts title="Reuse an API idempotency key" icon="code"
 const invite = await ctx.step("admin_invited", async () => {
   const res = await fetch("https://identity.internal/v1/invites", {
     method: "POST",

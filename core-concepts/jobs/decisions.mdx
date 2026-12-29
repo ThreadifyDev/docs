@@ -1,0 +1,90 @@
+---
+title: "Hosted jobs · ctx.decide"
+description: "Ask structured questions, read confidence scores and handle unavailable decisions in @threadify/jobs."
+---
+
+Call `await ctx.decide(...)` directly inside `run(ctx)`. The Engine saves the result as a checkpoint. For synchronous rulebook checks see [Policy decisions in rules](/rulebooks/decisions).
+
+Use [connector handles](/core-concepts/jobs/connectors) to supply source material. To escalate uncertain results to an agent, see [decision examples](/core-concepts/jobs/decision-examples).
+
+`ctx.decide` runs fast, calibrated structured judgments against the [AI gateway](/engine/ai-gateway#decision-model-routing-ctxdecide) (native `POST /v1/decisions`) and checkpoints each call in `job_run_steps` (default step name `"decide"`, `"decide_2"`, ...):
+
+```ts title="Ask a batch or a single question" icon="code"
+const billingRepo = ctx.connectors.repo("acme/payments", { branch: "main", paths: ["src/billing/refund.ts"] });
+const policyDoc = ctx.connectors.doc("notion:space-ops", { pageIds: ["page-refunds"] });
+const customerProfile = ctx.profile("customers", { range: "30d" });
+
+// Batch call (1–64 keyed questions in one request)
+const triage = await ctx.decide({
+  name: "triage_refund",
+  input: { amount: ctx.input.amount, reason: ctx.input.reason },
+  context: [billingRepo, policyDoc, customerProfile, ctx.thread],
+  cache: "1h",
+  onUnavailable: "uncertain",
+  questions: {
+    needsAudit: { kind: "yes_no", prompt: "Does this refund deviate from policy?", threshold: 0.7, uncertainBand: [0.35, 0.65] },
+    route: {
+      kind: "choice",
+      prompt: "Select handling route",
+      choices: [
+        "auto_approve",
+        { key: "manual_review", label: "Manual review", description: "Needs ops sign-off" },
+        { key: "escalate", description: "Potential fraud or policy break" },
+      ],
+      minConfidence: 0.6,
+      minMargin: 0.15,
+    },
+    risk: { kind: "score", prompt: "Risk score 1-5", min: 1, max: 5, step: 1, anchors: { "1": "low", "5": "critical" }, maxStdDev: 1.0 },
+  },
+});
+
+// Single-question shorthands
+const ok = await ctx.decide.yesNo("Is the refund reason eligible?", { input: ctx.input, context: [policyDoc], threshold: 0.75 });
+const tier = await ctx.decide.choose("Pick support tier", ["standard", "priority", "vip"], { input: ctx.input });
+const urgency = await ctx.decide.score("Rate urgency 1-5", { input: ctx.input, min: 1, max: 5, step: 1 });
+```
+
+## Question and answer shapes
+
+<Accordion title="Decision types and return values" icon="table" defaultOpen>
+
+| Form / Kind | Question options | Return shape |
+| --- | --- | --- |
+| `yes_no` / `ctx.decide.yesNo(prompt, opts?)` | `threshold?` (default `0.5`, `[0, 1]`), `uncertainBand?` (default `[0.4, 0.6]` inclusive, in `[0, 1]`) | `{ kind: "yes_no", yes: boolean, p: number, uncertain: boolean }` |
+| `choice` / `ctx.decide.choose(prompt, choices, opts?)` | `choices`: >=2 strings or `{ key, label?, description? }`, `minConfidence?` / `threshold?` (default `0.5`), `minMargin?` (default `0.15`) | `{ kind: "choice", value: K, confidence: number, probs: Record<K, number>, margin: number, uncertain: boolean }` |
+| `score` / `ctx.decide.score(prompt, opts)` | `min`, `max`, `step?` (quantizes `value`, leaves `expected` unquantized), `anchors?` (`Record<string, string>`), `maxStdDev?` (default `0.25 * (max - min)`) | `{ kind: "score", value: number, expected: number, stdDev: number, distribution: Record<string, number>, uncertain: boolean }` |
+
+</Accordion>
+
+Every batch result (`{ [key]: answer, $meta }`) and shorthand result (`answer & { $meta }`) includes `$meta`:
+
+```ts title="Inspect the decision metadata type" icon="code"
+type DecisionMeta = {
+  model: string;
+  cached: boolean;
+  unavailable: boolean;
+  questionHash: string;
+  inputHash: string;
+  durationMs: number;
+};
+```
+
+## Common options
+
+<Accordion title="Decision call options" icon="table" defaultOpen>
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | Optional checkpoint step name in `job_run_steps` (defaults to `"decide"`, `"decide_2"`, ...). |
+| `input` | `Json` | Structured JSON evidence passed to the decision model. |
+| `context` | `readonly (JobContextHandle \| ThreadSnapshot)[] \| DecisionContextObject` | Pass handles directly (`[repo, doc, rulebook, profile, ctx.thread]`) or an object `{ thread?: boolean \| { steps?: "all" \| number \| string[], includeDenials?, includeRefs? }, parent?, rulebooks?: boolean \| (string \| JobRulebookHandle)[], repos?, docs?, profiles?, knowledge? }`. |
+| `model` | `string` | Optional decision model override (defaults to `ai.gateway.decision_model`, or Registry's managed `threadify-decision` under `threadify_license`; custom gateways require `ai.gateway.decision_model` or a per-call `model` override with no fallback to `ai.gateway.model`). |
+| `cache` | `boolean \| string \| number` | Cross-run TTL cache on identical `(model, questions, input, context)`. Pass `true` for the default `5m` TTL, or a duration string (e.g. `"1h"`) / positive milliseconds (capped at `24h`); omitting `cache` or passing `false` / `0` disables cross-run caching. Same-run retries always replay from `job_run_steps`. |
+| `timeout` | `string \| number` | Per-call timeout duration string (e.g. `"15s"`) or milliseconds (default `"10s"`, capped at `"30s"`). |
+| `onUnavailable` | `"retry" \| "fail" \| "uncertain"` | Behavior when AI decisions are disabled or unreachable: `"retry"` (default, retries the job), `"fail"` (non-retryable error), or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true`). |
+
+</Accordion>
+
+In dry runs (`threadify job test --mock-decisions`, `test_job_draft`, or `POST /v1/jobs/test`), pass `mockDecisions` keyed by call `name`, step name, `"decide"`, or question key, and inspect `decisionCalls` and `resolvedSources`.
+
+- **Checkpointing, caching, and resilience:** Every `ctx.decide` call is automatically checkpointed in `job_run_steps` (so job retries replay without calling the gateway again). Pass a TTL duration such as `cache: "1h"` (up to 24 hours; `false` disables) to reuse identical `(model, questions, input, context)` answers across runs. Set `onUnavailable` to `"retry"` (default), `"fail"`, or `"uncertain"` (returns calibrated uncertain answers with `$meta.unavailable === true` so your job can escalate or fall back cleanly).

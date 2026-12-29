@@ -1,0 +1,62 @@
+---
+title: "Restrict steps and enforce order"
+description: "Use steps.allow, steps.ignore and ctx.next to control which steps can enter a thread."
+---
+
+Use `steps` for the set of names allowed throughout a run. Use `ctx.next` when the expected step depends on what just happened. For an external action, [call `can` first](/core-concepts/execution-waits).
+
+## Step scope and enums
+
+Import the frozen `threadify` enum namespace from `"@threadify/rules"` for rulebook step scoping and `ctx.next(...)` modes. Raw strings (such as `"declared"`, `"deny"`, or `"strict"`) are rejected at compile/evaluation time to prevent typos.
+
+<Accordion title="Step restrictions and ordering modes" icon="table" defaultOpen>
+
+| Enum constant | Used in | Meaning |
+| --- | --- | --- |
+| `threadify.ALL` | `steps.allow` | Allow any step name on the thread (default when `steps.allow` is omitted). |
+| `threadify.DECLARED` | `steps.allow` | Auto-derive allowed patterns from all `on`, `before`, and `after.step` triggers across this rulebook and its `imports` (bare `"*"` catch-all triggers are excluded so a `before: "*"` guard does not widen the allowlist). |
+| `threadify.DENY` | `steps.onUnknown` | Reject steps outside `steps.allow` (default when `allow` is restricted): `can()` denies with rule `"$steps.allow"`, direct step recording returns `code: "step_not_allowed"`, and both record a coalesced denial. |
+| `threadify.IGNORE` | `steps.onUnknown` | Drop steps outside `steps.allow` at ingest (returns `code: "step_omitted"`) and increment the thread's capped `omittedSteps` counter map instead of writing step rows. |
+| `threadify.GUIDED` | `ctx.next(..., { mode })` | Advisory next-step guidance (default): surfaces on `thread.nextSteps`, `can()` responses, and GraphQL without blocking other steps. |
+| `threadify.STRICT` | `ctx.next(..., { mode })` | Enforced next step: the very next non-ignored step in the thread **must** match one of the declared `next(...)` patterns (`can()` denies with `"$next.strict"`, direct recording returns `code: "unexpected_next_step"`, and both record a coalesced denial). |
+
+</Accordion>
+
+- **`steps.ignore`** (`readonly string[]`): Evaluated first. Matching steps are always dropped at ingest and counted in `omittedSteps` (capped at 32 distinct step names, with overflow rolled into `"_other"`), avoiding ledger bloat from noisy agent or OpenTelemetry spans.
+- **Denied attempts (`thread.denials`):** Every denied `can()` call (and rejected disallowed/out-of-order step) is stored separately from `thread.steps` with consecutive identical `(step, rule, actor)` attempts coalesced (`count`, `firstAt`, `lastAt`), and exposed in GraphQL via `Thread.denials`, `Thread.omittedSteps`, and `Thread.nextSteps`.
+
+## Example deletion workflow
+
+After `deletion_requested`, require `identity_verified` as the next step. A service must also [ask permission](/core-concepts/execution-waits) before it deletes data, so the rule can check the reported verification method.
+
+```ts title="Require verification before deletion" icon="code"
+import { rulebook, buildRule, threadify } from "@threadify/rules";
+
+export default rulebook("data_deletion", [
+  buildRule("Verify identity next", {
+    on: "deletion_requested",
+    check({ next }) {
+      next("identity_verified", { mode: threadify.STRICT });
+    },
+  }),
+  buildRule("Require a verified identity", {
+    before: "deleted_from_*",
+    check({ thread, deny }) {
+      const method = thread.step("identity_verified")?.context.method;
+      if (!thread.succeeded("identity_verified") ||
+          (method !== "id_document" && method !== "account_login")) {
+        deny("Verify identity before deleting data");
+      }
+    },
+  }),
+], {
+  steps: {
+    allow: ["deletion_requested", "identity_verified", "deleted_from_*"],
+    ignore: ["debug.*"],
+  },
+});
+```
+
+Immediately after the request, `can("deleted_from_crm")` should fail with `$next.strict`. After a successful `identity_verified` step using `account_login`, the same check should pass. A `debug.*` step is ignored throughout.
+
+This example lists `identity_verified` explicitly. With `threadify.DECLARED`, simply reading a step in `check` or naming it in `next` would leave it outside the allowed triggers.

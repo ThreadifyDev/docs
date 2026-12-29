@@ -1,0 +1,28 @@
+/* Keep the original named tabs if the selector hasn't loaded. */
+.example-picker + [role="tablist"] {
+  display: none;
+}
+
+.example-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0.25rem 0.875rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.example-picker select {
+  appearance: auto;
+  cursor: pointer;
+  max-width: min(54vw, 28rem);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0.25rem 0;
+  border: 0;
+}
+
+.dark .example-picker select {
+  color-scheme: dark;
+}

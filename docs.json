@@ -26,58 +26,90 @@
         "pages": [
           "introduction",
           "quickstart",
-          "self-hosting",
-          "authentication"
+          "authentication",
+          "agent-setup"
         ]
       },
       {
-        "group": "Capture",
+        "group": "Threads and steps",
         "pages": [
+          "core-concepts/connection",
           "core-concepts/threads",
           "core-concepts/tracking-workflows",
+          "core-concepts/retries",
+          "core-concepts/data-retrieval/getting-threads",
           "core-concepts/ending-threads",
           "core-concepts/data-retrieval/thread-chains",
-          "core-concepts/thread-collaboration/inviting-parties",
+          "core-concepts/thread-collaboration/inviting-parties"
+        ]
+      },
+      {
+        "group": "Rulebooks",
+        "pages": [
+          "core-concepts/creating-rulebooks",
+          "core-concepts/attach-rulebooks",
+          "core-concepts/execution-waits",
+          "core-concepts/wait-for",
+          "rulebooks/violations",
+          "rulebooks/testing",
+          "rulebooks/versions",
           {
-            "group": "Sources",
+            "group": "Rulebook reference",
             "pages": [
-              "opentelemetry",
-              "core-concepts/browser",
-              {
-                "group": "Connectors",
-                "pages": [
-                  "connectors",
-                  "connectors/webhooks"
-                ]
-              }
+              "core-concepts/rulebook-rules",
+              "rulebooks/context",
+              "rulebooks/step-scope",
+              "rulebooks/before-store",
+              "rulebooks/profiles",
+              "rulebooks/decisions",
+              "rulebooks/deployment"
             ]
           }
         ]
       },
       {
-        "group": "Rules",
+        "group": "Reacting through jobs",
         "pages": [
-          "core-concepts/creating-rulebooks",
-          "core-concepts/rulebook-rules",
-          "core-concepts/execution-waits"
+          "core-concepts/jobs/overview",
+          "core-concepts/hosted-jobs",
+          "core-concepts/jobs/triggered-steps",
+          "core-concepts/jobs/passing-context",
+          "core-concepts/jobs/instructions",
+          "connectors/webhooks",
+          "core-concepts/jobs/event-examples",
+          "core-concepts/notifications/subscribing",
+          {
+            "group": "Agent jobs",
+            "pages": [
+              "core-concepts/jobs/agent",
+              "core-concepts/jobs/decision-examples",
+              "approvals"
+            ]
+          },
+          {
+            "group": "Job reference",
+            "pages": [
+              "core-concepts/jobs/ctx-reference",
+              "core-concepts/jobs/thread-methods",
+              "core-concepts/jobs/connectors",
+              "core-concepts/jobs/decisions",
+              "core-concepts/jobs/agent-reference",
+              "core-concepts/jobs/durability",
+              "core-concepts/jobs/limits"
+            ]
+          },
+          "core-concepts/jobs/troubleshooting"
         ]
       },
       {
-        "group": "Act",
+        "group": "Data sources",
         "pages": [
-          {
-            "group": "Triggered steps and jobs",
-            "pages": [
-              "core-concepts/jobs/overview",
-              "core-concepts/jobs/triggered-steps",
-              "core-concepts/hosted-jobs",
-              "core-concepts/jobs/ctx-reference",
-              "core-concepts/jobs/durability",
-              "core-concepts/jobs/limits",
-              "core-concepts/jobs/troubleshooting"
-            ]
-          },
-          "core-concepts/notifications/subscribing"
+          "connectors",
+          "core-concepts/browser",
+          "opentelemetry",
+          "otel/configuration",
+          "connectors/fused",
+          "connectors/nango"
         ]
       },
       {
@@ -90,22 +122,36 @@
         ]
       },
       {
-        "group": "Read and integrate",
+        "group": "API and CLI",
         "pages": [
-          "core-concepts/data-retrieval/getting-threads",
-          "core-concepts/mcp-integration",
           "api-reference/overview",
-          "cli"
+          "api-reference/jobs",
+          "core-concepts/mcp-integration",
+          "api-reference/mcp-tools",
+          {
+            "group": "CLI",
+            "pages": [
+              "cli",
+              "cli/rulebooks",
+              "cli/jobs",
+              "cli/threads",
+              "cli/profiles",
+              "cli/agent",
+              "cli/workspace"
+            ]
+          }
         ]
       },
       {
-        "group": "Operate",
+        "group": "Administration",
         "pages": [
+          "self-hosting",
+          "engine/configuration",
+          "personal-ai-gateway",
+          "engine/ai-gateway",
           "things-to-know/access-levels",
           "things-to-know/hash-chain",
           "things-to-know/compliance",
-          "personal-ai-gateway",
-          "approvals",
           "plans-and-limits",
           "troubleshooting"
         ]
@@ -156,7 +202,7 @@
     },
     {
       "source": "/core-concepts/connecting",
-      "destination": "/core-concepts/threads#connect-to-your-engine"
+      "destination": "/core-concepts/connection#connect-to-your-engine"
     },
     {
       "source": "/core-concepts/notifications",
@@ -164,7 +210,7 @@
     },
     {
       "source": "/core-concepts/notifications/connecting",
-      "destination": "/core-concepts/threads#connect-to-your-engine"
+      "destination": "/core-concepts/connection#connect-to-your-engine"
     },
     {
       "source": "/core-concepts/references",
@@ -216,7 +262,7 @@
     },
     {
       "source": "/core-concepts/handling-failures",
-      "destination": "/core-concepts/tracking-workflows#failures-and-retries"
+      "destination": "/core-concepts/retries#failures-and-retries"
     },
     {
       "source": "/core-concepts/sub-steps",
@@ -224,7 +270,7 @@
     },
     {
       "source": "/core-concepts/idempotency",
-      "destination": "/core-concepts/tracking-workflows#idempotency"
+      "destination": "/core-concepts/retries#idempotency"
     },
     {
       "source": "/core-concepts/working-with-rulebooks",

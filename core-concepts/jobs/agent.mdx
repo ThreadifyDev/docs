@@ -1,0 +1,78 @@
+---
+title: "Run an agent job"
+description: "Ask an agent to compare recent checkouts with a rulebook and review the result."
+---
+
+Use `ctx.agent` inside a [hosted job](/core-concepts/hosted-jobs) when a question needs investigation. Start with one manual run so you can review the result before scheduling more.
+
+## Before you start
+
+[Enable the assistant](/personal-ai-gateway) with `--with-agent` or `THREADIFY_WITH_AGENT=true`. [Sign in with the CLI](/cli#authenticate) to a team with a published rulebook and recent threads.
+
+## Write an agent job (`ctx.agent`)
+
+Save this as `threadify/jobs/audit_checkout.job.ts`. Replace `checkout` with your rulebook name.
+
+```ts title="Check recent runs for recurring violations" icon="code"
+import { job } from "@threadify/jobs";
+
+export default job("audit_checkout", {
+  async run(ctx) {
+    const audit = await ctx.agent
+      .skill("process-audit")
+      .rulebooks("checkout")
+      .limits({ maxCostUsd: 0.50 })
+      .run("Find recurring violations in the last seven days. Cite the affected threads.");
+    return { summary: audit.summary };
+  },
+});
+```
+
+The Engine saves the agent’s response as a checkpoint. [Write instructions](/core-concepts/jobs/instructions) to specify what the summary should include. [Pass context](/core-concepts/jobs/passing-context) to add a repository or policy document.
+
+## Test the job
+
+Review the rulebook name, prompt and cost limit in the file. Then simulate the job and check that the agent step succeeds.
+
+```sh title="Simulate the investigation" icon="terminal"
+threadify job test threadify/jobs/audit_checkout.job.ts
+```
+
+## Publish and check a run
+
+The live run uses your configured AI gateway and can incur model costs.
+
+```sh title="Publish and run the investigation" icon="terminal"
+threadify job sync threadify/jobs/audit_checkout.job.ts --publish
+threadify job run audit_checkout
+```
+
+Open **Jobs → audit_checkout** and read `summary` in the run output. Compare any cited thread with its recorded violations. Only explicit proposals appear in [Approvals](/approvals).
+
+To repeat the investigation, [add a schedule](/core-concepts/hosted-jobs#schedules-pausing-and-system-jobs). For frequent events, [check whether an investigation is needed](/core-concepts/jobs/decision-examples) before calling the agent.
+
+## Safety budgets (`ctx.agent.limits`)
+
+<Accordion title="Agent budget defaults and ranges" icon="table" defaultOpen>
+
+| Field | Default | Allowed range | Description |
+| --- | --- | --- | --- |
+| `maxRuntime` | `"3m"` | `"10s"` – `"1h"` (or ms) | Maximum runtime per agent call. |
+| `maxTurns` | `12` | `1` – `50` | Maximum reasoning/tool turns per call. |
+| `maxCostUsd` | `0.50` | `> 0` – `50` | Maximum estimated model cost per call (USD; must be positive). |
+
+</Accordion>
+
+## System jobs
+
+Every team starts with three editable, pausable jobs tagged `["system"]` (on non-default teams, names are suffixed with `-<teamSlug>`, e.g. `check-knowledge-revisions-payments`):
+
+<Accordion title="Built-in job schedules and triggers" icon="table" defaultOpen>
+
+| Job name | Trigger | Purpose |
+| --- | --- | --- |
+| `investigate-inconsistent-steps` | Schedule (`0 10 * * 1` UTC) | Weekly `process-audit` cohort check for instrumentation or workflow drift. |
+| `investigate-failed-recovery` | Event (`job.recovery_exhausted`) | `thread-analysis` investigation when a recovery job exhausts retries. |
+| `check-knowledge-revisions` | Schedule (`*/15 * * * *` UTC) | Calls `await ctx.checkKnowledge()` to check connector revisions for saved process knowledge without calling the AI gateway. |
+
+</Accordion>

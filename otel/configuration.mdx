@@ -1,0 +1,119 @@
+---
+title: "Select spans in TOML"
+description: "Choose operations, set a service name and load one or more bridge configuration files."
+---
+
+Run `threadify-otel operations` to find a service and operation name. The bridge counts dropped spans and their attribute names locally so you can discover operations before forwarding them.
+
+## Capture one operation
+
+After [signing in and installing the bridge](/opentelemetry#install-quick-start), set the service and operation in `threadify-otel.toml`. Each row inherits the service name.
+
+```toml title="Capture workspace creation" icon="gear"
+service = "provisioning"
+
+[[rows]]
+operation = "POST /workspaces"
+ticked = true
+step_name = "workspace_provisioned"
+```
+
+Run `threadify-otel validate` in the same directory. Then [verify delivery](/opentelemetry#verify-delivery). Check your span attributes before forwarding them. Add `strip_attributes` above the first row to remove sensitive fields.
+
+## Additional settings
+
+This example strips sensitive attributes, groups spans by order and attaches a published rulebook. Quote dotted attribute names in `[refs]` so TOML treats each name as one key.
+
+```toml title="Filter and group provisioning spans" icon="gear"
+service = "provisioning"
+thread_key_attributes = ["order.id", "app.order_id"]
+thread_key_name = "order"
+strip_attributes = [
+  "http.request.header.authorization",
+  "http.request.header.cookie",
+  "user.email",
+  "db.statement",
+]
+exclude = ["GET /health*", "execute_tool payment_status", "regex:^internal\\."]
+
+[refs]
+"customer.id" = "customer_id"
+
+[[rows]]
+operation = "POST /workspaces"
+ticked = true
+step_name = "workspace_provisioned"
+thread_key_attribute = "workspace.id"
+rulebook = "customer-onboarding"
+
+[[rows]]
+operation = "execute_tool *"
+ticked = true
+step_name = "tool_call"
+rulebook = "customer-onboarding"
+```
+
+The bridge uses [CLI credentials](/opentelemetry#credentials) and the default `[listen]` addresses unless overridden. Set `grpc`, `http` or `admin` there to change `:4317`, `:4318` or `127.0.0.1:4319`. See [thread identity](/opentelemetry#thread-identity-and-completion) for `use_workflow_run_id` and `use_thread_key_header`.
+
+## Capture order
+
+The first match wins.
+
+1. An exact `[[rows]]` entry captures when `ticked = true` and drops when `ticked = false`.
+2. Top-level `exclude` and legacy `[advanced].exclude` drop matching spans.
+3. Rows with a trailing `*` or `regex:<expr>` match in file order.
+4. [Spans marked in code](/opentelemetry#mark-spans-in-code) are captured.
+5. Legacy `[advanced].include` captures matching operations.
+6. Other spans are dropped locally.
+
+Without `--config`, the bridge loads `threadify-otel.toml` and its includes. If that file is missing it loads `*.toml` in `threadify/otel/`. Use `--config` to select a different file or directory.
+
+## Per-service TOML files (multi-service bridges)
+
+Omit `service` from the root file and set `include = ["threadify/otel/*.toml"]`. Each included file names its service. Its filters, references and thread keys apply only to that service and merge with root defaults.
+
+```toml title="Configure one service per file" icon="gear"
+# threadify/otel/payments.toml
+service = "payments"
+thread_key_attributes = ["payment.order_id"]
+strip_attributes = ["card.last4"]
+exclude = ["GET /payments/health*"]
+
+[refs]
+"payment.id" = "payment_id"
+
+[[rows]]
+operation = "POST /refunds"
+ticked = true
+step_name = "issue_refund"
+thread_key_attribute = "order.id"
+rulebook = "refund_review"
+```
+
+Bridge-level fields (`[listen]`, `engine_url`, `api_key`, `use_workflow_run_id`, `use_thread_key_header`, `include`) belong only in the root `threadify-otel.toml`. Policy edits to `threadify-otel.toml` and included/folder TOML files hot-reload automatically within ~2 seconds of saving (sending `SIGHUP` also triggers an immediate reload) without dropping connections; restart only when changing `[listen]` ports or Engine credentials.
+
+Validate the file with `threadify-otel validate --config threadify-otel.toml`. Then [inspect discovered operations](/opentelemetry#verify-delivery).
+
+## Span attributes
+
+`threadify-otel` reads these resource or span attributes; all remaining attributes (after `strip_attributes`) are forwarded as step context, with `threadify.context.*` taking precedence:
+
+<Accordion title="Threadify span attribute names" icon="table" defaultOpen>
+
+| Attribute | Purpose |
+| --- | --- |
+| `threadify.thread_token` | Signed invitation token to join another team's or partner's thread (marks spans on span or resource) |
+| `threadify.thread_id` | Existing thread ID within your own team (cross-team requires `thread_token`; marks spans on span or resource) |
+| `threadify.thread_key` | Caller-defined run key (max `1024` bytes, team-scoped; marks spans on span or resource) |
+| `threadify.rulebook` | Rulebook to enforce (`name` or `name:version`) on thread start |
+| `threadify.step_name` | Step name for the span; on the span itself it also marks the span so it is captured without a `[[rows]]` rule |
+| `threadify.label` | Human-readable thread label (defaults to root span name) |
+| `threadify.role` | Label for the party reporting the step |
+| `threadify.service` | Service name override (falls back to `service.name`, then scope name) |
+| `threadify.tags` | String or string array of thread tags |
+| `threadify.ref.<key>` | Attaches an entity reference (e.g. `threadify.ref.customer_id`) |
+| `threadify.context.<key>` | Sets explicit step context (e.g. `threadify.context.region`) |
+| `threadify.invocation_id` | Links the span to a [`can` reservation](/core-concepts/execution-waits) |
+| `threadify.run.complete` | Set to `true` on the final span to complete a multi-trace keyed run |
+
+</Accordion>

@@ -1,0 +1,101 @@
+---
+title: "Retry a step safely"
+description: "Report a failure and distinguish a new attempt from a duplicate report."
+---
+
+Your service controls retries for [regular steps](/core-concepts/tracking-workflows) on the active `thread`. When a report is lost, retry the report with the original key. When the actual operation runs again, treat it as a new attempt.
+
+## Failures and retries
+
+Use a business failure when the operation returns normally with an unsuccessful result. Unexpected errors propagate automatically.
+
+<CodeGroup dropdown>
+
+```javascript title="Report a business failure"
+const available = await thread.step('region_checked', async ctx => {
+  const ok = await provisioner.isAvailable('eu');
+  if (!ok) ctx.failed('Region unavailable');
+  return ok;
+});
+```
+
+```go title="Report a business failure"
+if err := thread.Step("region_checked").Run(ctx, func(step *threadify.StepContext) error {
+    ok, err := provisioner.IsAvailable(step, "eu")
+    if err == nil && !ok {
+        step.Failed("Region unavailable")
+    }
+    return err
+}); err != nil {
+    return err
+}
+```
+
+```python title="Report a business failure"
+async with thread.step("region_checked") as ctx:
+    available = await provisioner.is_available("eu")
+    if not available:
+        ctx.failed("Region unavailable")
+```
+
+</CodeGroup>
+
+- **A failed step isn't automatically a violation.** Rules decide what counts as wrong. See [Recording is not the same as passing](/core-concepts/tracking-workflows#recording-is-not-the-same-as-passing).
+- **Retrying with [`can`](/core-concepts/execution-waits):** Each reservation covers one attempt. Call `can` again before retrying (and record a new approval first if your `before` rules require one).
+- **Retrying without `can`:** Give each attempt its own [idempotency key](#idempotency), such as `provision:acme:attempt-2`, so retries aren't dropped as duplicates.
+- For automatic retries, register a [trigger-only step](/core-concepts/jobs/triggered-steps) on your service’s shared connection at startup. A rule queues it with `ctx.triggerStep(name, input)`. The Engine records the named step on success and tracks attempts in **Jobs**.
+
+## Idempotency
+
+Every step report carries an idempotency key. If the key already exists on the thread, Threadify keeps the first report and treats repeats as duplicates. By default, the key is derived from the step name and context.
+
+Set the key yourself, ideally to an ID from the system that did the work, when distinct operations share the same name and context, or when a retry may carry different context:
+
+<CodeGroup dropdown>
+
+```javascript title="Set an idempotency key"
+await thread.step('workspace_provisioned', async ctx => {
+  const job = await provisioner.start('acme');
+  ctx.idempotencyKey(job.id);
+  ctx.addContext({ region: 'eu' });
+});
+```
+
+```go title="Set an idempotency key"
+if err := thread.Step("workspace_provisioned").Run(ctx, func(step *threadify.StepContext) error {
+    job, err := provisioner.Start(step, "acme")
+    if err != nil {
+        return err
+    }
+    step.IdempotencyKey(job.ID)
+    step.AddContext(map[string]any{"region": "eu"})
+    return nil
+}); err != nil {
+    return err
+}
+```
+
+```python title="Set an idempotency key"
+async with thread.step("workspace_provisioned") as ctx:
+    job = await provisioner.start("acme")
+    ctx.idempotency_key(job.id)
+    ctx.add_context({"region": "eu"})
+```
+
+</CodeGroup>
+
+<Accordion title="Idempotency methods by language" icon="table" defaultOpen>
+
+| Operation | JavaScript | Go | Python |
+| --- | --- | --- | --- |
+| Set explicit key | `ctx.idempotencyKey(key)` | `step.IdempotencyKey(key)` | `ctx.idempotency_key(key)` |
+| Check duplicate report without a verdict wait | `ctx.result.duplicate` | `threadify.IsDuplicateError(err)` | `ctx.result.duplicate` |
+
+</Accordion>
+
+<Warning>
+Never reuse an explicit key for a different operation: the second report will be dropped as a duplicate.
+</Warning>
+
+- **Reservations:** Steps reported after [`can`](/core-concepts/execution-waits) bind to their reservation, so each permitted attempt records separately even with identical name and context.
+- **External side effects:** Threadify prevents duplicate step records, not duplicate actions in other systems. Still pass your provider's idempotency key when you call it.

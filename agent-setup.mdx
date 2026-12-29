@@ -1,0 +1,72 @@
+---
+title: "Set up with a coding agent"
+description: "Instrument one workflow in your repository and review a draft rulebook before publishing."
+---
+
+Choose the [Threadify agent](#set-up-with-the-threadify-agent) or [your own coding agent](#bring-your-own-agent). Both paths use a running [Engine](/self-hosting) and the [CLI](/cli). Find the address under **Settings → Engine & AI → Engine URL, MCP & Skills**.
+
+To investigate existing runs from an assistant, [connect over MCP](/core-concepts/mcp-integration).
+
+## Set up with the Threadify agent
+
+Your Engine needs [the agent turned on](/personal-ai-gateway). It uses prepaid [AI credits](/plans-and-limits), or your own AI gateway.
+
+### 1. Install the CLI and sign in
+
+[Install the CLI](/cli#install) and [sign in](/cli#authenticate). Check that `threadify whoami` shows the team where you want to record your first run.
+
+### 2. Point it at your repo
+
+Run this from the repository root.
+
+```sh title="Instrument one workflow" icon="terminal"
+threadify agent "Help me instrument my first workflow"
+```
+
+With Git installed, [review each proposed patch](/cli/agent#review-changes) before pressing `y` to apply it. The interactive session also asks before it runs a command.
+
+### 3. Ask for a rule
+
+In the same session, say what can go wrong, in plain words:
+
+```text title="Ask for a login rule" icon="comment"
+A workspace can be ready while the customer still can't log in. Draft a rulebook that catches it.
+```
+
+Review the rulebook in your repo. To upload just that draft, run `threadify rule sync` with its file path. Then [publish it and check your first run](#see-your-first-run).
+
+## Bring your own agent
+
+Already use Claude Code, Codex, Copilot or Cursor? Teach it Threadify with the CLI. You don't need Threadify AI credits.
+
+### 1. Install the skills
+
+[Install the CLI and sign in](#1-install-the-cli-and-sign-in), then run:
+
+```sh title="Install skills for your coding agent" icon="terminal"
+threadify skills install --agent all
+```
+
+To install them for one agent, replace `all` with `claude`, `codex`, `copilot` or `cursor`.
+
+### 2. Ask it to set Threadify up
+
+Open your agent in your repo and ask:
+
+```text title="Ask your agent to record a workflow" icon="comment"
+Use the Threadify skills to record one workflow in this repo, then draft a rulebook for it.
+```
+
+Your agent can use the CLI with your sign-in and permissions. Review the generated file before publishing it.
+
+## See your first run
+
+Review the changes and publish the file your agent created. Replace the example path below with your file. If your code names an unpublished rulebook, the Engine rejects the steps.
+
+```sh title="Publish the reviewed file" icon="terminal"
+threadify rule sync ./threadify/rulebooks/customer-onboarding.rulebook.ts --publish
+```
+
+[Set the Engine URL and API key](/quickstart#connect-to-your-engine) in your app’s environment. Run the app and go through the workflow once.
+
+Open **Threads** in the dashboard to see each step. They can take a few seconds to appear.

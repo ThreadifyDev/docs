@@ -5,11 +5,15 @@ description: Teams, Engine roles, service account roles, and thread access level
 
 Three layers control visibility and permissions:
 
+<Accordion title="Where to configure access" icon="table" defaultOpen>
+
 | Layer | Controls | Where it's set |
 | --- | --- | --- |
 | [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → People & Teams → Members**, **Settings → Developer → Service Accounts**, **Settings → People & Teams → Teams** |
 | [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → People & Teams → Members** or **Settings → Developer → Service Accounts** |
 | [Thread access level](#thread-access-levels) | What a service can do on one thread and which notifications it gets | Thread creation, join, or [invitation token](/core-concepts/thread-collaboration/inviting-parties) |
+
+</Accordion>
 
 ## Teams
 
@@ -24,6 +28,8 @@ Every user and every service account belongs to **one team**.
 
 Assigned to human users in **Settings → People & Teams → Members**:
 
+<Accordion title="Dashboard roles and permissions" icon="table" defaultOpen>
+
 | Role | Scope | Capabilities |
 | --- | --- | --- |
 | `admin` | All teams | Full Engine management (members, teams, rulebooks, profiles, API keys, service accounts, settings, ending/deleting threads) plus `thread.read.raw` (audit-logged GraphQL `StepStateInfo.rawContext` decryption of `$tok:v1:` private fields; never delegable via OAuth or MCP); excludes billing |
@@ -33,9 +39,13 @@ Assigned to human users in **Settings → People & Teams → Members**:
 | `thread_cleaner` | Own team | Read threads and delete finished threads (`thread.delete`) |
 | `thread_manager` | Own team | End active threads and delete finished or running threads (`thread.end`, `thread.delete`, `thread.delete.running`) |
 
+</Accordion>
+
 ## API-level roles
 
 Assigned to service accounts in **Settings → Developer → Service Accounts** (always scoped to one team):
+
+<Accordion title="Service roles and permissions" icon="table" defaultOpen>
 
 | Role | Capabilities |
 | --- | --- |
@@ -46,9 +56,13 @@ Assigned to service accounts in **Settings → Developer → Service Accounts** 
 | `thread_cleaner` | Opt-in API role to read and delete finished threads |
 | `thread_manager` | Opt-in API role to end threads and delete finished or running threads |
 
+</Accordion>
+
 ## Thread access levels
 
 Assigned per thread at runtime:
+
+<Accordion title="Thread permissions and notifications" icon="table" defaultOpen>
 
 | Level | Capabilities | Notifications |
 | --- | --- | --- |
@@ -57,6 +71,8 @@ Assigned per thread at runtime:
 | `observer` | Read-only | Critical rule violations |
 | `external` | Read own data, write steps | Own step outcomes only |
 
+</Accordion>
+
 The creating service is `owner`. Services joining via an [invitation token](/core-concepts/thread-collaboration/inviting-parties#join-a-thread) receive the token's access level (and add their team to the thread); same-team services joining by ID receive `participant`.
 
-The `role` you pass when creating or joining a thread (such as `implementation_partner`) is a label for that party. It doesn't grant or restrict anything: the access level does. To limit who may report a step, check `step.service` or `step.actor` in a [rule](/core-concepts/rulebook-rules#thread-and-step-api). See [Authentication](/authentication) to manage users and keys.
+The `role` you pass when creating or joining a thread (such as `implementation_partner`) is a label for that party. It doesn't grant or restrict anything: the access level does. To limit who may report a step, check `step.service` or `step.actor` in a [rule](/rulebooks/context#thread-and-step-api). See [Authentication](/authentication) to manage users and keys.

@@ -1,0 +1,40 @@
+---
+title: "Workspace commands"
+description: "Manage credentials and Engine settings, run GraphQL and install skills."
+---
+
+Use these commands to manage the Engine selected by [CLI login](/cli#authenticate). Check `threadify whoami` before changing a workspace.
+
+## API Keys (`threadify api-keys`)
+
+<Accordion title="API key command flags" icon="table" defaultOpen>
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify api-keys list` | `--json` | Lists accessible API keys. |
+| `threadify api-keys roles` | `--json` | Lists available roles for API key creation. |
+| `threadify api-keys create [name]` | `--name NAME`, `--ttl TTL \| --expires-in DAYS \| --expires-at DATE`, `--service-account ID_OR_NAME \| --new-service-account`, `--role ROLE`, `--team <slug>`, `--json` | Creates a personal or service-account API key. |
+| `threadify api-keys revoke <id>` | `--yes`, `--json` | Revokes an API key by ID. |
+
+</Accordion>
+
+## Workspace, Ingestion, AI, GraphQL & Skills
+
+<Accordion title="Workspace commands and options" icon="table" defaultOpen>
+
+| Command | Flags | Purpose |
+| --- | --- | --- |
+| `threadify teams list` | `--include-deleted`, `--json` | Lists team IDs, slugs, and status for `--team` flags. |
+| `threadify otel install` | `--version`, `--bin-dir` | Downloads and verifies the standalone `threadify-otel` binary. Configure and run it with `threadify-otel` itself (see [OpenTelemetry](/opentelemetry)). |
+| `threadify ai status` | `--json` | Shows Engine AI gateway configuration status. |
+| `threadify ai set` | `--enabled`, `--base-url`, `--model`, `--decision-model ID \| --clear-decision-model`, `--api-key KEY`, `--api-key-stdin`, `--clear-api-key`, `--ca-file`, `--clear-ca`, `--cert-file`, `--key-file`, `--clear-client-tls`, `--json` | Configures the Engine's AI assistant provider (persisted in PostgreSQL and applied live). |
+| `threadify ai test` | `--base-url`, `--model`, `--decision-model ID`, `--api-key KEY`, `--api-key-stdin`, `--ca-file`, `--cert-file`, `--key-file`, `--json` | Tests connectivity to the AI provider (`/models` and `/chat/completions`). |
+| `threadify ai reset` | `--json` | Clears saved Engine AI gateway overrides and falls back to `config.yaml` / env defaults. |
+| `threadify graphql` | `--file query.graphql`, `--variables JSON` | Runs an arbitrary GraphQL query/mutation. |
+| `threadify skills install` | `--agent claude\|codex\|copilot\|cursor\|all`, `--project`, `--user`, `--force` | Installs bundled coding-agent skills (offline; user scope by default). |
+
+</Accordion>
+
+Run `threadify help` or `threadify <group> --help` for inline usage.
+
+[CLI login and global flags](/cli#authenticate)

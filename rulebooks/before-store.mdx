@@ -1,0 +1,40 @@
+---
+title: "Prepare and protect step data"
+description: "Use hooks.beforeStore to normalize, drop or tokenize fields before rules read a step."
+---
+
+Use `hooks.beforeStore` to clean incoming data before any rule reads it and before the Engine hashes or stores it. This example discards card verification codes and protects customer email addresses.
+
+```ts title="Protect refund data before storage" icon="code"
+import { rulebook } from "@threadify/rules";
+
+export default rulebook("refunds", [], {
+  hooks: {
+    beforeStore({ step, set, drop, tokenize }) {
+      const currency = step.context.currency;
+      if (typeof currency === "string") set("currency", currency.toUpperCase());
+      drop("card_cvv", "*_secret");
+      tokenize("customer_email");
+    },
+  },
+});
+```
+
+Imported hooks run first. Hooks run synchronously and can read cached connectors. The compiler rejects network calls and AI decisions inside a hook.
+
+## `hooks.beforeStore` helpers
+
+<Accordion title="Data preparation methods" icon="table" defaultOpen>
+
+| Helper | Behavior |
+| --- | --- |
+| `step` | Incoming step or `can()` attempt (`name`, `status`, mutable `context`, `actor`, `service`, `at`, `retries`). |
+| `connectors` | Cached connector handle factories: `connectors.repo(target, opts?)` and `connectors.doc(target, opts?)` return frozen handles backed by Engine-cached snapshots (never makes live network calls). |
+| `set(key, value)` / `set(fields)` | Sets or merges normalized/enriched top-level context fields. Passing `set(key, undefined)` deletes the key. |
+| `drop(...keys)` | Strips matching top-level keys (or `*`/`?` globs) before rule evaluation, ledger hashing, and storage (incoming dropped key names are recorded in `redacted_keys`). Always overrides `tokenize`. |
+| `tokenize(...keys)` | Vaults matching top-level keys (or `*`/`?` globs) as stateless PQ SIV `$tok:v1:` tokens before storage (uses `THREADIFY_DATA_ENCRYPTION_KEY` when set, or derives a fallback key from Engine secrets), detokenized in-memory only for rules whose AST reads them. Never decrypted over MCP egress. |
+
+</Accordion>
+
+- **Static conflict checks & warnings:** Sync and publish fail with HTTP `400` if any rule's AST statically reads a key unconditionally dropped by `hooks.beforeStore` across the bundle. Dynamic `step.context` reads (such as `Object.keys(step.context)`, spread, `for..in`, or computed keys) emit a sync warning and detokenize all tokenized keys on that step.
+- **Output redaction:** Detokenized and private step values are scrubbed to `"[private]"` in violation `message`, `evidence`, `closeThread.reason`, `attachRulebooks[].reason`, and `triggerJob` / `triggerStep` inputs, and are stripped from step context before calling `ctx.decide`.

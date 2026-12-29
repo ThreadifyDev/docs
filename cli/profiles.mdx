@@ -1,0 +1,27 @@
+---
+title: "threadify profile and profiles"
+description: "Manage profile definitions with profile and read entity data with profiles."
+---
+
+Use `threadify profile` to [define and publish a type](/entity-profiles/defining-profiles) and `threadify profiles` to [find individual entities](/entity-profiles/queries#cli-commands). The CLI compiles TypeScript definitions locally and installs `.threadify/profiles.d.ts`.
+
+<Accordion title="Profile command flags" icon="table" defaultOpen>
+
+| Command | Key Flags | Behavior |
+| --- | --- | --- |
+| `threadify profile init <slug>` | `--dir threadify/profiles`, `--json` | Scaffolds `<slug>.profile.ts` locally (offline). |
+| `threadify profile setup` | `--dir .`, `--json` | Refreshes `.threadify/profiles.d.ts` and `tsconfig.json`. |
+| `threadify profile pull [slug]` | `--version N`, `--dir`, `--force`, `--json` | Pulls profile definition(s) from the Engine. |
+| `threadify profile diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file or two remote versions. |
+| `threadify profile test <file>` | `--ref VALUE`, `--range 7d\|30d\|90d`, `--limit 5`, `--show-sql`, `--json` | Tests metrics and compiled SQL against live data. |
+| `threadify profile sync [file \| folder]` | `--team <slug>`, `--publish`, `--yes`, `--force`, `--json` | Compiles and uploads changed profile definition(s). |
+| `threadify profile publish <slug> --version N` | `--json` | Promotes a draft version to `live`. |
+| `threadify profile delete <slug>` | `--version N`, `--yes`, `--json` | Deletes a profile definition or a specific version. |
+| `threadify profiles create` | `--type-id ID`, `--ref-value VAL`, `--name NAME` | Creates or renames a runtime profile instance. |
+| `threadify profiles list` | `--type SLUG_OR_NAME`, `--search`, `--limit`, `--offset` | Lists profile instances for a profile type. |
+| `threadify profiles get` | `--id ID` or `--type SLUG_OR_NAME --ref-value VAL` | Returns profile metadata. Use [GraphQL or REST](/entity-profiles/queries#one-profile) for computed metrics. |
+| `threadify profiles history` | `--id ID`, `--limit`, `--offset` | Lists threads linked to a profile. |
+
+</Accordion>
+
+[CLI login and global flags](/cli#authenticate)
