@@ -7,8 +7,8 @@ Choose an [inbound event](/connectors/webhooks) and publish the matching job in 
 
 ## Open an issue for a dispute
 
-This example assumes the event payload has a dispute ID and the connected Fused App
-exposes `createIssue`. Check both names and the input fields for your App.
+This example assumes the event payload has a dispute ID and the connected Fused catalog
+authorizes `jira:createIssue`. Check both names and the input fields for your Execution Grant.
 The Agent can discover them with `fused_operations`.
 
 ```ts title="Open an issue for a new dispute" icon="code"
@@ -24,10 +24,10 @@ export default job("flag_dispute", {
     }
     const disputeId = payload.id;
     return await ctx.step("open_dispute_issue", async () => {
-      const res = await ctx.fused("createIssue", {
+      const res = await ctx.connectors("jira:createIssue", {
         project: "OPS", summary: "Review dispute " + disputeId,
       }, { idempotencyKey: "dispute-" + disputeId });
-      if (!res.ok) throw new Error("createIssue failed (" + res.status + ")");
+      if (!res.ok) throw new Error("jira:createIssue failed (" + res.status + ")");
       return { opened: true };
     });
   },
@@ -35,7 +35,7 @@ export default job("flag_dispute", {
 ```
 
 To test without creating an issue, use `test_job_draft` with `triggerType: "event"`,
-an example event envelope in `input` and `mockFused: { createIssue: { status: 201 } }`.
+an example event envelope in `input` and `mockFused: { "jira:createIssue": { status: 201 } }`.
 
 ## Audit changes to a policy document
 
@@ -63,11 +63,11 @@ export default job("refund_policy_watch", {
 
     if (audit.outcome === "action_recommended") {
       await ctx.step("notify_ops", async () => {
-        const res = await ctx.fused("slack_post_message", {
+        const res = await ctx.connectors("slack:postMessage", {
           channel: "#ops-drift",
           text: `Docs drift detected: ${audit.summary}`,
         });
-        if (!res.ok) throw new Error(`slack_post_message failed (${res.status})`);
+        if (!res.ok) throw new Error(`slack:postMessage failed (${res.status})`);
         return { notified: true };
       });
     }

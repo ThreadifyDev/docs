@@ -12,7 +12,7 @@ Open **Connectors** in the dashboard. Choose the source based on what you want T
 | Turn existing traces into steps | [OpenTelemetry](/opentelemetry) |
 | Record user actions in the browser | [Browser SDK](/core-concepts/browser) |
 | Use a repository or policy page in a check | [Code and Docs connectors](#code-and-docs-connectors) |
-| Call an external service from a job | [Connect Fused](/connectors/fused) or [connect Nango](/connectors/nango) |
+| Call an external service from a job | [Connect Fused](/connectors/fused) |
 | Run a job when an event arrives | [Inbound events](/connectors/webhooks) |
 
 </Accordion>
@@ -60,7 +60,7 @@ export default job("refund_policy", {
     });
 
     return ctx.step("review_opened", async () => {
-      const issue = await ctx.connectors<{ key: string }>("createIssue", {
+      const issue = await ctx.connectors<{ key: string }>("jira:createIssue", {
         project: "OPS",
         summary: `Review changes to ${policy.title}`,
       });
@@ -75,12 +75,12 @@ The event tells you **when** the page changed. `page.read()` fetches the current
 
 ### Test the handler
 
-[Sign in with the CLI](/cli#authenticate) and simulate an update. The `--mock-fused` flag supplies a Jira response through the provider used in this example. The job calls [`ctx.connectors()`](/core-concepts/jobs/connectors).
+[Sign in with the CLI](/cli#authenticate) and simulate an update. The `--mock-fused` flag supplies a simulated Jira response for [`ctx.connectors()`](/core-concepts/jobs/connectors).
 
 ```sh title="Simulate a page update and issue creation" icon="terminal"
 threadify job test threadify/jobs/refund_policy.job.ts \
   --event doc.page_updated \
-  --mock-fused '{"createIssue":{"status":201,"data":{"key":"OPS-87"}}}'
+  --mock-fused '{"jira:createIssue":{"status":201,"data":{"key":"OPS-87"}}}'
 ```
 
 ```text title="Expected steps" icon="terminal"
@@ -92,7 +92,7 @@ The simulated read has no title, so the first step uses the page ID. With a page
 
 ### Verify a live subscription
 
-1. Have an admin connect Notion under **Settings → Engine & AI → Connector providers → Fused** and add the page to the organisation’s allowlist. Check the [Fused App’s callable operations](/connectors/fused) for the Jira operation name, input fields and response key.
+1. Have an admin connect Notion under **Settings → Engine & AI → Connector providers → Fused** and add the page to the organisation’s allowlist. Check [Fused Callable Operations](/connectors/fused) for the Jira operation name (`<service>:<operation>`), input fields and response key.
 2. Switch to the **Finance** team. In **Connectors → Docs**, select **Refund policy** and **Page Updated**, then choose **Save team scope**. If the page is missing, check the organisation’s allowlist.
 3. Replace `ops` and `refunds` in both `on` and `ctx.connectors.doc()` with your IDs. Set the Jira operation and test project. Publish to the team that saved the subscription.
 
@@ -109,18 +109,14 @@ threadify job sync threadify/jobs/refund_policy.job.ts --publish
 
 Code and Docs connectors use two-tier governance—an **organization-wide allowlist** configured by admins in Settings, and a **team-level scope** configured per team in **Connectors** (admins can switch between Organisation and individual teams with the sidebar Team Scope Switcher):
 
-1. **Provider setup (Organisation):** Under **Settings → Engine & AI → Connector providers → Fused**, choose either **Threadify Managed** (one-click setup via `POST /v1/connectors/managed/setup` and per-service OAuth via `POST /v1/connectors/services/:service/connect`) or **Bring Your Own Fused (BYO)** (uses your organization's connected Fused App directly—no separate BYO Code App form is required).
+1. **Provider setup (Organisation):** Under **Settings → Engine & AI → Connector providers → Fused**, choose either **Threadify Managed** (one-click setup via `POST /v1/connectors/managed/setup` exposing curated, Threadify-supported services with per-service OAuth via `POST /v1/connectors/services/:service/connect`) or **Bring Your Own Fused (BYO)** (connects your own Fused Engine via an Execution Grant).
 2. **Organization allowlists:** Admins select which repositories (`PUT /v1/connectors/code/repos`) and documentation spaces/folders/pages (`PUT /v1/connectors/docs/docs`) the organization exposes.
    - **All-branch default:** Allowlisted repositories expose **all branches by default** (`branch` / `branches` omitted or `"*"`). Restrict to specific branches or prefix wildcards such as `release/*` when needed.
-   - **Provider notes:** The reference Code connector implements GitHub and Bitbucket (GitLab is not enabled in the default deployment). The reference Docs connector supports Notion, Confluence, and Google Docs (Google Docs connects with read-only `drive.readonly` scope; `apply-doc` writes require a writable provider such as Notion or Confluence).
+   - **Provider notes:** The reference Code connector implements GitHub and Bitbucket (GitLab is not enabled in the default deployment). The reference Docs connector supports Notion, Confluence, and Google Docs. Google Docs connects with read-only `drive.readonly` scope; `apply-doc` writes are supported on Notion (Confluence v1 and read-only Google Drive reject writes).
 3. **Team scopes & event subscriptions:** Under **Connectors → Code** (`/u/connectors?tab=code`, `PUT /v1/connectors/code/scope`) and **Connectors → Docs** (`/u/connectors?tab=docs`, `PUT /v1/connectors/docs/scope`), each team selects the subset of org-allowlisted repos/branches or doc spaces/pages and inbound events (`repo.push`, `repo.pr_opened`, `repo.pr_merged`, `doc.page_updated`, `doc.page_created`) it subscribes to.
 
 Read connector configuration and scopes via GraphQL: `codeConnector`, `codeConnectorRepos`, `codeConnectorBranches`, `codeConnectorScope`, `docsConnector`, `docsConnectorSpaces`, `docsConnectorPages`, and `docsConnectorScope`.
 
 ## Fused
 
-[Select a Fused App version](/connectors/fused) and check which operations and events are available.
-
-## Nango
-
-[Configure Nango](/connectors/nango) with an environment key and a separate signing key for webhooks.
+[Connect a Fused Execution Grant](/connectors/fused) and check which operations and events are available.

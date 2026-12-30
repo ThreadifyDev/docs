@@ -101,7 +101,7 @@ Read-only connected docs inspection (Notion, Confluence, Google Docs) respecting
 
 ### `fused_operations`
 
-Cached Fused operation names/input fields for `ctx.fused` and inbound event keys for `on`.
+Cached Fused flat-catalog operation names/input fields for `ctx.connectors` and inbound event keys for `on`.
 
 - **Inputs** — Optional `search`, `limit`, `offset`
 - **Access** — `fused_connector.read`
@@ -131,7 +131,7 @@ End-to-end workflow graph (events, steps, rules, jobs) with missing/unpublished/
 
 In-memory QuickJS dry-run simulating outbound, `ctx.decide`, and `ctx.agent` calls (no live requests or writes), returning declared steps, recorded step results, `decisionCalls`, `resolvedSources`, `agentCalls`, and planned connector/HTTP calls.
 
-- **Inputs** — `source` or `compiled`, `input`, `threadId`, `rulebook`, `rule`, `triggerType`, `stepName`, `mockHttp`, `mockFused`, `mockNango`, `mockDecisions`
+- **Inputs** — `source` or `compiled`, `input`, `threadId`, `rulebook`, `rule`, `triggerType`, `stepName`, `mockHttp`, `mockFused`, `mockDecisions`
 - **Access** — `rulebook.read.*`
 
 

@@ -1,20 +1,18 @@
 ---
 title: "Connector calls in hosted jobs"
-description: "Call Fused, Nango or HTTP and reuse scoped handles for repositories, documents and profiles."
+description: "Call Fused or HTTP and reuse scoped handles for repositories, documents and profiles."
 ---
 
-[Connect a provider](/connectors) before calling it. Run outbound actions inside [`ctx.step`](/core-concepts/jobs/ctx-reference#checkpointed-steps). Keep each independently retryable action in its own checkpoint.
+[Connect Fused or a Code/Docs source](/connectors) before making live calls. Run outbound actions inside [`ctx.step`](/core-concepts/jobs/ctx-reference#checkpointed-steps). Keep each independently retryable action in its own checkpoint.
 
 <Accordion title="Hosted connector methods" icon="table" defaultOpen>
 
 | Helper | Signature | Details |
 | --- | --- | --- |
-| `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Unified connector client that auto-routes to the organization's connected [Fused](/connectors/fused) or [Nango](/connectors/nango) provider (pass `provider: "fused" \| "nango"` to override). Also exposes first-class `.repo(target, opts?)` / `.doc(target, opts?)` clients (plus unscoped `.repo.list()`, `.doc.list()`, `.doc.spaces()`, `.call()`) and `.fused` / `.nango` sub-clients. **Run outbound actions inside `ctx.step`.** |
+| `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Calls an authorized flat-catalog operation (`"<service>:<operation>"` or `"<app>:<function>"`) on the organization's connected [Fused Engine](/connectors/fused) (`POST /v1/execute`) with a deterministic `Idempotency-Key`, and exposes first-class `.repo(target, opts?)` / `.doc(target, opts?)` handles (plus unscoped `.repo.list()` / `.repo.call()` and `.doc.list()` / `.doc.spaces()` / `.doc.call()`). **Run outbound actions inside `ctx.step`.** |
 | `ctx.rulebook` | `(name) => JobRulebookHandle` | Creates a frozen team-scoped rulebook handle for `ctx.decide({ context })` and `ctx.agent.context(...)`. |
 | `ctx.profile` | `(slug, opts?) => JobProfileHandle` | Creates a frozen team-scoped [entity profile](/entity-profiles/overview) handle (`opts`: `{ refValue?, sections?, range? }`; `refValue` defaults to the matching ref on `ctx.thread.refs`). Call `await profile.read(opts?)`, or pass directly to `ctx.decide({ context: [profile] })` and `ctx.agent.context(profile)`. |
 | `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
-| `ctx.fused` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Runs an operation on the organization's connected [Fused App](/connectors/fused) with a deterministic `Idempotency-Key`. **Call it inside `ctx.step`.** |
-| `ctx.nango` | `(action, input, { providerConfigKey, connectionId, timeoutMs? })` | Runs a [Nango](/connectors/nango) action with the organization's credentials and returns `{ ok, status, data }`. **Call it inside `ctx.step`.** |
 
 </Accordion>
 
@@ -37,38 +35,20 @@ When passed to `ctx.decide`, the Engine resolves governed context under a bounde
 
 ## Fused call options
 
-When a Fused App is connected for your team, `threadify job init` downloads `.threadify/types/fused-operations.d.ts` from the App's OpenAPI 3.1 spec, so operation names, inputs and outputs autocomplete.
+When Fused is connected for your organization, `threadify job init` downloads `.threadify/types/fused-operations.d.ts` from the Execution Grant's `GET /v1/catalog` response, so flat-catalog operation names (`"<service>:<operation>"` or `"<app>:<function>"`), inputs, and outputs autocomplete on `ctx.connectors(...)`.
 
 ```ts title="Load issues through Fused" icon="code"
 const issues = await ctx.step("issues_loaded", async () => {
-  const res = await ctx.fused("listIssues", { project: "OPS" }, {
-    selector: { endUserRef: String(ctx.input.accountId), authType: "oauth" },
+  const res = await ctx.connectors("jira:listIssues", { project: "OPS" }, {
+    selector: { endUserRef: String(ctx.input.accountId), authType: "oauth2" },
     pagination: { maxPages: 3 },
   });
-  if (!res.ok) throw new Error(`Fused listIssues failed (${res.status})`);
+  if (!res.ok) throw new Error(`Fused jira:listIssues failed (${res.status})`);
   return res.data;
 });
 ```
 
-- `selector`: routes connected-user or runtime credentials (`endUserRef`, `authType`, `authName`, `resourceId`, `environment`).
-- `bucketId`: optional runtime Fused bucket UUID override.
-- `pagination`: `{ maxPages }` for paginated physical Fused operations.
-- `targets`, `selectors`, `targetPagination`: routing and per-target pagination options for Fused Unified Operations.
+- `selector`: non-secret routing options (`endUserRef`, `authType`, `authName`, `resourceId`, `environment`).
+- `pagination`: `{ maxPages }` page ceiling bounded by Fused Engine policy.
 - `timeoutMs`: optional timeout override in milliseconds.
 - `idempotencyKey`: optional override (defaults to a deterministic per-run, per-step key).
-
-## Nango call example
-
-```ts title="Notify on-call through Nango" icon="code"
-await ctx.step("on_call_alerted", async () => {
-  const res = await ctx.nango(
-    "send-message",
-    { channel: "#on-call", text: `Workspace ${String(ctx.input.workspaceId)} needs attention` },
-    { providerConfigKey: "slack", connectionId: "ops" },
-  );
-  if (!res.ok) throw new Error(`Nango action failed: ${res.status}`);
-  return res.data;
-});
-```
-
-Calls have a 20-second default timeout and a 60-second cap, and respect the job's deadline. See [Connectors → Nango](/connectors/nango) for keys and permissions.

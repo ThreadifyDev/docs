@@ -3,11 +3,11 @@ title: "Trigger a job from an event"
 description: "Subscribe hosted @threadify/jobs directly to inbound provider webhooks, Code/Docs connector events, and internal Engine activity events."
 ---
 
-Inbound webhooks from [Fused](/connectors/fused) and [Nango](/connectors/nango), Code and Docs connector events, and internal Engine activity events all route directly into live **`@threadify/jobs`** files under `threadify/jobs/*.job.ts` declaring `on: [...]`.
+Inbound webhooks from [Fused](/connectors/fused), Code and Docs connector events, and internal Engine activity events all route directly into live **`@threadify/jobs`** files under `threadify/jobs/*.job.ts` declaring `on: [...]`.
 
 ## Example: inbound provider event job
 
-Save the job as `threadify/jobs/stripe_disputes.job.ts`. This example expects `payload.id` to identify a charge and `payload.metadata.order_id` to identify its order. Match the event name, payload fields and `createIssue` operation to your Fused App. Publish the `order-fulfillment` rulebook before running against live events.
+Save the job as `threadify/jobs/stripe_disputes.job.ts`. This example expects `payload.id` to identify a charge and `payload.metadata.order_id` to identify its order. Match the event name, payload fields and `jira:createIssue` operation to your Fused catalog. Publish the `order-fulfillment` rulebook before running against live events.
 
 ```ts title="Handle a Stripe dispute" icon="code"
 import { job, NonRetryableError } from "@threadify/jobs";
@@ -38,11 +38,11 @@ export default job("stripe_disputes", {
     });
 
     await ctx.step("open_dispute_ticket", async () => {
-      const res = await ctx.fused("createIssue", {
+      const res = await ctx.connectors("jira:createIssue", {
         project: "OPS",
         summary: `Review Stripe dispute for order ${orderId}`,
       }, { idempotencyKey: `dispute-${chargeId}` });
-      if (!res.ok) throw new Error(`createIssue failed (${res.status})`);
+      if (!res.ok) throw new Error(`jira:createIssue failed (${res.status})`);
       return res.data;
     });
   },
@@ -51,8 +51,7 @@ export default job("stripe_disputes", {
 
 ## Supported `on: [...]` events
 
-- **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused App.
-- **Nango events**: `nango.auth`, `nango.sync`, `nango.forward`, `nango.async_action`.
+- **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused catalog (`GET /v1/catalog`).
 - **Code & Docs connector events**: `repo.push`, `repo.pr_opened`, `repo.pr_merged`, `doc.page_updated`, `doc.page_created`. For these events to trigger a team's jobs (or refresh cached `rulebook_source_snapshots`), the team must also subscribe to the relevant resources and events under **Connectors → Code** / **Connectors → Docs** (see [Code and Docs connectors](/connectors#code-and-docs-connectors)). `repo.push` and `doc.page_updated` route to the delivery team's scope and refresh matching rulebook snapshots; `repo.pr_opened`, `repo.pr_merged`, and `doc.page_created` fan out across all teams whose scopes match.
 - **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`.
 
@@ -126,7 +125,7 @@ threadify job test threadify/jobs/stripe_disputes.job.ts \
   --input '{"service":"stripe","event":"charge.disputed","deliveryId":"evt_1","payload":{"id":"ch_1","metadata":{"order_id":"ord_123"}}}'
 ```
 
-Check for `open_dispute_ticket` and a simulated `createIssue` call. Publish only when the job can safely receive live events and open real issues.
+Check for `open_dispute_ticket` and a simulated `jira:createIssue` call. Publish only when the job can safely receive live events and open real issues.
 
 ```sh title="Publish the reviewed handler" icon="terminal"
 threadify job sync threadify/jobs/stripe_disputes.job.ts --publish

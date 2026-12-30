@@ -21,7 +21,7 @@ When workspace provisioning runs out of retries, a signup rule can pass the work
 
 ## Before you start
 
-[Sign in with the CLI](/cli#authenticate) for your test team. The two tests below simulate Jira. For live calls, this example uses a [Fused App](/connectors/fused) with an operation called `createIssue` that takes `project` and `summary` and returns a `key`. Check **Callable Operations** for the name and fields your app exposes.
+[Sign in with the CLI](/cli#authenticate) for your test team. The two tests below simulate Jira. For live calls, connect [Fused](/connectors/fused) with an authorized operation such as `jira:createIssue` that takes `project` and `summary` and returns a `key`. Check **Callable Operations** for the exact `<service>:<operation>` name and fields your Execution Grant exposes.
 
 ## Write a hosted job
 
@@ -42,7 +42,7 @@ export default job("open_incident", {
   async run(ctx) {
     const { workspaceId } = ctx.input;
     return ctx.step("incident_opened", async () => {
-      const issue = await ctx.connectors<{ key: string }>("createIssue", {
+      const issue = await ctx.connectors<{ key: string }>("jira:createIssue", {
         project: "OPS",
         summary: `Provisioning failed for workspace ${workspaceId}`,
       });
@@ -57,12 +57,12 @@ For `{"workspaceId":"acme"}`, support sees `Provisioning failed for workspace ac
 
 ## Test and ship with the CLI
 
-Start with an unavailable Jira service. The `--mock-fused` flag supplies the test response for the provider behind [`ctx.connectors()`](/core-concepts/jobs/connectors). Use the same operation name in the mock and in the code.
+Start with an unavailable Jira service. The `--mock-fused` flag supplies the test response for [`ctx.connectors()`](/core-concepts/jobs/connectors). Use the same operation name in the mock and in the code.
 
 ```sh title="Simulate a Jira outage" icon="terminal"
 threadify job test threadify/jobs/open_incident.job.ts \
   --input '{"workspaceId":"acme"}' \
-  --mock-fused '{"createIssue":{"status":503}}'
+  --mock-fused '{"jira:createIssue":{"status":503}}'
 ```
 
 Expect `Jira returned 503` and no saved issue key. Now try a successful response with the same input.
@@ -70,7 +70,7 @@ Expect `Jira returned 503` and no saved issue key. Now try a successful response
 ```sh title="Simulate issue creation" icon="terminal"
 threadify job test threadify/jobs/open_incident.job.ts \
   --input '{"workspaceId":"acme"}' \
-  --mock-fused '{"createIssue":{"status":201,"data":{"key":"OPS-42"}}}'
+  --mock-fused '{"jira:createIssue":{"status":201,"data":{"key":"OPS-42"}}}'
 ```
 
 Look for `incident_opened  issueKey=OPS-42`. The key comes from the mock. Neither test creates a ticket.

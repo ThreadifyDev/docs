@@ -52,8 +52,8 @@ export default profile("agents", {
 | `name` | Yes | Display name shown in the dashboard (1–255 chars) |
 | `description` | No | Summary of the entity (max 500 chars) |
 | `refs` | Yes | 1–5 unique thread reference keys (prefer durable IDs over mutable values like emails) |
-| `sections` | No | Named [`section({ label, description?, fields })`](/entity-profiles/metrics-and-views) groups of execution-backed fields and metrics addressable via the Profile Data API (preferred for new profiles) |
-| `metrics` | No | Flat map of metric keys to [metric queries](/entity-profiles/metrics-and-views) (legacy / shorthand alternative to `sections`) |
+| `sections` | No | Named [`section({ label, description?, fields })`](/entity-profiles/metrics-and-views) groups of execution-backed fields and metrics addressable via the Profile Data API (recommended) |
+| `metrics` | No | Flat map of metric keys to [metric queries](/entity-profiles/metrics-and-views) (shorthand alternative to `sections`) |
 | `overview` | No | Dashboard layout built with [`view(...)`](/entity-profiles/metrics-and-views#overview-layouts) |
 
 </Accordion>

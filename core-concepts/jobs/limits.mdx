@@ -74,13 +74,13 @@ Teams can run up to **2** concurrent headless agent calls so background jobs don
 | **`ctx.decide`** | 1–64 keyed questions per call (keys cannot start with `"$"`), `20,000`-char max prompt, `128`-char max `model` override, `24 KiB` assembled context cap (max 3 files/pages × 200 lines), `512 KiB` max gateway response; timeout default `10s` / max `30s` in jobs (`3s` / `10s` in rulebooks, max 4 calls per rule). Cross-run TTL cache is in-memory per Engine replica (max `512` entries, max TTL `24h`). |
 | **Hosted job QuickJS VM** | `32 MiB` memory, `512 KiB` stack, `200 ms` module load timeout, `60 s` default run eval timeout (extended up to run deadline / `15 m` for agent jobs). |
 | **`ctx.http`** | `10 s` default timeout, `30 s` max timeout, `1 MiB` max response body, up to `10` redirects. |
-| **`ctx.fused` / `ctx.nango`** | `20 s` default timeout, `60 s` max timeout, `17 MiB` max Fused response body, redirects refused. |
+| **`ctx.connectors`** | `20 s` default timeout, `60 s` max timeout, `17 MiB` max Fused response body, redirects refused. |
 
 </Accordion>
 
 ## Hosted job HTTP egress
 
-Hosted jobs make authenticated external calls through [Fused or Nango connectors](/connectors) (`ctx.connectors`, `ctx.fused`, `ctx.nango`) and direct outbound HTTP calls via `ctx.http(url, options?)`. Configure the HTTP egress policy under `jobs.http` in `config.yaml`:
+Hosted jobs make authenticated external calls through [Fused connectors](/connectors) (`ctx.connectors`) and direct outbound HTTP calls via `ctx.http(url, options?)`. Configure the HTTP egress policy under `jobs.http` in `config.yaml`:
 
 ```yaml title="Restrict outgoing HTTP requests" icon="gear"
 jobs:

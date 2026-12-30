@@ -11,7 +11,7 @@ For a [trigger-only step in your service](/core-concepts/jobs/triggered-steps), 
 
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
-| `threadify job init [name]` | `--agent`, `--skill SKILL`, `--schedule CRON`, `--instructions TEXT`, `--on EVENT[:TARGET],...`, `--provider nango\|fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` and installs job, Fused operation, and event types. Omit `<name>` to refresh types only. |
+| `threadify job init [name]` | `--agent`, `--skill SKILL`, `--schedule CRON`, `--instructions TEXT`, `--on EVENT[:TARGET],...`, `--provider fused`, `--dir threadify/jobs`, `--team <slug>`, `--json` | Scaffolds `<name>.job.ts` and installs job, Fused operation, and event types. Omit `<name>` to refresh types only. |
 | `threadify job list` | `--search TEXT`, `--team <slug>`, `--limit 50`, `--offset 0`, `--json` | Lists hosted jobs in the team. |
 | `threadify job setup` | `--dir .`, `--team <slug>`, `--json` | Refreshes `.threadify/jobs.d.ts`, `fused-operations.d.ts`, `job-events.d.ts`, `rulebook-jobs.d.ts`, and `tsconfig.json`. |
 | `threadify job pull [name]` | `--version N`, `--dir`, `--force`, `--json` | Downloads job definition(s) from the Engine. |

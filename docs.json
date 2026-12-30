@@ -108,8 +108,7 @@
           "core-concepts/browser",
           "opentelemetry",
           "otel/configuration",
-          "connectors/fused",
-          "connectors/nango"
+          "connectors/fused"
         ]
       },
       {
