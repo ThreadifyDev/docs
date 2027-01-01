@@ -101,7 +101,7 @@ When a thread is closed as `completed` or `closed` (via SDK `complete()`, CLI/RE
 - **External writes stop immediately:** The Engine records a pending close on the thread and rejects new external steps (`"Cannot add steps to closing thread"`).
 - **In-flight rulebook jobs finish cleanly:** Already queued or running rulebook-triggered jobs keep writing their checkpoint steps directly onto the thread and fire their `$job.*` rules. Once the last open rulebook job finishes, the Engine seals the thread with the requested status (`completed` or `closed`) and fires `$thread.completed` / `$thread.closed` / `$thread.*`.
 - **Immediate termination exceptions:** Explicit `cancelled` requests and rulebook `maxDuration` expirations seal the thread immediately without waiting for open jobs.
-- **Post-seal `$thread.*` jobs:** Terminal `$thread.completed`, `$thread.cancelled`, and `$thread.closed` rules run *after* the thread is sealed. Any steps written by jobs they trigger are recorded on a linked continuation thread whose steps still roll up transparently into the parent thread on [entity profiles](/entity-profiles/overview).
+- **Post-seal `$thread.*` jobs:** Terminal `$thread.completed`, `$thread.cancelled`, and `$thread.closed` rules run *after* the thread is sealed. Any steps written by jobs they trigger are recorded on a linked continuation thread whose steps still roll up transparently into the parent thread in [cross-thread job queries](/core-concepts/jobs/queries).
 
 ## Thread statuses
 

@@ -12,7 +12,7 @@ description: "Find missing threads and resolve connection failures, timeouts and
 | No threads in the dashboard or assistant | Check the Engine URL and team, verify `thread.read` access and clear the time, rulebook and actor filters. Allow a few seconds for new data. |
 | `invite_required` | Joining by ID requires the same team. For a cross-team join, [redeem an invitation](/core-concepts/thread-collaboration/inviting-parties#join-a-thread). |
 | `429 Too Many Requests` | Check [plan limits](/plans-and-limits) and proxy throttling. Signed-in dashboard users bypass request-rate limits. If they also see `429` from the Engine, check monthly bandwidth. |
-| High completion but low health | Open the [profile’s threads](/entity-profiles/overview) and inspect retries, failures, delays and violations. Completion counts finished runs. |
+| High completion but recurring issues | Filter threads by reference or run a [cross-thread job query](/core-concepts/jobs/queries) to inspect retries, failures, delays and violations. Completion counts finished runs. |
 | A job stays queued or is skipped | Check the [job registration and worker status](/core-concepts/jobs/troubleshooting). |
 
 </Accordion>

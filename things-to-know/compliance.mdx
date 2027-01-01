@@ -63,7 +63,7 @@ When a deploy goes wrong, an agent loops, or a customer disputes an action, the 
 - **Who acted and when:** Every step records its actor, actor service, external references, and timestamp.
 - **What was blocked or violated:** Denials (`step_denied`) and rule violations (`validation_result`) sit inline in the same hash-chained ledger.
 - **How it was fixed:** Checkpointed [durable jobs](/core-concepts/jobs/durability) write their steps and final outcome straight back onto the thread with job name, version, run ID, and triggering rule.
-- **Recurring patterns:** [Entity profiles](/entity-profiles/overview) aggregate thread history by customer, agent, partner, or service so you can spot systemic compliance gaps early.
+- **Recurring patterns:** [Cross-thread job queries](/core-concepts/jobs/queries) aggregate thread history and similarity by customer, agent, partner, or service so you can spot systemic compliance gaps early and enforce checks inline with [`ctx.triggerJob(...).wait()`](/rulebooks/job-evaluations).
 
 ## 5. Access control, privacy, and deployment
 

@@ -27,7 +27,7 @@ Open your Engine URL in a browser and choose **Continue with email or SSO** or *
 
 ## Create an API key
 
-Open **Settings → Developer → API Keys** to create keys, or manage them from the terminal with [`threadify api-keys`](/cli/workspace) (`list`, `roles`, `create`, `revoke`). For integrations, create a service account under **Settings → Developer → Service Accounts** with the minimum required [role](/things-to-know/access-levels) and assign it to one team (which scopes the threads, rulebooks, and profiles its keys can access).
+Open **Settings → Developer → API Keys** to create keys, or manage them from the terminal with [`threadify api-keys`](/cli/workspace) (`list`, `roles`, `create`, `revoke`). For integrations, create a service account under **Settings → Developer → Service Accounts** with the minimum required [role](/things-to-know/access-levels) and assign it to one team (which scopes the threads, rulebooks, and jobs its keys can access).
 
 Set [the Engine URL and API key](/quickstart#connect-to-your-engine) before testing. For HTTP requests, send the key in `X-API-Key`. For an [SDK connection](/core-concepts/connection#connect-to-your-engine), pass it to `connect`. The following query requires `thread.read`.
 

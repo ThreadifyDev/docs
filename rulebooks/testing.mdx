@@ -25,7 +25,7 @@ threadify rule test ./threadify/rulebooks/customer-onboarding.rulebook.ts --sinc
 
 - `--strict` requires at least one evaluated thread and rejects incomplete, errored or unsupported checks. Set `--min-threads` for a larger minimum. Repeat `--fail-on` to set several thresholds.
 - Compare `matched` and `evaluated` first. Review `incomplete`, `errored` and `truncated`, then compare `candidate` and `baseline` for `newViolations` and `resolvedViolations`.
-- If evidence is missing, check `missingEvidence` for `profile_snapshot`, `before_decision`, `job_outcome`, `rule_decision` or `privacy_token`.
+- If evidence is missing, check `missingEvidence` for `before_decision`, `job_outcome`, `rule_decision` or `privacy_token`.
 
 Replay follows the original order of thread, step, permission, timer and job events. A rule that calls `closeThread` ends the replay for that thread.
 

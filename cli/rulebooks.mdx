@@ -10,7 +10,7 @@ Compiles TypeScript rulebooks (`@threadify/rules`) locally via embedded `esbuild
 | Command | Key Flags | Behavior |
 | --- | --- | --- |
 | `threadify rule init <name>` | `--dir threadify/rulebooks`, `--json` | Scaffolds `<name>.rulebook.ts` locally (offline; never overwrites). |
-| `threadify rule setup` | `--dir .`, `--json` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts`, `.threadify/types/rulebook-profiles.d.ts`, and `tsconfig.json`. |
+| `threadify rule setup` | `--dir .`, `--json` | Refreshes `.threadify/rules.d.ts`, `.threadify/types/rulebook-jobs.d.ts` (including `ThreadifyJobOutputs` for `.wait()`), and `tsconfig.json`. |
 | `threadify rule pull [name]` | `--version N`, `--dir`, `--force` | Downloads rulebook(s) and updates lockfile. |
 | `threadify rule diff [file \| a@1 a@2]` | `--against N`, `--json` | Diffs local file against live/version `N`, or two remote versions. |
 | `threadify rule test <file>` | `--rulebook`, `--ref k=v`, `--step`, `--tag`, `--status`, `--since 7d`, `--until ISO`, `--against N`, `--limit 100`, `--min-threads N`, `--strict`, `--mock-decisions FILE\|JSON`, `--redecide`, `--fail-on` (repeatable: `new-violations>0`, `incomplete>0`, `errored>0`, `deprecated-imports`), `--json` | Backtests rulebook against historical threads (optionally against version `N`) with chronological replay, 0ms replay of recorded `ctx.decide` decisions (or simulated/live redecide), minimum-thread and `--strict` checks (`minThreads >= 1`, fails on `errored > 0`, `incomplete > 0`, or unsupported triggers), and deprecated-import warnings. |

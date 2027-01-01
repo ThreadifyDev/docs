@@ -1,0 +1,228 @@
+---
+title: "Cross-thread queries · ctx.query"
+description: "Aggregate thread history, compare similar runs and maintain per-entity analytics in @threadify/jobs."
+---
+
+Use `ctx.query` (`JobQueryClient`) inside any hosted `@threadify/jobs` file to run typed, parameterized PostgreSQL aggregations and similarity searches across your team's threads, steps, violations, and sub-steps. Declare `refs` alone for on-demand entity queries executed inline when a caller invokes the job (or when a rule calls [`ctx.triggerJob(name, input?).wait()`](/rulebooks/job-evaluations)), or pair `refs` with `on: ["thread.updated"]` / `schedule` for continuously updated cached per-entity analytics.
+
+## Analytical job with `refs` and `thread.updated`
+
+Declare `refs` on a job to bind runs to a business entity (such as `agent_id`, `customer_id`, or `vendor_id`). Add `on: ["thread.updated"]` (or a `schedule`) when you want the Engine to coalesce updates in the background and cache the latest output per entity so [rules can read it in O(1)](/rulebooks/job-evaluations#read-an-analytical-job-in-a-before-rule); omit `on` and `schedule` when the query should only run on demand when called by a rule or caller.
+
+```ts title="threadify/jobs/agent_deploy_health.job.ts" icon="code"
+import { job, agg, col } from "@threadify/jobs";
+
+export default job("agent_deploy_health", {
+  description: "Track 7-day deploy success rate and health-check failures per agent",
+  refs: ["agent_id"],
+  on: [
+    {
+      event: "thread.updated",
+      rulebook: "deployment-review",
+      steps: ["prod:deploy", "health_check_failed"],
+      debounce: "30s",
+    },
+  ],
+  async run(ctx) {
+    const failedHealthChecks =
+      (await ctx.query
+        .steps("health_check_failed")
+        .within("7d")
+        .select({ value: agg.count() })
+        .value<number>()) ?? 0;
+
+    const deployStats = await ctx.query
+      .steps("prod:deploy")
+      .within("30d")
+      .select({
+        total: agg.count(),
+        successRate: agg.rate(col.status.eq("success")),
+      })
+      .first();
+
+    return {
+      agentId: ctx.entity?.refValue ?? null,
+      asOf: ctx.asOf,
+      failedHealthChecks7d: failedHealthChecks,
+      totalDeploys30d: deployStats?.total ?? 0,
+      successRatePct30d: deployStats?.successRate ?? 100,
+    };
+  },
+});
+```
+
+Publish the job so it begins evaluating updates for your team:
+
+```sh title="Publish the analytical job" icon="terminal"
+threadify job sync threadify/jobs/agent_deploy_health.job.ts --publish
+```
+
+### How `ctx.entity` is populated (on-demand, event, manual, and test runs)
+
+- **On-demand entity jobs (`refs` only, no `on` / `schedule`)**: When a rule calls `ctx.triggerJob(name, input?).wait()` (or `ctx.triggerJob(name)`), the Engine resolves `ctx.entity = { refKey, refValue }` automatically from `input` or the calling thread's `refs` and executes the job inline on demand.
+- **Event-triggered (`thread.updated`)**: When a thread carrying a matching ref key from `refs` updates, the Engine populates `ctx.entity = { refKey, refValue }` automatically and caches the return value under `(jobName, refValue)` for O(1) `ctx.triggerJob(name).wait()` reads.
+- **Manual runs (`threadify job run` or dashboard Run button)**: Manual runs have no triggering thread (`ctx.thread.refs` is `{}`). Pass the declared ref key in the run's JSON input (for example `{"agent_id": "release-bot"}`) so the Engine binds `ctx.entity = { refKey: "agent_id", refValue: "release-bot" }`; without it, `ctx.entity` is `null`.
+- **Dry-run & live CLI tests (`threadify job test`)**: Pass `--entity agent_id=release-bot` alongside `--mock-query` (or `--live-queries` to hit live Postgres data read-only) and optional `--as-of <rfc3339>`:
+
+```sh title="Test an analytical job against mocked or live query data" icon="terminal"
+threadify job test threadify/jobs/agent_deploy_health.job.ts \
+  --entity agent_id=release-bot \
+  --mock-query '[{"value": 2}, {"total": 10, "successRate": 80}]'
+
+threadify job test threadify/jobs/agent_deploy_health.job.ts \
+  --entity agent_id=release-bot \
+  --live-queries
+```
+
+<Accordion title="Analytical job trigger options" icon="table" defaultOpen>
+
+| Option | Type | Behavior |
+| --- | --- | --- |
+| `refs` | `readonly string[]` | 1–5 unique thread reference keys binding this job to an entity (for example `["agent_id"]`; reserved `"threadify."` and `"linkedThread:"` prefixes are forbidden). Populates `ctx.entity` (`{ refKey, refValue }`) and defaults `ctx.query` to `.scope("entity")`. |
+| `on: ["thread.updated"]` / `"thread.updated:<rulebook>"` | `string` | Fires whenever step updates are committed on a thread in the job's team (optionally scoped to `<rulebook>`, and filtered to threads carrying matching `refs` when `refs` is set). |
+| `on: [{ event: "thread.updated", rulebook?, steps?, debounce? }]` | `ThreadUpdatedTrigger` | Optional `rulebook` filters by rulebook name; `steps` (exact step names or `*`/`?` globs) filters which step updates trigger a run; `debounce` (e.g. `"30s"`, `"2m"`, or ms) coalesces bursts of updates per entity or thread. |
+| `ctx.entity` | `JobEntityRef \| null` | Bound business entity (`{ readonly refKey: string; readonly refValue: string }`) resolved for the active run, or `null` when unscoped. |
+| `ctx.asOf` | `string` | Deterministic ISO 8601 upper-bound timestamp (`@end_time`) pinning all `ctx.query` reads to prevent future-data leakage during live runs and rulebook backtests. |
+
+</Accordion>
+
+## Query roots and execution methods
+
+Start a query from `ctx.query` (`JobQueryClient`), chain immutable filter, window, grouping, or similarity clauses, and execute it with `.all()`, `.first()`, or `.value()`.
+
+<Accordion title="Query roots and terminal methods" icon="table" defaultOpen>
+
+| Method | Signature | Description |
+| --- | --- | --- |
+| `ctx.query.threads()` | `() => JobQueryBuilder` | Queries threads in scope (excludes internal post-close job continuation threads so runs are never double-counted). |
+| `ctx.query.steps(stepName?)` | `(stepName?: string) => JobQueryBuilder` | Queries committed step states joined to threads. Steps written on post-close continuation threads roll up under their parent thread. |
+| `ctx.query.violations()` | `() => JobQueryBuilder` | Queries recorded rule violations joined to threads. |
+| `ctx.query.substeps(substepName?, stepName?)` | `(substep?, step?) => JobQueryBuilder` | Queries sub-steps joined to their parent step and thread. |
+| `.all()` | `() => Promise<TRow[]>` | Executes the query and returns all matching rows (up to `.limit(n)`, max `1000`). |
+| `.first()` | `() => Promise<TRow \| null>` | Executes with `LIMIT 1` (when unset) and returns the first row or `null`. |
+| `.value<T>()` | `() => Promise<T \| null>` | Executes a single-column `.select(...)` query and returns its scalar value (or `null` when no rows match). |
+
+</Accordion>
+
+## Scope, references, and time windows
+
+By default, a job bound to an entity via `refs` scopes queries to `ctx.entity` (`"entity"`), while an unscoped job queries across all threads in the job's team (`"team"`). Override scope per query when comparing an entity against a team baseline:
+
+<Accordion title="Scoping and window clauses" icon="table" defaultOpen>
+
+| Clause | Signature | Behavior |
+| --- | --- | --- |
+| `.scope(mode)` | `("entity" \| "team") => JobQueryBuilder` | Switch between matching the bound `ctx.entity` (`"entity"`) and querying all threads in the job's team (`"team"`). |
+| `.forRefs(refs)` | `(Readonly<Record<string, string>>) => JobQueryBuilder` | Filter to threads matching 1–5 explicit reference key/value pairs (for example `{ customer_id: String(ctx.input.customerId) }`). |
+| `.excludeCurrentThread()` | `() => JobQueryBuilder` | Exclude `ctx.thread.id` from candidate results so an on-demand check compares only against other threads. |
+| `.within(window)` | `(QueryWindow) => JobQueryBuilder` | Bound a rolling window ending at `ctx.asOf` using positive hours or days (`"24h"`, `"7d"`, `"30d"`, `"90d"`) up to `"3650d"`, or `"all"`. |
+| `.allTime()` | `() => JobQueryBuilder` | Query all retained history up to `ctx.asOf` without a lower start-time bound. |
+
+</Accordion>
+
+## Text and step-set similarity (`.similarTo`)
+
+Call `.similarTo(...)` on a `JobQueryBuilder` to rank and filter historical runs using one of two similarity modes, both exposing `col.similarity` (`0..1`) for projection, filtering, and ordering:
+
+- **Text similarity (`pg_trgm`):** `.similarTo(targetText, { on: expr, minScore? })` compares `targetText` against a text column or JSONB expression (such as `col.context("reason")`) using PostgreSQL trigram `similarity(...)`.
+- **Unordered step-set Jaccard similarity:** `.similarTo(targetSteps, { minScore? })` (1–100 step names) or `.similarTo(ctx.thread, { minScore? })` computes `|A ∩ B| / |A ∪ B|` over distinct committed step names (unordered set overlap, not ordered step-sequence matching).
+
+Both modes default `minScore` to `0.3` (pass `minScore: 0` to rank candidates without threshold filtering).
+
+```ts title="Find similar prior refund reasons and failed runs with overlapping step sets" icon="code"
+import { job, col } from "@threadify/jobs";
+
+export default job("refund_similarity_check", {
+  description: "Check whether a refund reason or step set matches past flagged runs",
+  async run(ctx) {
+    const reason = String(ctx.input.reason ?? "");
+    const hasSteps = (ctx.thread?.steps?.length ?? 0) > 0;
+
+    const similarReasons = reason
+      ? await ctx.query
+          .steps("issue_refund")
+          .scope("team")
+          .excludeCurrentThread()
+          .within("90d")
+          .similarTo(reason, { on: col.context("reason"), minScore: 0.45 })
+          .select({
+            threadId: col.threadId,
+            priorReason: col.context("reason"),
+            score: col.similarity,
+          })
+          .orderBy("score", "desc")
+          .limit(5)
+          .all()
+      : [];
+
+    const similarFailedThreads = hasSteps
+      ? await ctx.query
+          .threads()
+          .scope("team")
+          .excludeCurrentThread()
+          .within("90d")
+          .similarTo(ctx.thread, { minScore: 0.4 })
+          .where(col.status.eq("failed"))
+          .select({
+            id: col.id,
+            status: col.status,
+            score: col.similarity,
+          })
+          .orderBy("score", "desc")
+          .limit(3)
+          .all()
+      : [];
+
+    return {
+      duplicateReasonCount: similarReasons.length,
+      topReasonSimilarity: similarReasons[0]?.score ?? 0,
+      similarFailedThreads,
+    };
+  },
+});
+```
+
+## Columns, predicates, and aggregations
+
+Import `{ col, agg, expr, and, or, not, hasTag, hasStep, hasViolation }` from `"@threadify/jobs"` to build type-checked SQL clauses (`.where`, `.select`, `.groupBy`, `.having`, `.orderBy`, `.limit`).
+
+<Accordion title="Available columns by query root" icon="table" defaultOpen>
+
+| Root | Direct `col.*` columns | Joined columns |
+| --- | --- | --- |
+| `threads` | `id`, `rulebook`, `rulebookVersion`, `status`, `owner`, `createdAt`, `completedAt`, `durationMs`, `similarity` | — |
+| `steps` | `id`, `threadId`, `stepName`, `status`, `retries`, `actor`, `service`, `startedAt`, `finishedAt`, `durationMs`, `firstSeenAt`, `lastUpdatedAt`, `similarity` | `col.thread.*` |
+| `violations` | `id`, `threadId`, `stepId`, `stepName`, `severity`, `violationType`, `rule`, `rulebook`, `timestamp` | `col.thread.*` |
+| `substeps` | `id`, `threadId`, `stepId`, `name`, `status`, `recordedAt` | `col.step.*`, `col.thread.*` |
+
+</Accordion>
+
+Read structured non-private JSONB values from `step.context` or `substep.payload` using dot paths (`"payment.currency"`) or path arrays (`["payment", "currency"]`):
+
+<Accordion title="JSONB, predicate, aggregate, and arithmetic helpers" icon="table" defaultOpen>
+
+| Helper | Purpose |
+| --- | --- |
+| `col.context(...path)` / `col.payload(...path)` | Read text `JsonExpr` from `step.context` or `substep.payload` (also supports `.asText()`, `.asNumber()`, `.asBool()`). |
+| `col.contextNumber(...path)` / `col.payloadNumber(...path)` | Safely cast numeric `JsonExpr` (`NULL` if non-numeric). |
+| `col.contextBool(...path)` / `col.payloadBool(...path)` | Safely cast boolean `JsonExpr`. |
+| `col.similarity` | Similarity score (`0..1`) when `.similarTo(...)` is configured on the query. |
+| `col(alias)` | Reference a `.select(...)` alias in `.having(col("value").gt(0))` or arithmetic expressions. |
+| `<expr>.bucket(unit)` / `expr.bucket(unit, expr)` | Truncate a timestamp expression to `"hour" \| "day" \| "week" \| "month"`. |
+| `<expr>.eq/neq/in/gt/gte/lt/lte/isNull/isNotNull/contains` | Column and expression comparison predicates. |
+| `and(...)`, `or(...)`, `not(...)` | Combine or negate predicates. |
+| `hasTag(tag)`, `hasStep(step, statusOrOpts?)`, `hasViolation(severityOrOpts?)` | Thread-level existence predicates. |
+| `agg.count(argOrOpts?, opts?)`, `agg.countDistinct(arg, opts?)` | Row count or distinct count (all `agg.*` return `AggExpr` supporting `.where(pred)` / `.filter(pred)`). |
+| `agg.sum/avg/min/max(arg, opts?)` | Standard numeric/comparable aggregations. |
+| `agg.rate(predicate)` / `agg.percentile(p, arg, opts?)` / `agg.p50/p95/p99(arg, opts?)` | Percentage (`0..100`) of matching rows, continuous percentile (`0 < p < 1`), or `p50` / `p95` / `p99` shorthands. |
+| `expr(v)` / `expr.lit(v)`, `expr.add/sub/mul/div(a, b)`, `expr.round(a, p?)` | Parameterized literal, binary arithmetic (also chainable on any `Expr`), and rounding (`0..10` decimals). |
+
+</Accordion>
+
+## Compiler bounds and privacy
+
+Every value binds as a SQL parameter; raw SQL strings are never interpolated. The query compiler enforces:
+
+- Max AST depth `8`, max predicates `32`, max `select`/`groupBy`/`orderBy` fields `10`, max JSONB path depth `6`, max `in(...)` list length `100`, and `.limit(n)` clamped to `1..1000`.
+- Queries remain strictly isolated to the job's owning team.
+- Queries referencing `privateKeys` or tokenized `$tok:v1:` private context fields are rejected so vaulted secrets never leak into aggregate or similarity results.

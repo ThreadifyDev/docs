@@ -47,7 +47,7 @@ buildRule("Escalate a failed retry", {
 
 After the final failure, open **Jobs → open_incident**. The run input should contain the same workspace ID as the signup thread. A rule listening for `$job.open_incident.completed` can read the Jira key from `ctx.job.output`. Use [job events](/core-concepts/rulebook-rules#job-events) to handle failures or match multiple jobs.
 
-Rules can dispatch work after a step, timer, terminal thread event or job event, even when they record a violation. The Engine saves each trigger with its verdict. `before` and `$thread.started` checks cannot dispatch work.
+Rules can dispatch background work after a step, timer, terminal thread event or job event, even when they record a violation. The Engine saves each trigger with its verdict. `before` and `$thread.started` checks cannot queue background work, though `before`, `on`, and `after` checks can [evaluate a hosted job inline with `ctx.triggerJob(name, input?).wait()`](/rulebooks/job-evaluations).
 
 If the run is [skipped](/core-concepts/jobs/troubleshooting), check the job name, type and team. A shared rule cannot dispatch the owner’s jobs on another team’s threads. Run `threadify rule setup` to refresh autocomplete for hosted jobs and registered steps.
 

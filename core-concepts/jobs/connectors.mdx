@@ -1,6 +1,6 @@
 ---
 title: "Connector calls in hosted jobs"
-description: "Call Fused or HTTP and reuse scoped handles for repositories, documents and profiles."
+description: "Call Fused or HTTP and reuse scoped handles for repositories, documents and rulebooks."
 ---
 
 [Connect Fused or a Code/Docs source](/connectors) before making live calls. Run outbound actions inside [`ctx.step`](/core-concepts/jobs/ctx-reference#checkpointed-steps). Keep each independently retryable action in its own checkpoint.
@@ -11,14 +11,13 @@ description: "Call Fused or HTTP and reuse scoped handles for repositories, docu
 | --- | --- | --- |
 | `ctx.connectors` | `(operation, input?, options?) => Promise<JobFusedResponse<T>>` | Calls an authorized flat-catalog operation (`"<service>:<operation>"` or `"<app>:<function>"`) on the organization's connected [Fused Engine](/connectors/fused) (`POST /v1/execute`) with a deterministic `Idempotency-Key`, and exposes first-class `.repo(target, opts?)` / `.doc(target, opts?)` handles (plus unscoped `.repo.list()` / `.repo.call()` and `.doc.list()` / `.doc.spaces()` / `.doc.call()`). **Run outbound actions inside `ctx.step`.** |
 | `ctx.rulebook` | `(name) => JobRulebookHandle` | Creates a frozen team-scoped rulebook handle for `ctx.decide({ context })` and `ctx.agent.context(...)`. |
-| `ctx.profile` | `(slug, opts?) => JobProfileHandle` | Creates a frozen team-scoped [entity profile](/entity-profiles/overview) handle (`opts`: `{ refValue?, sections?, range? }`; `refValue` defaults to the matching ref on `ctx.thread.refs`). Call `await profile.read(opts?)`, or pass directly to `ctx.decide({ context: [profile] })` and `ctx.agent.context(profile)`. |
 | `ctx.http` | `(url, options?) => Promise<JobHttpResponse<T>>` | Outbound HTTP (`http://` or `https://`), governed by the team's egress policy. **Call it inside `ctx.step`.** |
 
 </Accordion>
 
-## Context handles (`ctx.connectors.repo`, `ctx.connectors.doc`, `ctx.rulebook`, `ctx.profile`)
+## Context handles (`ctx.connectors.repo`, `ctx.connectors.doc`, `ctx.rulebook`)
 
-Use [scoped handles](/core-concepts/jobs/passing-context#give-an-agent-a-profile) to share specific sources with `ctx.decide({ context })` or `ctx.agent.context(...)`. Run connector operations such as creating a pull request inside `ctx.step`.
+Use [scoped handles](/core-concepts/jobs/passing-context#scope-handles-for-an-agent-or-decision) to share specific sources with `ctx.decide({ context })` or `ctx.agent.context(...)`. Run connector operations such as creating a pull request inside `ctx.step`.
 
 <Accordion title="Context sources and options" icon="table" defaultOpen>
 
@@ -27,11 +26,10 @@ Use [scoped handles](/core-concepts/jobs/passing-context#give-an-agent-a-profile
 | `ctx.connectors.repo(target, opts?)` | `{ provider?, branch?, paths?, load? }` where `provider` is `"github" \| "gitlab" \| "bitbucket"` and `load` is `"auto" \| "diff" \| "excerpt" \| "summary"` | `.readFile(path, opts?)`, `.diff(opts?)`, `.search(query, opts?)`, `.commits(opts?)`, `.tree(path?, opts?)`, `.branches()`, `.createPullRequest(input)`, `.call(action, input?)` (all return `Promise<JobCategoryConnectorResponse<T>>` and must run inside `ctx.step(...)`) |
 | `ctx.connectors.doc(target, opts?)` | `{ provider?, spaceName?, pageId?, pageIds?, load? }` where `provider` is `"notion" \| "confluence" \| "google_docs"` and `load` is `"auto" \| "excerpt" \| "summary"` | `.read(pageId?, opts?)`, `.pages(opts?)`, `.search(query, opts?)`, `.revisions(pageId?, opts?)`, `.createOrUpdate(input)`, `.call(action, input?)` (all return `Promise<JobCategoryConnectorResponse<T>>` and must run inside `ctx.step(...)`) |
 | `ctx.rulebook(name)` | Exact team-scoped rulebook name | Frozen handle (`{ __threadifyRef: "rulebook", name }`) for `ctx.decide` and `ctx.agent.context(...)` |
-| `ctx.profile(slug, opts?)` | `{ refValue?, sections?, range? }` (`range`: `"7d" \| "30d" \| "90d" \| "all"`; `refValue` auto-resolves from `ctx.thread.refs` matching the profile's declared `refs`) | `.read(opts?) => Promise<JobProfileData>` (read-only evaluated profile sections directly from Threadify; usable in `run(ctx)` or `ctx.step(...)`), plus passable to `ctx.decide({ context: [profile] })` and `ctx.agent.context(profile)` |
 
 </Accordion>
 
-When passed to `ctx.decide`, the Engine resolves governed context under a bounded `24 KiB` cap (up to 3 files or pages × 200 lines per excerpt, diffs, evaluated profile sections, or saved team knowledge summaries) while enforcing team allowlists. With `load: "auto"`, `ctx.connectors.repo` loads `"diff"` on `repo.push`/`repo.pr_opened`/`repo.pr_merged` when `paths` is empty, `"excerpt"` when `paths` is non-empty, and `"summary"` otherwise; `ctx.connectors.doc` auto-fills `pageId` from `doc.page_updated`/`doc.page_created` when `pageIds` is empty, loads `"excerpt"` when `pageIds` is non-empty, and `"summary"` otherwise.
+When passed to `ctx.decide`, the Engine resolves governed context under a bounded `24 KiB` cap (up to 3 files or pages × 200 lines per excerpt, diffs, or saved team knowledge summaries) while enforcing team allowlists. With `load: "auto"`, `ctx.connectors.repo` loads `"diff"` on `repo.push`/`repo.pr_opened`/`repo.pr_merged` when `paths` is empty, `"excerpt"` when `paths` is non-empty, and `"summary"` otherwise; `ctx.connectors.doc` auto-fills `pageId` from `doc.page_updated`/`doc.page_created` when `pageIds` is empty, loads `"excerpt"` when `pageIds` is non-empty, and `"summary"` otherwise.
 
 ## Fused call options
 

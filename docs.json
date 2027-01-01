@@ -60,7 +60,7 @@
               "rulebooks/context",
               "rulebooks/step-scope",
               "rulebooks/before-store",
-              "rulebooks/profiles",
+              "rulebooks/job-evaluations",
               "rulebooks/decisions",
               "rulebooks/deployment"
             ]
@@ -90,6 +90,7 @@
             "group": "Job reference",
             "pages": [
               "core-concepts/jobs/ctx-reference",
+              "core-concepts/jobs/queries",
               "core-concepts/jobs/thread-methods",
               "core-concepts/jobs/connectors",
               "core-concepts/jobs/decisions",
@@ -112,15 +113,6 @@
         ]
       },
       {
-        "group": "Entity profiles",
-        "pages": [
-          "entity-profiles/overview",
-          "entity-profiles/defining-profiles",
-          "entity-profiles/metrics-and-views",
-          "entity-profiles/queries"
-        ]
-      },
-      {
         "group": "API and CLI",
         "pages": [
           "api-reference/overview",
@@ -134,7 +126,6 @@
               "cli/rulebooks",
               "cli/jobs",
               "cli/threads",
-              "cli/profiles",
               "cli/agent",
               "cli/workspace"
             ]
@@ -174,10 +165,6 @@
     {
       "source": "/core-concepts/access-levels",
       "destination": "/things-to-know/access-levels"
-    },
-    {
-      "source": "/core-concepts/entity-profiles",
-      "destination": "/entity-profiles/overview"
     },
     {
       "source": "/core-concepts/hash-chain",
@@ -234,10 +221,6 @@
     {
       "source": "/things-to-know/overview",
       "destination": "/introduction"
-    },
-    {
-      "source": "/api-reference/entity-profile-queries",
-      "destination": "/entity-profiles/queries"
     },
     {
       "source": "/api-reference/thread-queries",

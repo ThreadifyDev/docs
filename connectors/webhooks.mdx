@@ -53,7 +53,7 @@ export default job("stripe_disputes", {
 
 - **Fused provider events**: `<service>.<event>` (e.g. `stripe.charge.disputed`) discovered from your connected Fused catalog (`GET /v1/catalog`).
 - **Code & Docs connector events**: `repo.push`, `repo.pr_opened`, `repo.pr_merged`, `doc.page_updated`, `doc.page_created`. For these events to trigger a team's jobs (or refresh cached `rulebook_source_snapshots`), the team must also subscribe to the relevant resources and events under **Connectors → Code** / **Connectors → Docs** (see [Code and Docs connectors](/connectors#code-and-docs-connectors)). `repo.push` and `doc.page_updated` route to the delivery team's scope and refresh matching rulebook snapshots; `repo.pr_opened`, `repo.pr_merged`, and `doc.page_created` fan out across all teams whose scopes match.
-- **Internal Engine activity events**: `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`.
+- **Internal Engine activity events**: `thread.updated` (supports `thread.updated:<rulebook>` and `{ event: "thread.updated", rulebook?, steps?, debounce? }` for [entity-scoped analytical jobs](/core-concepts/jobs/queries#analytical-job-with-refs-and-threadupdated)), `rule.violated`, `step.failed`, `thread.completed`, `thread.timeout`, `job.completed`, `job.recovery_exhausted`.
 
 ### Scoping to a specific repository, document, or rulebook (`<event>:<target>`)
 
@@ -82,7 +82,7 @@ export default job("sync_payments_runbook", {
 | --- | --- |
 | Code (`repo.push`, `repo.pr_opened`, `repo.pr_merged`) | `repo.push:owner/repo`, `repo.push:owner/repo:branch`, `repo.push:github:owner/repo:branch` |
 | Docs (`doc.page_updated`, `doc.page_created`) | `doc.page_updated:provider:spaceId`, `doc.page_updated:provider:spaceId:pageId` |
-| Threads & Rules (`rule.violated`, `step.failed`, `thread.timeout`, `thread.completed`) | `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
+| Threads & Rules (`thread.updated`, `rule.violated`, `step.failed`, `thread.timeout`, `thread.completed`) | `thread.updated:checkout`, `thread.timeout:checkout`, `rule.violated:checkout`, `step.failed:checkout:charge_card` |
 | Jobs (`job.completed`, `job.recovery_exhausted`) | `job.completed:weekly-drift-audit`, `job.recovery_exhausted:sync_billing` |
 
 </Accordion>

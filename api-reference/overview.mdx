@@ -57,7 +57,6 @@ GraphQL reads archived history, which can trail live writes by a few seconds. To
 | Rulebooks & context | `rulebooks`, `rulebook`, `rulebookVersions`, `rulebookReach`, `rulebookSharingImpact`, `rulebookResults` (includes `coverage`), `rulebookPaths`, `rulebookDraft`, `rulebookTest`, `processContext`, `rulesSdk` | [Write a rulebook](/core-concepts/creating-rulebooks) |
 | Hosted jobs & flows | `jobs`, `job`, `jobVersions`, `jobEvents`, `jobRuns`, `jobRunsPage`, `jobFlowGraph`, `threadComparisonFlow`, `jobsSdk` | [Jobs API](/api-reference/jobs) |
 | Approvals & proposals | `proposals` | [Agent jobs & approvals](/approvals) |
-| Entity profiles | `entityProfile`, `entityProfilesByType`, `entityProfileHistory`, `entityProfileTypes`, `profileData`, `profileDefinitions`, `profileDefinition`, `profileVersions`, `profileTest`, `profileValues`, `profilesSdk` | [Query profiles](/entity-profiles/queries) |
 | Connectors | `fusedConnector`, `fusedOpenApi`, `fusedEventMappings`, `fusedGrants`, `codeConnector`, `codeConnectorRepos`, `codeConnectorBranches`, `codeConnectorScope`, `docsConnector`, `docsConnectorSpaces`, `docsConnectorPages`, `docsConnectorScope` | [Connectors](/connectors) |
 | Integrity & actors | `verifyThreadIntegrity`, `verifyStepIntegrity`, `resolveActors` | [Integrity verification](/things-to-know/hash-chain) |
 | Teams & workspace | `teams`, `team`, `userProfile`, `engineSettings`, `aiSettings`, `engineUsers`, `serviceAccounts`, `apiKeys`, `roles`, `billingPlan`, `checkCredits`, `agentStatus`, `codeSamples` | [Roles and access](/things-to-know/access-levels) |
@@ -66,7 +65,7 @@ GraphQL reads archived history, which can trail live writes by a few seconds. To
 
 ### Process context REST endpoints
 
-Read linked resources, reverse impact (`impactedRulebooks`, `impactedJobs`), and team knowledge via GraphQL `processContext(rulebook, targetType, targetId, relationship, includeDrafts, includeDismissed)`. Manage explicit context relationships (`derived_from`, `implemented_in`, `depends_on`, `invokes`, `observed_in`, `investigated_by` across `rulebook`, `job`, `entity_profile`, `doc_page`, `code_repo_path`, `fused_service`, `fused_operation`, `app_service`, `webhook_source`, `thread_cohort`) via REST:
+Read linked resources, reverse impact (`impactedRulebooks`, `impactedJobs`), and team knowledge via GraphQL `processContext(rulebook, targetType, targetId, relationship, includeDrafts, includeDismissed)`. Manage explicit context relationships (`derived_from`, `implemented_in`, `depends_on`, `invokes`, `observed_in`, `investigated_by` across `rulebook`, `job`, `doc_page`, `code_repo_path`, `fused_service`, `fused_operation`, `app_service`, `webhook_source`, `thread_cohort`) via REST:
 
 - `POST /v1/rulebooks/:name/context` — declare or suggest a context relationship.
 - `POST /v1/rulebooks/:name/context/dismiss` — record a sticky dismissal tombstone.
@@ -83,7 +82,7 @@ Read linked resources, reverse impact (`impactedRulebooks`, `impactedJobs`), and
 | `threads` | 100 items max | Use `limit` and `offset` |
 | `Thread.steps` | 100 steps max | Filter by `stepName`, `idempotencyKey` or `status` |
 | `Thread.validationResults` | 100 items max | Set `limit` and `offset` inside `options`. The top-level `validationResults` query takes `threadId`, `stepName` and `idempotencyKey`. |
-| `rulebooks` / `profileDefinitions` / `jobRuns` / `jobRunsPage` | 200 items max | Default `limit: 50` |
+| `rulebooks` / `jobRuns` / `jobRunsPage` | 200 items max | Default `limit: 50` |
 | `stepHistory` | 1,000 items max | Default `limit: 100` |
 | `threadChain` | Depth 10 max | Default `maxDepth: 3` |
 | Throughput & bandwidth | Plan-based | Counts toward your [plan limits](/plans-and-limits) |

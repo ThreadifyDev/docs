@@ -33,22 +33,28 @@ With `{"workspaceId":"acme"}`, the summary becomes `Provisioning failed for work
 
 When a rule triggers the live job, `$job.open_incident.completed` receives the original input in `ctx.job.input` and the returned issue key in `ctx.job.output`.
 
-## Give an agent a profile
+## Scope handles for an agent or decision
 
-For an [agent job](/core-concepts/jobs/agent), use `.context()` to specify what the agent can read. Use [instructions](/core-concepts/jobs/instructions) to tell it what to do with that evidence.
+For an [agent job](/core-concepts/jobs/agent) or [`ctx.decide`](/core-concepts/jobs/decisions), create scoped handles once and pass them to `.context(...)`, alongside any cross-thread metrics computed with [`ctx.query`](/core-concepts/jobs/queries).
 
-After publishing the [agents profile](/entity-profiles/defining-profiles), use this in a separate agent job’s `run(ctx)`. It requests one section for `release-bot` over seven days.
+```ts title="Supply repository, document and cross-thread query evidence" icon="code"
+const repo = ctx.connectors.repo("acme/platform", { branch: "main", paths: ["src/deploy"] });
+const runbook = ctx.connectors.doc("notion:space-ops", { pageIds: ["page-deploys"] });
+const policy = ctx.rulebook("deployment-review");
 
-```ts title="Read release-bot’s deployment count" icon="code"
-const deployments = ctx.profile("agents", {
-  refValue: "release-bot",
-  sections: ["deployments"],
-  range: "7d",
-});
+const deploys7d =
+  (await ctx.query
+    .steps("prod:deploy")
+    .forRefs({ agent_id: "release-bot" })
+    .within("7d")
+    .where(col.status.eq("success"))
+    .select({ value: agg.count() })
+    .value<number>()) ?? 0;
+
 const result = await ctx.agent
-  .context(deployments)
-  .run("Report the number of successful production deployments in the supplied profile.");
-return { summary: result.summary };
+  .context(repo, runbook, policy)
+  .run(`Audit release-bot (${deploys7d} successful deploys in 7d) against the deploy runbook.`);
+return { deploys7d, summary: result.summary };
 ```
 
-Compare the summary with `total_production_deploys` for the same period. If the triggering thread already has `agent_id`, omit `refValue` to use that reference.
+Compare `deploys7d` with the recorded `prod:deploy` steps for `release-bot` over the same seven-day window.

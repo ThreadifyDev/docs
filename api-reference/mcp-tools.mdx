@@ -5,7 +5,7 @@ description: "Find the tool, input fields, result and access needed for a Thread
 
 [Connect an MCP client](/core-concepts/mcp-integration) using the identity that should run the request. Use `threads` for recent activity, `get_rulebook_results` for coverage and `list_job_runs` for background work.
 
-19 tools are read-only (`readOnlyHint: true`) and 3 are write tools (`set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft`, which only saves unpublished drafts and rejects autonomous job callers):
+18 tools are read-only (`readOnlyHint: true`) and 3 are write tools (`set_rulebook_summary`, `remember_process_knowledge`, and `create_job_draft`, which only saves unpublished drafts and rejects autonomous job callers):
 
 ## Thread investigations
 
@@ -29,13 +29,6 @@ Full-population SQL cohort aggregation, finished-cohort step shares, overdue act
 
 - **Inputs** — `rulebook`, `version`, `groupByRef`, `refs`, `since`, `until`, `compareSince`, `compareUntil`, `compareVersion`, `overdueAfterHours`, `maxGroups`, `examplesPerGroup` (default `5`, max `10`)
 - **Access** — `rulebook.read.*`
-
-### `entity_profiles`
-
-Profile types, entity list and `totalCount`, or evaluated sectioned entity profile data.
-
-- **Inputs** — Omit `type`/`slug` to list profile types; pass `type` (or `slug`) alone to list/search entities (`search`, `limit`, `offset`); pass `type`/`slug` + `refKey` (optional `sections`, `range`: `7d` \| `30d` \| `90d` \| `all`, default `30d`) to read one entity. Also enabled read-only for headless `ctx.agent` jobs
-- **Access** — `entity_profile_type.read`
 
 ### `query`
 
@@ -77,7 +70,7 @@ Stateless chronological replay returning matched/evaluated/incomplete/errored co
 
 ### `get_process_context`
 
-Linked docs, repo paths, profiles, jobs, Fused services, webhooks, reverse impact (`impactedRulebooks`, `impactedJobs`), and team knowledge summaries (`data.knowledge.items`).
+Linked docs, repo paths, jobs, Fused services, webhooks, reverse impact (`impactedRulebooks`, `impactedJobs`), and team knowledge summaries (`data.knowledge.items`).
 
 - **Inputs** — `rulebook`, or `targetType` + `targetId`; optional `relationship`, `includeDrafts`, `includeDismissed`
 - **Access** — `rulebook.read.*`
@@ -141,7 +134,7 @@ In-memory QuickJS dry-run simulating outbound, `ctx.decide`, and `ctx.agent` cal
 
 Table of contents for the Threadify Agent Skills catalog with one-sentence summaries and section IDs with sizes.
 
-- **Inputs** — `topic` (optional skill name: `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, `repo-inspection`)
+- **Inputs** — `topic` (optional skill name: `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, `repo-inspection`)
 - **Access** — Authenticated MCP session (unmetered)
 
 ### `search_skill`

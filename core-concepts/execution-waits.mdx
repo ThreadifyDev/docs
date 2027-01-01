@@ -41,10 +41,10 @@ If your rule checks a proposed value such as a release ID, pass it in [`context`
 
 1. The Engine checks that the thread is active and has no pending close.
 2. It checks [step scope](/rulebooks/step-scope) and any strict `next` expectation. A mismatch returns `$steps.allow` or `$next.strict`.
-3. It applies `hooks.beforeStore` and runs matching `before` rules on the cleaned context. Rules can read cached [sources](/rulebooks/decisions) and [profile metrics](/rulebooks/profiles). Any `deny` stops the action.
+3. It applies `hooks.beforeStore` and runs matching `before` rules on the cleaned context. Rules can read cached [sources](/rulebooks/decisions) and evaluate [hosted jobs inline with `.wait()`](/rulebooks/job-evaluations). Any `deny` stops the action.
 4. If all checks allow the action, the Engine reserves the step.
 
-An enforced profile lookup timeout, unavailable tokenized data (`ErrPrivacyTokenUnavailable`) or a failed `ctx.decide` call with `onUnavailable: "error"` can return `unavailable`. Stop and resolve the failure before acting.
+An inline `.wait()` evaluation error or timeout, unavailable tokenized data (`ErrPrivacyTokenUnavailable`) or a failed `ctx.decide` call with `onUnavailable: "error"` can return `unavailable`. Stop and resolve the failure before acting.
 
 ### JavaScript options and errors
 

@@ -14,7 +14,6 @@ A rule receives a read-only snapshot of the thread. Use `ctx.trigger` to identif
 | `thread` | `Thread` | Read-only snapshot of the thread and helpers. |
 | `require.has(name)` | `(string) => boolean` | Tracks a dependency and checks whether the step was recorded. |
 | `require.succeeded(name)` | `(string) => boolean` | Tracks a dependency and checks whether the latest report succeeded. |
-| `profiles` | `KnownProfiles` | Read [profile metrics](/rulebooks/profiles) for referenced entities with `.within("7d")` or `.allTime()`. |
 | `connectors` | `RuleConnectors` | `.repo()` and `.doc()` read [cached team snapshots](/rulebooks/decisions) without live HTTP. |
 | `decide` | `RuleDecide` | [Synchronous decision](/rulebooks/decisions) with `decide(spec)`, `.yesNo()`, `.choose()` or `.score()`. Limit of four calls per rule. |
 | `step` | `Step \| null` | Triggering step for `on` (step), `before`, and step-based `after`; `null` for `$thread.*`, `$job.*`, and thread-start `after`. |
@@ -26,7 +25,7 @@ A rule receives a read-only snapshot of the thread. Use `ctx.trigger` to identif
 
 Use `require` only in `before` and step-based `on` rules. A dependency check returns a boolean. Call `deny` or `violate` to enforce the result.
 
-Profiles and decisions work in `before`, `on` and `after`. The Engine loads profile metrics for matching rules that statically reference them. Backtests replay saved decisions. Hooks cannot call `decide`.
+Inline job evaluations (`ctx.triggerJob(name, input?).wait()`) and `ctx.decide` decisions work in `before`, `on` and `after`. Backtests replay saved decisions and `.wait()` evaluation outputs in 0ms. Hooks cannot call `decide` or `triggerJob`.
 
 ## Actions
 
@@ -39,14 +38,14 @@ Profiles and decisions work in `before`, `on` and `after`. The Engine loads prof
 | `next(steps, opts?)` | `(string \| readonly string[], { reason?, mode? }) => void` | Set a `GUIDED` (default) or `STRICT` expectation. A match clears it on success. Repeating the rule replaces it. Unavailable on terminal `$thread.*` events. |
 | `closeThread(reason?, opts?)` | `(string?, { status? }) => void` | [End the thread](/core-concepts/ending-threads) from a step, timer or job rule. Accepts `closed` (default), `completed` or `cancelled`. Can accompany a violation. |
 | `attachRulebook(name, opts?)` | `(string, { reason? }) => void` | [Attach a rulebook](/core-concepts/attach-rulebooks) from a step, timer, job or `$thread.started` rule. Up to 16 calls per evaluation. |
-| `triggerJob(name, input?)` | `(KnownJobName, input?) => void` | Queue a [hosted job](/core-concepts/hosted-jobs) in Threadify. |
+| `triggerJob(name, input?)` | `<W extends KnownJobName>(name: W, input?: JobInputFor<W>) => TriggeredJobHandle<JobOutputFor<W>>` | Queue a [hosted job](/core-concepts/hosted-jobs) asynchronously (in `on` and `after`), or call [`.wait()`](/rulebooks/job-evaluations) to read the latest analytical output (or `null` if it has not run yet) or run an on-demand evaluation synchronously in any rule check. |
 | `triggerStep(name, input?)` | `(KnownAppStepName, input?) => void` | Queue a [trigger-only step](/core-concepts/jobs/triggered-steps) registered in your service. |
 
 </Accordion>
 
 A close with status `closed` or `completed` waits for in-flight rulebook jobs before sealing the thread.
 
-Both triggers work in step, timer, terminal thread and job rules, including when the check records a violation. They are disallowed in `before` and do not dispatch from `$thread.started`. See [dispatch and sharing rules](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome).
+Asynchronous `triggerJob(name, input)` (without `.wait()`) and `triggerStep(name, input)` work in step, timer, terminal thread and job rules, including when the check records a violation. Asynchronous dispatches are disallowed in `before` and `$thread.started`, whereas synchronous [`ctx.triggerJob(name, input?).wait()`](/rulebooks/job-evaluations) is supported in all rule checks (`before`, `on` including `$thread.started`, `after`, `$thread.*`, and `$job.*`; disallowed in `hooks.beforeStore`). See [dispatch and sharing rules](/core-concepts/jobs/overview#trigger-from-a-rule-and-judge-the-outcome).
 
 ## Thread and step API
 

@@ -9,7 +9,7 @@ Three layers control visibility and permissions:
 
 | Layer | Controls | Where it's set |
 | --- | --- | --- |
-| [Team](#teams) | Which threads, rulebooks, and profile types a user or service account can access | **Settings → People & Teams → Members**, **Settings → Developer → Service Accounts**, **Settings → People & Teams → Teams** |
+| [Team](#teams) | Which threads, rulebooks, and jobs a user or service account can access | **Settings → People & Teams → Members**, **Settings → Developer → Service Accounts**, **Settings → People & Teams → Teams** |
 | [App / API role](#app-level-roles) | What a user or service account can do in the dashboard and APIs | **Settings → People & Teams → Members** or **Settings → Developer → Service Accounts** |
 | [Thread access level](#thread-access-levels) | What a service can do on one thread and which notifications it gets | Thread creation, join, or [invitation token](/core-concepts/thread-collaboration/inviting-parties) |
 
@@ -20,9 +20,9 @@ Three layers control visibility and permissions:
 Every user and every service account belongs to **one team**.
 
 - **Default team:** Created automatically (`slug: default`); can be renamed, never deleted. Admins always belong to `Default` and can see across all teams (with optional team filters).
-- **Scoped visibility:** Non-admin users and service accounts only see their own team's threads, rulebooks, and entity profile types — plus rulebooks explicitly shared with their team (`teams`) or whole engine (`engine`) for imports, mid-flight attachment, and backtesting. Rulebook sharing never grants access to another team's threads.
+- **Scoped visibility:** Non-admin users and service accounts only see their own team's threads, rulebooks, and jobs — plus rulebooks explicitly shared with their team (`teams`) or whole engine (`engine`) for imports, mid-flight attachment, and backtesting. Rulebook sharing never grants access to another team's threads.
 - **Thread membership:** A thread belongs to the creating team, its same-team rulebook's owning team (if attached), and any team that joins via an [invitation token](/core-concepts/thread-collaboration/inviting-parties#join-a-thread). Attaching another team's shared rulebook mid-flight requires `thread.write` and never adds the rulebook's owning team to thread visibility. Cross-team joins by `threadId` fail with `invite_required`.
-- **Deleted teams:** Deleting a non-default team reassigns its people, service accounts, rulebooks, and profile types to another team (`Default` if unspecified). Existing threads keep their original team list, making threads from only the deleted team **admin-only**.
+- **Deleted teams:** Deleting a non-default team reassigns its people, service accounts, rulebooks, and jobs to another team (`Default` if unspecified). Existing threads keep their original team list, making threads from only the deleted team **admin-only**.
 
 ## App-level roles
 
@@ -32,9 +32,9 @@ Assigned to human users in **Settings → People & Teams → Members**:
 
 | Role | Scope | Capabilities |
 | --- | --- | --- |
-| `admin` | All teams | Full Engine management (members, teams, rulebooks, profiles, API keys, service accounts, settings, ending/deleting threads) plus `thread.read.raw` (audit-logged GraphQL `StepStateInfo.rawContext` decryption of `$tok:v1:` private fields; never delegable via OAuth or MCP); excludes billing |
-| `member` | Own team | Default user role; manages team rulebooks, profile types, API keys, and service accounts; reads/writes team threads |
-| `viewer` | Own team | Read-only access to team threads, rulebooks, profiles, members, teams, and AI assistant |
+| `admin` | All teams | Full Engine management (members, teams, rulebooks, jobs, API keys, service accounts, settings, ending/deleting threads) plus `thread.read.raw` (audit-logged GraphQL `StepStateInfo.rawContext` decryption of `$tok:v1:` private fields; never delegable via OAuth or MCP); excludes billing |
+| `member` | Own team | Default user role; manages team rulebooks, jobs, API keys, and service accounts; reads/writes team threads |
+| `viewer` | Own team | Read-only access to team threads, rulebooks, jobs, members, teams, and AI assistant |
 | `thread_operator` | Own team | Read threads and end active threads (`thread.end`) |
 | `thread_cleaner` | Own team | Read threads and delete finished threads (`thread.delete`) |
 | `thread_manager` | Own team | End active threads and delete finished or running threads (`thread.end`, `thread.delete`, `thread.delete.running`) |
@@ -49,9 +49,9 @@ Assigned to service accounts in **Settings → Developer → Service Accounts** 
 
 | Role | Capabilities |
 | --- | --- |
-| `standard_service` | Default service role; read/write threads, query execution, manage entity profile types, and read Engine settings, Fused connector settings, and team membership |
-| `reader` | Read-only threads, query execution, entity profile types, and teams |
-| `ci_deployer` | Test and sync rulebooks and profile definitions in CI/CD, read threads, teams, and Fused connector settings. Profile access includes `entity_profile_type.read` and `entity_profile_type.update`. |
+| `standard_service` | Default service role; read/write threads, query execution, and read Engine settings, Fused connector settings, and team membership |
+| `reader` | Read-only threads, query execution, and teams |
+| `ci_deployer` | Test and sync rulebooks and hosted jobs in CI/CD, and read threads, teams, and Fused connector settings |
 | `thread_operator` | Opt-in API role to read and end active threads |
 | `thread_cleaner` | Opt-in API role to read and delete finished threads |
 | `thread_manager` | Opt-in API role to end threads and delete finished or running threads |

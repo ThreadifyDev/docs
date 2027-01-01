@@ -102,7 +102,7 @@ See [MCP tools and permissions](/api-reference/mcp-tools) for parameters and res
 
 ## Embedded Threadify Agent Skills
 
-The Engine embeds all 11 canonical Threadify Agent Skills (shared with the embedded agent and `threadify skills install`): `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `profile-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, and `repo-inspection`. They are delivered in two ways:
+The Engine embeds all 10 canonical Threadify Agent Skills (shared with the embedded agent and `threadify skills install`): `cli-guidance`, `sdk-guidance`, `otel-guidance`, `rulebook-design`, `job-design`, `connector-guidance`, `process-design`, `process-audit`, `thread-analysis`, and `repo-inspection`. They are delivered in two ways:
 
 1. **Official MCP Skills extension (`io.modelcontextprotocol/skills`):** Advertised on `server/discover` with `skills/list`, `skills/get`, and `resources/read` over `skill://<skill>/...` URIs. Every file manifest includes exact byte sizes and SHA-256 digests computed from the bytes served.
 2. **Progressive-disclosure skill tools (`skill_overview` and `search_skill`):** Available to every MCP client (including clients on older protocol revisions or without the skills extension) so agents inspect only the sections they need instead of loading the entire catalog into context.
@@ -138,7 +138,6 @@ Clients on older protocol versions connect through the legacy `initialize` hands
 | Resource | `graphql://schema` (`graphql_schema`) | Full Threadify GraphQL schema (`application/graphql`) for crafting `query` calls |
 | Resource | `skill://<skill>/SKILL.md` and `skill://<skill>/references/*` (`.md`, `.d.ts`, `.pyi`, `.txt`) | Canonical Threadify Agent Skill files and SDK type stubs served for `io.modelcontextprotocol/skills` |
 | Prompt | `investigate_thread` | Calls `threads` (with `id`) and explains the failing step, actors, and root cause |
-| Prompt | `analyse_entity_delivery` | Calls `entity_profiles` (with `type` and `refKey`) and summarizes delivery health, top errors, and trends |
 | Prompt | `identify_delivery_failures` | Calls `threads` for `FAILED` threads to surface recurring failure patterns |
 | Prompt | `summarize_rulebook` | Uses `rulebooks` to inspect rules/imports and saves a concise process summary via `set_rulebook_summary` |
 

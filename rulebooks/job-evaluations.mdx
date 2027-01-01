@@ -1,0 +1,90 @@
+---
+title: "Evaluate hosted jobs inline in rules"
+description: "Call ctx.triggerJob(name, input?).wait() in before, on and after rules to read analytical metrics or run on-demand evaluations."
+---
+
+Call `ctx.triggerJob(name, input?).wait()` inside a rule's `check(ctx)` to read a hosted [`@threadify/jobs`](/core-concepts/jobs/queries) output synchronously. Use `.wait()` to gate `before` (`can`) checks on cross-thread entity health, velocity limits, or similarity scores, or to inspect computed results in `on` and `after` rules without writing a separate `$job.<name>.completed` rule.
+
+## Two ways `.wait()` resolves
+
+`ctx.triggerJob(name, input?)` returns a `TriggeredJobHandle<TOutput>`. Calling `.wait()` resolves synchronously in all rule checks (`before`, `on` including `$thread.started`, `after`, `$thread.*`, and `$job.*`):
+
+<Accordion title="Asynchronous dispatch vs synchronous .wait()" icon="table" defaultOpen>
+
+| Call pattern | Allowed triggers | How the Engine executes it |
+| --- | --- | --- |
+| `ctx.triggerJob(name, input)` *(no `.wait()`)* | `on` (step, terminal `$thread.*`, `$job.*`) and `after` | Queues a background hosted job run after the verdict commits. Inspect the result later in an `on: "$job.<name>.completed"` rule. Disallowed without `.wait()` in `before` and `$thread.started`. |
+| `ctx.triggerJob(name).wait()` *(event- or schedule-triggered job with `on` / `schedule`)* | `before` (`can`), `on` (including `$thread.started`), `after`, `$thread.*`, and `$job.*` | Reads the latest completed output for the thread's matching `refs` (or team) in sub-millisecond time, or returns **`null` on a cold start** if no prior execution has completed yet. |
+| `ctx.triggerJob(name, input?).wait()` *(on-demand job with no `on` / `schedule`, with or without `refs`)* | `before` (`can`), `on` (including `$thread.started`), `after`, `$thread.*`, and `$job.*` | Executes the on-demand job inline with `input` and auto-bound `ctx.entity` (when `refs` is declared) at the decision timestamp (`ctx.asOf`) and returns its JSON output directly to the rule. |
+
+</Accordion>
+
+## Read an analytical job in a `before` rule
+
+Publish the [`agent_deploy_health` analytical job](/core-concepts/jobs/queries#analytical-job-with-refs-and-threadupdated) in the same team as your rulebook, and set the `agent_id` [reference](/core-concepts/threads#references) on each deployment thread. At three failed health checks in seven days, require a human review before allowing `prod:deploy`:
+
+```ts title="deployment-review.rulebook.ts" icon="code"
+import { rulebook, buildRule } from "@threadify/rules";
+
+export default rulebook("deployment-review", [
+  buildRule("Review failing deployments", {
+    before: "prod:deploy",
+    check({ triggerJob, thread, deny }) {
+      const health = triggerJob("agent_deploy_health").wait();
+      if (Number(health?.failedHealthChecks7d ?? 0) >= 3 && !thread.succeeded("human_review")) {
+        deny("Get a human review before deploying");
+      }
+    },
+  }),
+]);
+```
+
+Refresh generated job output types locally so `triggerJob("agent_deploy_health").wait()` autocompletes its return fields (`ThreadifyJobOutputs`), then publish the rulebook. Because an analytical job returns `null` before the entity's first background execution completes, guard optional reads with `health?.failedHealthChecks7d ?? 0`:
+
+```sh title="Sync types and publish the rulebook" icon="terminal"
+threadify rule setup
+threadify rule sync ./deployment-review.rulebook.ts --publish
+```
+
+## Run an on-demand evaluation job inline
+
+When an evaluation depends on values from the incoming step—such as checking [`refund_similarity_check`](/core-concepts/jobs/queries#text-and-step-set-similarity-similarto) against the proposed refund reason—pass `input` to `triggerJob(name, input).wait()`:
+
+```ts title="refund-guard.rulebook.ts" icon="code"
+import { rulebook, buildRule } from "@threadify/rules";
+
+export default rulebook("refund-guard", [
+  buildRule("Flag duplicate refund reasons across threads", {
+    on: "issue_refund",
+    severity: "warning",
+    check({ step, triggerJob, violate }) {
+      const reason = String(step?.context.reason ?? "");
+      if (!reason) return;
+
+      const sim = triggerJob("refund_similarity_check", { reason }).wait();
+      if (Number(sim?.duplicateReasonCount ?? 0) >= 3) {
+        violate("Refund reason closely matches multiple recent refunds", {
+          evidence: {
+            matches: sim.duplicateReasonCount,
+            topScore: sim.topReasonSimilarity,
+          },
+        });
+      }
+    },
+  }),
+]);
+```
+
+## Runtime limits and `can` behavior
+
+- **Same-team resolution:** A rule resolves jobs in the rulebook's team. Publish the target `@threadify/jobs` definition `live` before publishing or calling `.wait()` in live traffic.
+- **Read-only inline budget:** Inline `.wait()` evaluations can run `ctx.query` and fast `ctx.decide` checks within the synchronous evaluation timeout, while the rulebook's 50 ms QuickJS CPU budget pauses during Engine host wait calls. Put long-running outbound side effects (`ctx.connectors`, `ctx.http`, `ctx.agent`) in asynchronous `ctx.triggerJob(name, input)` runs instead of blocking `can`.
+- **When `.wait()` cannot complete:** If the target job is missing, errors, or exceeds the evaluation timeout during a `before` (`can`) check, `can` rejects with an `unavailable` decision (`THREADIFY_PERMISSION_DENIED`) so your application stops safely instead of acting on missing data.
+- **Disallowed in `hooks.beforeStore`:** Lifecycle hooks transform step context synchronously before evaluation and cannot call `triggerJob`.
+
+## Deterministic 0ms replay in `threadify rule test`
+
+Every `.wait()` evaluation executed during live `before` (`can`), `on`, and `after` checks records its output snapshot alongside the rule evaluation. When you run [`threadify rule test`](/rulebooks/testing) (or GraphQL `rulebookTest` / MCP `backtest_rulebook_draft`):
+
+- Recorded `.wait()` outputs replay deterministically in **0ms** using the exact values the thread saw at decision time, so tightening a threshold (for example changing `>= 3` to `>= 2`) requires no re-execution.
+- When backtesting a brand-new `.wait()` call against historical threads where no snapshot was recorded yet, analytical `ctx.query` jobs evaluate against historical data anchored at each event's timestamp (`ctx.asOf`), or surface in `missingEvidence` (`job_outcome`) when required inputs were not captured.

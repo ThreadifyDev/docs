@@ -60,7 +60,7 @@ The Engine serves native gRPC and gRPC-Web on the same port (`8081`) as its dash
 
 ## Runtime tuning & environment overrides
 
-In addition to core URL and database settings, you can tune runtime mode, gRPC SDK session limits, embedded NATS bounds, PostgreSQL pooling, and rulebook profile decisions via `config.yaml` or environment variables:
+In addition to core URL and database settings, you can tune runtime mode, gRPC SDK session limits, embedded NATS bounds, and PostgreSQL pooling via `config.yaml` or environment variables:
 
 <Accordion title="Runtime defaults and overrides" icon="table" defaultOpen>
 
@@ -74,7 +74,6 @@ In addition to core URL and database settings, you can tune runtime mode, gRPC S
 | `nats.store_dir` | `NATS_STORE_DIR` | `data/jetstream` (Docker image sets `/data/jetstream`). |
 | `nats.*_bytes` | `NATS_MAX_MEMORY_BYTES`, `NATS_MAX_STORE_BYTES`, `NATS_ARCHIVAL_MAX_BYTES`, `NATS_NOTIFICATIONS_MAX_BYTES`, `NATS_DLQ_MAX_BYTES` | Embedded JetStream memory (`64 MiB`), store (`8 GiB`), archival (`8 MiB`), notifications (`32 MiB`), and DLQ (`16 MiB`) ceilings. |
 | `postgres.max_connections` / `max_idle_connections` | `POSTGRES_MAX_CONNECTIONS` / `POSTGRES_MAX_IDLE_CONNECTIONS` | `40` / `10` — PostgreSQL connection pool limits. |
-| `rules.profile_decisions` | `RULES_PROFILE_DECISIONS` | `observe` (default; records profile denials without blocking `can`) or `enforce`. |
 
 </Accordion>
 

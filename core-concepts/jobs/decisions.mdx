@@ -12,13 +12,12 @@ Use [connector handles](/core-concepts/jobs/connectors) to supply source materia
 ```ts title="Ask a batch or a single question" icon="code"
 const billingRepo = ctx.connectors.repo("acme/payments", { branch: "main", paths: ["src/billing/refund.ts"] });
 const policyDoc = ctx.connectors.doc("notion:space-ops", { pageIds: ["page-refunds"] });
-const customerProfile = ctx.profile("customers", { range: "30d" });
 
 // Batch call (1–64 keyed questions in one request)
 const triage = await ctx.decide({
   name: "triage_refund",
   input: { amount: ctx.input.amount, reason: ctx.input.reason },
-  context: [billingRepo, policyDoc, customerProfile, ctx.thread],
+  context: [billingRepo, policyDoc, ctx.thread],
   cache: "1h",
   onUnavailable: "uncertain",
   questions: {
@@ -77,7 +76,7 @@ type DecisionMeta = {
 | --- | --- | --- |
 | `name` | `string` | Optional checkpoint step name in `job_run_steps` (defaults to `"decide"`, `"decide_2"`, ...). |
 | `input` | `Json` | Structured JSON evidence passed to the decision model. |
-| `context` | `readonly (JobContextHandle \| ThreadSnapshot)[] \| DecisionContextObject` | Pass handles directly (`[repo, doc, rulebook, profile, ctx.thread]`) or an object `{ thread?: boolean \| { steps?: "all" \| number \| string[], includeDenials?, includeRefs? }, parent?, rulebooks?: boolean \| (string \| JobRulebookHandle)[], repos?, docs?, profiles?, knowledge? }`. |
+| `context` | `readonly (JobContextHandle \| ThreadSnapshot)[] \| DecisionContextObject` | Pass handles directly (`[repo, doc, rulebook, ctx.thread]`) or an object `{ thread?: boolean \| { steps?: "all" \| number \| string[], includeDenials?, includeRefs? }, parent?, rulebooks?: boolean \| (string \| JobRulebookHandle)[], repos?, docs?, knowledge? }`. |
 | `model` | `string` | Optional decision model override (defaults to `ai.gateway.decision_model`, or Registry's managed `threadify-decision` under `threadify_license`; custom gateways require `ai.gateway.decision_model` or a per-call `model` override with no fallback to `ai.gateway.model`). |
 | `cache` | `boolean \| string \| number` | Cross-run TTL cache on identical `(model, questions, input, context)`. Pass `true` for the default `5m` TTL, or a duration string (e.g. `"1h"`) / positive milliseconds (capped at `24h`); omitting `cache` or passing `false` / `0` disables cross-run caching. Same-run retries always replay from `job_run_steps`. |
 | `timeout` | `string \| number` | Per-call timeout duration string (e.g. `"15s"`) or milliseconds (default `"10s"`, capped at `"30s"`). |
